@@ -7,12 +7,12 @@ import type { SearchMode } from '../src/retrieval.js';
 /**
  * Runs the memory evals against a throwaway database and prints a scorecard.
  *
- *   npx tsx evals/run.ts                                # real embeddings from local Ollama (hybrid)
- *   npx tsx evals/run.ts --embedder hash                # deterministic, no model needed
- *   npx tsx evals/run.ts --embedder none --mode bm25    # pure zero-Ollama SQLite FTS5 BM25
- *   npx tsx evals/run.ts --embedder hash --mode compare --noise 60
- *   npx tsx evals/run.ts --embedder hash --mode compare --check-baseline
- *   npx tsx evals/run.ts --k 3 --json report.json
+ *   pnpm exec tsx evals/run.ts                                # real embeddings from local Ollama (hybrid)
+ *   pnpm exec tsx evals/run.ts --embedder hash                # deterministic, no model needed
+ *   pnpm exec tsx evals/run.ts --embedder none --mode bm25    # pure zero-Ollama SQLite FTS5 BM25
+ *   pnpm exec tsx evals/run.ts --embedder hash --mode compare --noise 60
+ *   pnpm exec tsx evals/run.ts --embedder hash --mode compare --check-baseline
+ *   pnpm exec tsx evals/run.ts --k 3 --json report.json
  */
 const { values } = parseArgs({
   options: {

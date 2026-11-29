@@ -31,7 +31,7 @@ const rows = db
 `)
   .all() as MemoryRow[];
 
-console.log(`\n=== Последние 15 активных воспоминаний ===\n`);
+console.log('\n=== Recent 15 Active Memories ===\n');
 
 rows.forEach((r, i) => {
   let metaStr = '';
@@ -42,7 +42,7 @@ rows.forEach((r, i) => {
     }
   } catch (_e) {}
 
-  console.log(`${i + 1}. [${r.created}] (Важность: ${r.importance.toFixed(2)})${metaStr}`);
+  console.log(`${i + 1}. [${r.created}] (Importance: ${r.importance.toFixed(2)})${metaStr}`);
   console.log(`   📝 ${r.text.replace(/\n/g, '\n      ')}`);
   console.log('---');
 });

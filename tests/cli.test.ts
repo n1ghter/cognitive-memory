@@ -230,7 +230,13 @@ describe('CLI Scripts', () => {
 
       // Verify compiled CLI honors strict Antigravity stdout JSON contract with zero stray stdout bytes
       const distIndex = path.resolve(import.meta.dirname, '..', 'dist', 'index.js');
-      if (fs.existsSync(distIndex)) {
+      if (!fs.existsSync(distIndex)) {
+        if (process.env.REQUIRE_DIST_E2E === '1') {
+          throw new Error(
+            `REQUIRE_DIST_E2E=1 is set, but compiled CLI was not found at ${distIndex}. Run "pnpm build" first.`
+          );
+        }
+      } else {
         const proc = spawnSync(
           process.execPath,
           [distIndex, 'hook', 'Stop', '--client', 'antigravity', '--vault', vaultDir],
