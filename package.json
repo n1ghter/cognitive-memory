@@ -80,8 +80,6 @@
   },
   "pnpm": {
     "onlyBuiltDependencies": [
-      "better-sqlite3",
-      "sqlite-vec",
       "esbuild"
     ]
   },

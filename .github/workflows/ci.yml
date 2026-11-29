@@ -33,9 +33,6 @@ jobs:
       - name: Install root dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Rebuild native dependencies
-        run: pnpm rebuild better-sqlite3 sqlite-vec
-
       - name: Baseline ratchet check
         run: |
           git rev-parse --verify --quiet origin/main >/dev/null || git fetch --no-tags --depth=1 origin main:refs/remotes/origin/main
@@ -98,9 +95,6 @@ jobs:
 
       - name: Install root dependencies
         run: pnpm install --frozen-lockfile
-
-      - name: Rebuild native dependencies
-        run: pnpm rebuild better-sqlite3 sqlite-vec
 
       - name: Build root
         run: pnpm build

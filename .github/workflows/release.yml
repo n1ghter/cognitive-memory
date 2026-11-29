@@ -42,9 +42,6 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Rebuild native dependencies
-        run: pnpm rebuild better-sqlite3 sqlite-vec
-
       - name: Install UI dependencies
         run: pnpm --dir ui install --frozen-lockfile
 

@@ -35,7 +35,6 @@ Whether you are a human contributor or an AI coding agent working on a PR, this 
 git clone https://github.com/n1ghter/cognitive-memory.git
 cd cognitive-memory
 pnpm install
-pnpm rebuild better-sqlite3 sqlite-vec
 pnpm verify
 ```
 
