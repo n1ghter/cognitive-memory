@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import MemoryGraph from './MemoryGraph';
 
@@ -67,9 +67,12 @@ describe('MemoryGraph', () => {
     }) as any;
 
     render(<MemoryGraph />);
-    // Loading overlay should disappear eventually
-    // But since ForceGraph is mocked, we might just test if fetch was called
     expect(global.fetch).toHaveBeenCalledWith('/api/graph');
+
+    await waitFor(() => {
+      expect(screen.queryByText('RECONSTRUCTING MEMORY LINKS...')).not.toBeInTheDocument();
+    });
+    expect(screen.getByText('Showing 2 / 2 nodes')).toBeInTheDocument();
   });
 
   it('handles keyboard shortcuts (Ctrl+K and Escape)', () => {
@@ -96,6 +99,10 @@ describe('MemoryGraph', () => {
     }) as any;
 
     render(<MemoryGraph />);
+
+    await waitFor(() => {
+      expect(screen.queryByText('RECONSTRUCTING MEMORY LINKS...')).not.toBeInTheDocument();
+    });
 
     // Wait for the button to appear (is3D is true initially)
     const toggleBtn = await screen.findByTitle('Switch to 2D');

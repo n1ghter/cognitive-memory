@@ -24,11 +24,14 @@
   - changed-files:
       - any-glob-to-any-file:
           - "src/cli/**"
+          - "src/hooks/**"
+          - "src/tools/obsidian_bridge.ts"
 
 "area:transport":
   - changed-files:
       - any-glob-to-any-file:
           - "src/index.ts"
+          - "src/server/**"
           - "Dockerfile"
           - "docker-compose.yml"
 
@@ -46,6 +49,15 @@
           - "vitest.config.ts"
           - "tsconfig*.json"
           - ".husky/**"
+          - "scripts/**"
+          - "AGENTS.md"
+          - "CLAUDE.md"
+          - ".claude/**"
+          - ".agents/**"
+          - "package.json"
+          - "pnpm-lock.yaml"
+          - ".gitattributes"
+          - ".gitignore"
 
 "area:architecture":
   - changed-files:

@@ -34,23 +34,24 @@
     "start:sse": "node dist/index.js --sse",
     "dashboard": "node dist/index.js dashboard",
     "ui": "node dist/index.js ui",
-    "dev": "ts-node-esm src/index.ts",
-    "seed": "npx tsx scripts/seed-test-data.ts",
-    "eval": "npx tsx evals/run.ts",
-    "eval:ci": "npx tsx evals/run.ts --embedder hash",
-    "eval:check": "npx tsx evals/run.ts --embedder hash --mode compare --check-baseline",
-    "verify": "pnpm exec biome ci . && pnpm exec tsc -b && pnpm build && pnpm test && pnpm --dir ui build && pnpm --dir ui test",
+    "dev": "pnpm exec tsx src/index.ts",
+    "seed": "pnpm exec tsx scripts/seed-test-data.ts",
+    "eval": "pnpm exec tsx evals/run.ts",
+    "eval:ci": "pnpm exec tsx evals/run.ts --embedder hash",
+    "eval:check": "pnpm exec tsx evals/run.ts --embedder hash --mode compare --check-baseline",
+    "verify": "node scripts/verify.mjs",
+    "verify:fast": "node scripts/verify.mjs --fast",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "test:watch": "vitest",
-    "version": "npx tsx scripts/update-changelog.ts && git add CHANGELOG.md",
+    "version": "pnpm exec tsx scripts/update-changelog.ts && git add CHANGELOG.md",
     "format": "biome format --write .",
     "lint": "biome lint --write .",
     "check": "biome check --write .",
     "prepare": "husky"
   },
   "lint-staged": {
-    "*.{ts,tsx,js,json}": [
+    "*.{ts,tsx,js,mjs,json}": [
       "biome check --write"
     ]
   },
@@ -73,7 +74,7 @@
     "husky": "^9.1.7",
     "lint-staged": "^17.6.1",
     "supertest": "^7.3.2",
-    "ts-node": "^10.9.2",
+    "tsx": "4.23.15",
     "typescript": "^7.0.2",
     "vitest": "^5.1.1"
   },

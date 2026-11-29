@@ -45,11 +45,50 @@ jobs:
       - name: Rebuild native dependencies
         run: pnpm rebuild better-sqlite3 sqlite-vec
 
-      - name: Lint, typecheck, test & eval gate
-        run: pnpm exec biome ci . && pnpm exec tsc -b && pnpm test && pnpm build
+      - name: Install UI dependencies
+        run: pnpm --dir ui install --frozen-lockfile
 
-      - name: Verify UI build & tests
-        run: pnpm --dir ui install --frozen-lockfile && pnpm --dir ui build && pnpm --dir ui test
+      - name: Run full verification harness (build before test + UI)
+        env:
+          REQUIRE_DIST_E2E: "1"
+        run: pnpm verify
+
+      - name: Pack tarball & CLI smoke test
+        run: |
+          TARBALL="$(npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP" | tail -n 1)"
+          ENTRIES="$(tar -tzf "$RUNNER_TEMP/$TARBALL")"
+          printf '%s\n' "$ENTRIES" | node -e '
+            const fs = require("node:fs");
+            const entries = fs.readFileSync(0, "utf8").split(/\r?\n/).filter(Boolean);
+            const required = [
+              "package/dist/index.js",
+              "package/package.json",
+              "package/README.md",
+              "package/LICENSE",
+            ];
+            const missing = required.filter((r) => !entries.includes(r));
+            const leaked = entries.filter((e) =>
+              /\.sqlite(-wal|-shm)?$/i.test(e) ||
+              /(^|\/)\.env($|\.)/i.test(e) ||
+              e.startsWith("package/src/") ||
+              e.startsWith("package/tests/")
+            );
+            if (missing.length > 0 || leaked.length > 0) {
+              console.error("Release tarball validation failed", { missing, leaked });
+              process.exit(1);
+            }
+            console.log(`[PASS] Release tarball verified (${entries.length} entries)`);
+          '
+          OUT="$(echo '{"hookEventName":"Stop","terminationReason":"USER_CANCELED"}' | MEMORY_DB_PATH=:memory: MEMORY_GLOBAL_DB_PATH=:memory: EMBEDDING_PROVIDER=none node dist/index.js hook Stop --client antigravity)"
+          node -e '
+            const parsed = JSON.parse(process.argv[1]);
+            const keys = Object.keys(parsed);
+            if (keys.length !== 1 || parsed.decision !== "allow") {
+              console.error("Unexpected CLI hook stdout:", process.argv[1]);
+              process.exit(1);
+            }
+            console.log("[PASS] Compiled CLI hook smoke test returned", process.argv[1].trim());
+          ' "$OUT"
 
       - name: Publish to NPM
         run: npm publish --provenance --access public

@@ -9,9 +9,9 @@ Whether you are a human contributor or an AI coding agent working on a PR, this 
 ## Quick Links & Where to Start
 
 - **Engineering Board (GitHub Project):** [Cognitive Memory — Engineering Roadmap](https://github.com/users/n1ghter/projects/1) (public board with `Status`, `Priority`, `Area`, and `Determinism` fields).
-- **Milestones:** [All Milestones](https://github.com/n1ghter/cognitive-memory/milestones) (`v2.0.0` shipped, `v2.1.0` active, `v2.2.0` next).
+- **Milestones:** [All Milestones](https://github.com/n1ghter/cognitive-memory/milestones) — see [ROADMAP.md](ROADMAP.md) for current release tracks.
 - **Curated Issue Views:**
-  - [Active `v2.1.0` Milestone](https://github.com/n1ghter/cognitive-memory/issues?q=is%3Aopen+is%3Aissue+milestone%3A%22v2.1.0+%E2%80%94+Cross-Tool+Portability+%26+Hooks%22)
+  - [Milestone Issues](https://github.com/n1ghter/cognitive-memory/milestones)
   - [Good First Issues](https://github.com/n1ghter/cognitive-memory/issues?q=is%3Aopen+is%3Aissue+label%3A%22good+first+issue%22)
   - [Help Wanted (Collaborator Queue)](https://github.com/n1ghter/cognitive-memory/issues?q=is%3Aopen+is%3Aissue+label%3A%22help+wanted%22)
   - [Determinism & Evals](https://github.com/n1ghter/cognitive-memory/issues?q=is%3Aopen+is%3Aissue+label%3Adeterminism)
@@ -41,13 +41,15 @@ pnpm verify
 
 ### Verification Harness Commands
 
-| Command          | What It Checks                                                                                                                                            |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm verify`    | **Required before every PR:** Biome lint/format, `tsc -b`, `dist/` build, all 116+ Vitest suites (including offline eval gates), and `ui/` build + tests. |
-| `pnpm eval:ci`   | Deterministic offline retrieval scorecard (no Ollama required).                                                                                           |
-| `pnpm eval`      | Live Hybrid RRF benchmark against local Ollama.                                                                                                           |
-| `pnpm check:fix` | Auto-format and auto-fix Biome lint issues.                                                                                                               |
-| `pnpm dashboard` | Launch optional read-only 3D Graph Explorer at `http://localhost:3000`.                                                                                   |
+| Command            | What It Checks                                                                                                                                       |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm verify`      | **Required before every PR:** Biome lint/format, `tsc -b`, `dist/` build, all Vitest suites (including offline eval gates), and `ui/` build + tests. |
+| `pnpm verify:fast` | Same as `pnpm verify`, skipping `ui/` build + tests when no files under `ui/` have changed.                                                          |
+| `pnpm eval:ci`     | Deterministic offline retrieval scorecard (no Ollama required).                                                                                      |
+| `pnpm eval:check`  | Deterministic offline compare run enforcing `evals/baseline.json` regression floors.                                                                 |
+| `pnpm eval`        | Live Hybrid RRF benchmark against local Ollama.                                                                                                      |
+| `pnpm check`       | Auto-format and auto-fix Biome lint issues.                                                                                                          |
+| `pnpm dashboard`   | Launch optional read-only 3D Graph Explorer at `http://localhost:3000`.                                                                              |
 
 ---
 

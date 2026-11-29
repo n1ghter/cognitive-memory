@@ -111,10 +111,10 @@ pnpm verify          # Biome + tsc + build + 116 root tests & eval gates + UI bu
 Run retrieval scorecards directly:
 
 ```bash
-pnpm eval                                          # live Hybrid RRF via local Ollama
-pnpm eval:ci                                       # deterministic offline hash baseline
-npx tsx evals/run.ts --embedder none --mode bm25   # pure zero-Ollama SQLite FTS5 BM25
-npx tsx evals/run.ts --embedder hash --mode compare --noise 60
+pnpm eval                                                # live Hybrid RRF via local Ollama
+pnpm eval:ci                                             # deterministic offline hash baseline
+pnpm exec tsx evals/run.ts --embedder none --mode bm25   # pure zero-Ollama SQLite FTS5 BM25
+pnpm exec tsx evals/run.ts --embedder hash --mode compare --noise 60
 ```
 
 **Deterministic Offline Benchmark (`k=5`, 26 memories, 28 queries, 4 temporal contradictions, 8 dedup pairs):**

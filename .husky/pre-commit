@@ -4,7 +4,9 @@ pnpm exec lint-staged || exit 1
 echo "Running root TypeScript check..."
 pnpm exec tsc -b || exit 1
 
-echo "Running UI TypeScript check & tests..."
-pnpm --dir ui exec tsc -b && pnpm --dir ui test || exit 1
+if git diff --cached --name-only | grep -q '^ui/'; then
+  echo "Running UI TypeScript check & tests (ui/ staged)..."
+  pnpm --dir ui exec tsc -b && pnpm --dir ui test || exit 1
+fi
 
 echo "All pre-commit checks passed!"

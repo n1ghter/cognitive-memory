@@ -29,7 +29,9 @@ describe('Memory evals (Baseline Gate, Tracks A-D)', () => {
   it('meets offline-bm25 baseline floors with zero Ollama and passes Track D round-trip invariants', async () => {
     useOfflineEmbedder();
     const report = await runEvals(dataset, { embedder: 'offline', k: 5, mode: 'hybrid' });
-    console.log(formatScorecard(report));
+    if (process.env.EVAL_VERBOSE === '1') {
+      console.log(formatScorecard(report));
+    }
 
     expect(report.roundTrip.errors).toEqual([]);
     expect(report.roundTrip.passRate).toBe(1);
@@ -44,7 +46,9 @@ describe('Memory evals (Baseline Gate, Tracks A-D)', () => {
     EmbeddingCache.clear();
 
     const hybridReport = await runEvals(dataset, { embedder: 'hash', k: 5, mode: 'hybrid' });
-    console.log(formatComparisonTable([vecReport, hybridReport]));
+    if (process.env.EVAL_VERBOSE === '1') {
+      console.log(formatComparisonTable([vecReport, hybridReport]));
+    }
 
     expect(checkReportAgainstBaseline(vecReport, baseline, 'hash-vector')).toEqual([]);
     expect(checkReportAgainstBaseline(hybridReport, baseline, 'hash-hybrid')).toEqual([]);
@@ -62,7 +66,9 @@ describe('Memory evals (Baseline Gate, Tracks A-D)', () => {
       mode: 'hybrid',
       noiseCount: 60,
     });
-    console.log(formatScorecard(noisyReport));
+    if (process.env.EVAL_VERBOSE === '1') {
+      console.log(formatScorecard(noisyReport));
+    }
 
     expect(checkReportAgainstBaseline(noisyReport, baseline, 'hash-hybrid-noise60')).toEqual([]);
     expect(noisyReport.roundTrip.passRate).toBe(1);

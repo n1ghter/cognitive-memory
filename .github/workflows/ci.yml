@@ -16,6 +16,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Install pnpm
         uses: pnpm/action-setup@v4
@@ -34,6 +36,11 @@ jobs:
       - name: Rebuild native dependencies
         run: pnpm rebuild better-sqlite3 sqlite-vec
 
+      - name: Baseline ratchet check
+        run: |
+          git rev-parse --verify --quiet origin/main >/dev/null || git fetch --no-tags --depth=1 origin main:refs/remotes/origin/main
+          node scripts/check-baseline-ratchet.mjs --base origin/main --strict-base
+
       - name: Lint & format check (Biome)
         run: pnpm exec biome ci .
 
@@ -41,10 +48,86 @@ jobs:
         run: pnpm exec tsc -b && pnpm build && test -f dist/index.js
 
       - name: Run root tests, coverage & offline eval gate
+        env:
+          REQUIRE_DIST_E2E: "1"
         run: pnpm test:coverage
+
+      - name: Verify npm pack contents
+        run: |
+          npm pack --dry-run --json --ignore-scripts | node -e '
+            const fs = require("node:fs");
+            const data = JSON.parse(fs.readFileSync(0, "utf8"));
+            const files = (data[0]?.files ?? []).map((f) => f.path);
+            const required = ["dist/index.js", "package.json", "README.md", "LICENSE"];
+            const missing = required.filter((r) => !files.includes(r));
+            const leaked = files.filter((f) =>
+              /\.sqlite(-wal|-shm)?$/i.test(f) ||
+              /(^|\/)\.env($|\.)/i.test(f) ||
+              f.startsWith("src/") ||
+              f.startsWith("tests/")
+            );
+            if (missing.length > 0 || leaked.length > 0) {
+              console.error("npm pack check failed", { missing, leaked, files });
+              process.exit(1);
+            }
+            console.log(`[PASS] npm pack dry-run verified (${files.length} files)`);
+          '
 
       - name: Install UI dependencies
         run: pnpm --dir ui install --frozen-lockfile
 
       - name: Typecheck, build & test UI
         run: pnpm --dir ui build && pnpm --dir ui test
+
+  test-windows:
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Use Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: "pnpm"
+
+      - name: Install root dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Rebuild native dependencies
+        run: pnpm rebuild better-sqlite3 sqlite-vec
+
+      - name: Build root
+        run: pnpm build
+
+      - name: Run root tests & offline eval gate
+        env:
+          REQUIRE_DIST_E2E: "1"
+        run: pnpm test
+
+      - name: Verify npm pack contents
+        shell: bash
+        run: |
+          npm pack --dry-run --json --ignore-scripts | node -e '
+            const fs = require("node:fs");
+            const data = JSON.parse(fs.readFileSync(0, "utf8"));
+            const files = (data[0]?.files ?? []).map((f) => f.path);
+            const required = ["dist/index.js", "package.json", "README.md", "LICENSE"];
+            const missing = required.filter((r) => !files.includes(r));
+            const leaked = files.filter((f) =>
+              /\.sqlite(-wal|-shm)?$/i.test(f) ||
+              /(^|\/)\.env($|\.)/i.test(f) ||
+              f.startsWith("src/") ||
+              f.startsWith("tests/")
+            );
+            if (missing.length > 0 || leaked.length > 0) {
+              console.error("npm pack check failed", { missing, leaked, files });
+              process.exit(1);
+            }
+            console.log(`[PASS] npm pack dry-run verified (${files.length} files)`);
+          '
