@@ -199,7 +199,8 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
 
       const importTx = db.transaction(() => {
         const timestamp = new Date(mtimeMs).toISOString().replace('T', ' ').replace('Z', '');
-        const validFrom = parsed.valid_from || timestamp;
+        // An exported note (it has created_at) without valid_from means the date is unknown
+        const validFrom = parsed.valid_from || (parsed.created_at ? null : timestamp);
         if (rowExists) {
           db.prepare(
             `UPDATE memory

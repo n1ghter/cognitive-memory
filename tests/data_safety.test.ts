@@ -12,6 +12,7 @@ import { executeMemoryConsolidate } from '../src/tools/consolidate.js';
 import { executeMemoryDelete } from '../src/tools/delete.js';
 import { executeMemoryExport } from '../src/tools/export.js';
 import { executeMemoryRelate } from '../src/tools/graph.js';
+import { executeMemoryImport } from '../src/tools/import.js';
 import { executeMemoryReindex } from '../src/tools/reindex.js';
 import { executeMemorySearch } from '../src/tools/search.js';
 import { executeMemoryStore } from '../src/tools/store.js';
@@ -350,6 +351,28 @@ describe('Data safety regressions', () => {
         ])
       );
       expect(edges).toHaveLength(2);
+    });
+
+    it('keeps an unknown start date unknown, and the access history', async () => {
+      const id = await store('Fact from before validity dates existed');
+      const db = DatabaseManager.getInstance();
+      const old = {
+        valid_from: null,
+        created_at: '2026-01-02 03:04:05',
+        accessed_count: 3,
+        last_accessed_at: '2026-02-03 04:05:06',
+      };
+      db.prepare(
+        `UPDATE memory SET valid_from = @valid_from, created_at = @created_at,
+           accessed_count = @accessed_count, last_accessed_at = @last_accessed_at WHERE id = @id`
+      ).run({ ...old, id });
+      await executeMemoryExport({ vaultPath: vault });
+      const byId = () => db.prepare('SELECT * FROM memory WHERE id = ?').get(id);
+
+      await executeMemoryImport({ vaultPath: vault, force: true });
+      expect(byId()).toMatchObject({ valid_from: null });
+      await executeMemoryReindex({ vaultPath: vault });
+      expect(byId()).toMatchObject(old);
     });
 
     it('adds later relations to untouched notes, and to none the user has edited', async () => {

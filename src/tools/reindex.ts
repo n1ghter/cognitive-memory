@@ -52,11 +52,17 @@ export async function executeMemoryReindex(args: ReindexArgs = {}): Promise<{
 
   const rows = db
     .prepare(
-      `SELECT id, is_active = 0 AND (valid_until IS NOT NULL OR superseded_by IS NOT NULL) AS replaced,
+      `SELECT id, accessed_count, last_accessed_at, is_active = 0 AND (valid_until IS NOT NULL OR superseded_by IS NOT NULL) AS replaced,
               COALESCE(json_extract(metadata, '$.is_external'), 0) AS external
        FROM main.memory`
     )
-    .all() as { id: string; replaced: number; external: number }[];
+    .all() as {
+    id: string;
+    accessed_count: number;
+    last_accessed_at: string;
+    replaced: number;
+    external: number;
+  }[];
   // Notes carry ids without their prefix; without this map every id would change
   const originalIds = new Map(rows.map(({ id }) => [String(id).split(':')[1] || id, id]));
   // Export writes no note for replaced memories, so their only copy is here
@@ -77,6 +83,15 @@ export async function executeMemoryReindex(args: ReindexArgs = {}): Promise<{
   // 2. Force-import all Markdown notes & relations (works cleanly with or without Ollama)
   const importRes = await executeMemoryImport({ vaultPath: vaultDir, force: true, originalIds });
   restoreEdges(edges, history, vaultDir);
+  const restoreAccess = db.prepare(
+    `UPDATE main.memory SET accessed_count = @accessed_count, last_accessed_at = @last_accessed_at
+     WHERE id = @id`
+  );
+  db.transaction(() => {
+    for (const { id, accessed_count, last_accessed_at } of rows) {
+      restoreAccess.run({ id, accessed_count, last_accessed_at });
+    }
+  }).immediate();
 
   // 3. Ensure FTS5 index is completely synchronized
   DatabaseManager.rebuildFts('main');
