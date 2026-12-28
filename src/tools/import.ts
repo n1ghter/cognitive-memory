@@ -220,7 +220,7 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
           DatabaseManager.syncFtsRow('main', ftsRow.rowid, parsed.text, parsed.metadata, db);
         }
       });
-      importTx();
+      importTx.immediate();
 
       if (parsed.text.trim() && provider !== 'none') {
         try {
@@ -238,7 +238,7 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
                 floatArray
               );
             });
-            vecTx();
+            vecTx.immediate();
           }
         } catch (embErr) {
           if (isEmbeddingDimensionError(embErr) || provider === 'ollama') {
@@ -301,7 +301,7 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
           }
         }
       });
-      edgeTx();
+      edgeTx.immediate();
     } catch (err: any) {
       errors.push(`Error inserting edges for ${file}: ${err.message}`);
     }

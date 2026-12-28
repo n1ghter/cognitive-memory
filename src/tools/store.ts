@@ -197,7 +197,7 @@ export async function executeMemoryStore(args: StoreArgs) {
       const replacesOther =
         superseded !== null && (superseded.schema !== schema || superseded.id !== existing.id);
       if (replacesOther) {
-        db.transaction(() => markSuperseded(superseded, existing.id, schema))();
+        db.transaction(() => markSuperseded(superseded, existing.id, schema)).immediate();
       }
 
       return {
@@ -273,7 +273,7 @@ export async function executeMemoryStore(args: StoreArgs) {
     return id;
   });
 
-  storeTx();
+  storeTx.immediate();
 
   return {
     success: true,
