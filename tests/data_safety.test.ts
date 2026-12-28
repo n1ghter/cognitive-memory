@@ -115,9 +115,13 @@ describe('Data safety regressions', () => {
       ['Increase the cache size of the worker', 'Decrease the cache size of the worker'],
       ['Billing sessions are stored in redis', 'Billing sessions are stored in memcached'],
       ['Service orders calls service billing', 'Service billing calls service orders'],
+      ['Turn the query cache on in production', 'Turn the query cache off in production'],
+      ['API latency must be < 100 ms', 'API latency must be > 100 ms'],
+      ['Deploy the service with Docker', 'Deploy the service without Docker'],
+      ['The billing API is public', 'The billing API is public except refunds'],
       ['The release follows plan A', 'The release follows plan B'],
       ['Сервер стоит на первом этаже здания', 'Сервер стоит на втором этаже здания'],
-    ])('keeps both facts when neither contains the other: %s / %s', async (a, b) => {
+    ])('keeps both facts when they only look alike: %s / %s', async (a, b) => {
       for (const online of [false, true]) {
         embedder.online = online;
         embedder.constant = true;
@@ -126,16 +130,6 @@ describe('Data safety regressions', () => {
         for (const id of ids) expect(row(id).is_active).toBe(1);
         DatabaseManager.close();
       }
-    });
-
-    it('keeps the more complete text when it contains the other', async () => {
-      await store('Backups of the main server run nightly');
-      await store('Backups of the main server run nightly at the office');
-      expect((await executeMemoryConsolidate()).merged).toBe(1);
-      const { results } = await executeMemorySearch({ query: 'main server backups', limit: 5 });
-      expect(results.map((r: any) => r.text)).toEqual([
-        'Backups of the main server run nightly at the office',
-      ]);
     });
 
     it('never merges memories of different profiles', async () => {

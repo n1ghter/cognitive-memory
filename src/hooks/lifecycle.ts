@@ -202,7 +202,7 @@ export async function runLifecycleHook(
 
     if (event === 'PreCompact' || event === 'Stop' || event === 'AutoDream') {
       console.error('[Hooks] Running memory consolidation...');
-      await executeMemoryConsolidate();
+      await executeMemoryConsolidate({ suggest: false });
       result.consolidated = true;
     }
 

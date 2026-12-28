@@ -962,28 +962,3 @@ export function areLexicallyDuplicate(a: string, b: string, threshold: number = 
   const union = tokensA.size + tokensB.size - intersection;
   return union > 0 && intersection / union >= threshold;
 }
-
-/** True if the items of `inner` all occur in `outer` in the same order. */
-function isSubsequence(inner: string[], outer: string[]): boolean {
-  let next = 0;
-  for (const item of outer) {
-    if (item === inner[next]) next++;
-  }
-  return next === inner.length;
-}
-
-/**
- * Picks the text that can replace both memories without losing a fact, or null if neither can.
- *
- * One text must hold every significant word of the other in the same order. So "deploy before
- * migrating" and "deploy after migrating" stay apart, and so do "A calls B" and "B calls A".
- */
-export function mergeWithoutLoss(a: string, b: string): string | null {
-  const [keep, drop] = b.trim().length > a.trim().length ? [b, a] : [a, b];
-  // Single letters carry meaning here ("plan A" / "plan B"), although the tokenizer drops them
-  const [keepTokens, dropTokens] = [keep, drop].map((t) => [
-    ...tokenizeForDedup(normalizeForDedup(t)),
-    ...(t.slice(1).match(/(?<![\p{L}\p{N}])\p{Lu}(?![\p{L}\p{N}])/gu) ?? []),
-  ]);
-  return isSubsequence(dropTokens, keepTokens) ? keep.trim() : null;
-}

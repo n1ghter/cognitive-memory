@@ -31,19 +31,42 @@ describe('Memory Consolidate', () => {
     expect(res.status).toBe('Deduplication complete');
   });
 
-  it('merges a memory into the one that contains it, without asking the LLM', async () => {
-    const { OllamaClient } = await import('../src/ollama.js');
-    await executeMemoryStore({ text: 'The user keeps two cats' });
-    await executeMemoryStore({ text: 'The user keeps two cats in Riga' });
-    await executeMemoryStore({ text: 'The user keeps two dogs' });
+  /** Adds a second row with the same text, as an import from another vault can. */
+  const insertCopy = (id: string, text: string, metadata = '{}', importance = 0.9) =>
+    DatabaseManager.getInstance()
+      .prepare('INSERT INTO memory (id, text, metadata, importance) VALUES (?, ?, ?, ?)')
+      .run(id, text, metadata, importance);
+
+  it('merges only memories with the same text and profile', async () => {
+    const { record } = await executeMemoryStore({ text: 'Two cats', metadata: { a: 1 } });
+    insertCopy('copy', ' Two  cats ', '{"b":2}');
+    insertCopy('other-profile', 'Two cats', '{"profile":"agent_core"}');
 
     expect(await executeMemoryConsolidate()).toMatchObject({ success: true, merged: 1 });
-    const active = DatabaseManager.getInstance()
-      .prepare('SELECT text FROM memory WHERE is_active = 1 ORDER BY text')
-      .pluck()
-      .all();
-    expect(active).toEqual(['The user keeps two cats in Riga', 'The user keeps two dogs']);
-    expect(OllamaClient.generateText).not.toHaveBeenCalled();
+    const rows = DatabaseManager.getInstance()
+      .prepare(
+        'SELECT id, is_active, superseded_by, importance, metadata FROM memory ORDER BY rowid'
+      )
+      .all() as any[];
+    expect(rows.map((r) => [r.id, r.is_active, r.superseded_by])).toEqual([
+      [record.id, 1, null],
+      ['copy', 0, record.id],
+      ['other-profile', 1, null],
+    ]);
+    expect(rows[0].importance).toBe(0.9);
+    expect(JSON.parse(rows[0].metadata)).toMatchObject({ a: 1, b: 2 });
+  });
+
+  it('lists similar memories as suggestions, and skips the scan for hooks', async () => {
+    await executeMemoryStore({ text: 'The user keeps two cats' });
+    await executeMemoryStore({ text: 'The user keeps two cats in Riga' });
+
+    const res = await executeMemoryConsolidate();
+    expect(res.merged).toBe(0);
+    expect(res.suggestions?.map((s) => [s.a.text, s.b.text])).toEqual([
+      ['The user keeps two cats', 'The user keeps two cats in Riga'],
+    ]);
+    expect(await executeMemoryConsolidate({ suggest: false })).not.toHaveProperty('suggestions');
   });
 
   it('should skip already processed memories to hit line 157 and 170', async () => {

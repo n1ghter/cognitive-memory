@@ -351,7 +351,7 @@ export function createMcpServer(): McpServer {
 
   server.tool(
     'memory_consolidate',
-    'Merge near-duplicate memories (Auto Dream: zero-LLM fallback or optional Ollama LLM synthesis). Never removes memories because of age',
+    'Merge memories with identical text and list similar pairs as suggestions, unchanged. If a suggested pair states the same fact, store the better text again with supersedes set to the other id. Never removes memories because of age',
     {},
     async () => {
       try {
