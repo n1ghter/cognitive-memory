@@ -35,8 +35,8 @@ export async function executeMemoryDelete(args: DeleteArgs): Promise<any> {
     db.transaction(() => {
       // Recorded so that a lingering Markdown note cannot bring the memory back on sync or reindex
       db.prepare(
-        `INSERT OR REPLACE INTO ${schema}.deleted_memory (id, deleted_at) VALUES (?, CURRENT_TIMESTAMP)`
-      ).run(storedId);
+        `INSERT OR REPLACE INTO ${schema}.deleted_memory (id, deleted_at, is_hard) VALUES (?, CURRENT_TIMESTAMP, ?)`
+      ).run(storedId, hard ? 1 : 0);
 
       if (hard) {
         // Hard delete - physical purge of the record, its vector and any edges referencing it

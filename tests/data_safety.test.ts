@@ -110,6 +110,17 @@ describe('Data safety regressions', () => {
       for (const id of ids) expect(row(id).is_active).toBe(1);
     });
 
+    it('never merges memories of different profiles', async () => {
+      const text = 'The billing worker renders all customer invoices every night';
+      const a = await store(text, { profile: 'agent_core' });
+      const b = await store(`${text}.`, { profile: 'working' });
+      expect(areLexicallyDuplicate(text, `${text}.`)).toBe(true);
+
+      await executeMemoryConsolidate();
+      expect(row(a).is_active).toBe(1);
+      expect(row(b).is_active).toBe(1);
+    });
+
     it('still merges Russian near-duplicates', () => {
       expect(
         areLexicallyDuplicate(
@@ -167,6 +178,20 @@ describe('Data safety regressions', () => {
 
       expect(notes()).toEqual([]);
       expect(row(id)).toBeUndefined();
+      expect(fs.existsSync(path.join(vault, '.trash'))).toBe(false);
+    });
+
+    it('keeps the stored text when an edited note has lost its quote markers', async () => {
+      const id = await store('Port is 9000');
+      await executeMemoryExport({ vaultPath: vault });
+      const file = path.join(vault, `Memory_${id}.md`);
+      fs.writeFileSync(file, fs.readFileSync(file, 'utf-8').replace('> Port', 'Port'));
+      const later = new Date(Date.now() + 60_000);
+      fs.utimesSync(file, later, later);
+
+      const res = await executeMemorySync({ vaultPath: vault });
+      expect(res.errors.join()).toContain('no memory text found');
+      expect(row(id)).toMatchObject({ is_active: 1, text: 'Port is 9000' });
     });
 
     it('restores a deleted memory when the user edits its note afterwards', async () => {
@@ -211,6 +236,12 @@ describe('Data safety regressions', () => {
       expect(row(kept).is_active).toBe(1);
       expect(row(gone)).toBeUndefined();
       expect(notes()).toEqual([`Memory_${kept}.md`]);
+
+      // The note held the last copy of that text, so sync must not destroy it
+      const [trashed] = fs.readdirSync(path.join(vault, '.trash'));
+      expect(fs.readFileSync(path.join(vault, '.trash', trashed), 'utf-8')).toContain(
+        'Withdrawn decision about the old cluster'
+      );
     });
   });
 

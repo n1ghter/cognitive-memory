@@ -186,7 +186,8 @@ export class DatabaseManager {
 
       CREATE TABLE IF NOT EXISTS ${schemaName}.deleted_memory (
         id TEXT PRIMARY KEY,
-        deleted_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        deleted_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        is_hard INTEGER DEFAULT 0
       );
     `);
 
@@ -246,6 +247,7 @@ export class DatabaseManager {
       `ALTER TABLE ${schemaName}.memory ADD COLUMN valid_until DATETIME`,
       `ALTER TABLE ${schemaName}.memory ADD COLUMN superseded_by TEXT`,
       `ALTER TABLE ${schemaName}.edges ADD COLUMN is_external INTEGER DEFAULT 0`,
+      `ALTER TABLE ${schemaName}.deleted_memory ADD COLUMN is_hard INTEGER DEFAULT 0`,
     ]) {
       try {
         db.exec(ddl);

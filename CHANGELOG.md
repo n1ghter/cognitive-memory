@@ -14,6 +14,8 @@ All notable changes to this project will be documented in this file.
 - **`supersedes` no longer fails silently:** An unknown ID is rejected before anything is stored, a memory in the other database can be superseded, and it also works when the new text already exists.
 - **Contradicting facts are never merged:** The guards against merging facts that differ in negation, polarity or proper names only understood English, so "likes X" and "does not like X" in Russian were merged. They now cover Russian, and also apply to matches found by embeddings, which had no guard at all.
 - **First write no longer fails when another server is writing:** With two MCP servers on one database, the first `memory_store` or import of a process could fail at once with `database is locked`, and that memory was not saved. These transactions now take the write lock up front and wait for the other writer.
+- **Sync no longer destroys the last copy of a note:** Notes of soft-deleted memories move to `.trash/` in the vault instead of being erased; only a hard delete erases the note. An edited note without quoted text is reported and no longer empties the stored memory.
+- **Consolidation respects profiles:** Memories of different profiles (`user`, `working`, `agent_core`) are never merged.
 
 ### Security
 

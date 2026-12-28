@@ -37,6 +37,13 @@ export function listVaultMemoryIds(vaultDir: string): Set<string> {
   return ids;
 }
 
+/** Moves a note to `.trash/` inside its vault. Sync and reindex only read the vault's top level. */
+function moveNoteToTrash(filePath: string): void {
+  const trashDir = path.join(path.dirname(filePath), '.trash');
+  fs.mkdirSync(trashDir, { recursive: true });
+  fs.renameSync(filePath, path.join(trashDir, `${Date.now()}-${path.basename(filePath)}`));
+}
+
 interface ParsedMemory {
   id: string | null;
   category: string;
@@ -101,13 +108,17 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
       const fullId = shortId.includes(':') ? shortId : `memory:${shortId}`;
 
       const deletion = db
-        .prepare('SELECT deleted_at FROM deleted_memory WHERE id = ? OR id = ?')
-        .get(shortId, fullId) as { deleted_at: string } | undefined;
+        .prepare('SELECT deleted_at, is_hard FROM deleted_memory WHERE id = ? OR id = ?')
+        .get(shortId, fullId) as { deleted_at: string; is_hard: number } | undefined;
       if (deletion) {
         if (mtimeMs <= sqliteTimeToMs(deletion.deleted_at) + MTIME_TOLERANCE_MS) {
           // The agent deleted this memory and the user has not touched the note since.
-          // Sync mirrors the deletion on disk; a reindex only skips the note.
-          if (!args.force) fs.unlinkSync(filePath);
+          // Sync mirrors the deletion on disk; a reindex only skips the note. Only a hard delete
+          // erases the note: after memory_clear_all the vault can hold the last copy of the others.
+          if (!args.force) {
+            if (deletion.is_hard) fs.unlinkSync(filePath);
+            else moveNoteToTrash(filePath);
+          }
           continue;
         }
         // Edited after the deletion: the user wants it back
@@ -126,6 +137,13 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
       }
 
       if (!args.force && row && mtimeMs <= sqliteTimeToMs(row.updated_at) + MTIME_TOLERANCE_MS) {
+        continue;
+      }
+
+      if (row && !parsed.text) {
+        errors.push(
+          `Skipped ${file}: no memory text found (it must be quoted with "> "), so the stored text was kept.`
+        );
         continue;
       }
 

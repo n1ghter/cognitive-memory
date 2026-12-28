@@ -105,6 +105,11 @@ function deterministicMergeText(a: string, b: string): string {
   return cleanB.length > cleanA.length ? cleanB : cleanA;
 }
 
+/** Profiles are isolated from each other in search, so a merge must not move a fact between them. */
+function sameProfile(a: any, b: any): boolean {
+  return (a?.profile ?? 'user') === (b?.profile ?? 'user');
+}
+
 async function runDeduplication(memories: MemoryRecord[], hasVectors: boolean): Promise<number> {
   const db = DatabaseManager.getInstance();
   const provider = getEmbeddingProvider();
@@ -143,6 +148,7 @@ async function runDeduplication(memories: MemoryRecord[], hasVectors: boolean): 
         try {
           bMeta = JSON.parse(m.metadata);
         } catch (_e) {}
+        if (!sameProfile(memA.metadata, bMeta)) continue;
         candidateMap.set(m.id, {
           id: m.id,
           text: m.text,
@@ -156,6 +162,7 @@ async function runDeduplication(memories: MemoryRecord[], hasVectors: boolean): 
     for (let j = i + 1; j < memories.length; j++) {
       const memB = memories[j];
       if (processedIds.has(memB.id) || candidateMap.has(memB.id)) continue;
+      if (!sameProfile(memA.metadata, memB.metadata)) continue;
       if (areLexicallyDuplicate(memA.text, memB.text)) {
         candidateMap.set(memB.id, {
           id: memB.id,
