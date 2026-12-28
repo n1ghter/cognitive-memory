@@ -31,39 +31,19 @@ describe('Memory Consolidate', () => {
     expect(res.status).toBe('Deduplication complete');
   });
 
-  it('should consolidate active memories', async () => {
-    await executeMemoryStore({ text: 'Memory A about cats' });
-    await executeMemoryStore({ text: 'Memory B about cats' });
-    await executeMemoryStore({ text: 'Memory C about cats' });
-
-    const res = await executeMemoryConsolidate();
-    expect(res.success).toBe(true);
-
-    const db = DatabaseManager.getInstance();
-    const rows = db
-      .prepare('SELECT id, is_active FROM memory WHERE text LIKE ?')
-      .all('%Consolidated memory%') as any[];
-    // At least one memory was consolidated
-    expect(rows.length).toBeGreaterThanOrEqual(1);
-    expect(rows.some((r) => r.is_active === 1)).toBe(true);
-  });
-
-  it('should handle errors gracefully during generation', async () => {
+  it('merges a memory into the one that contains it, without asking the LLM', async () => {
     const { OllamaClient } = await import('../src/ollama.js');
-    vi.mocked(OllamaClient.generateText).mockRejectedValueOnce(new Error('LLM error'));
+    await executeMemoryStore({ text: 'The user keeps two cats' });
+    await executeMemoryStore({ text: 'The user keeps two cats in Riga' });
+    await executeMemoryStore({ text: 'The user keeps two dogs' });
 
-    // We need memories that will trigger deduplication
-    await executeMemoryStore({ text: 'Error memory A' });
-    await executeMemoryStore({ text: 'Error memory B' });
-
-    // Spy on console.error
-    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-    const res = await executeMemoryConsolidate();
-    expect(res.success).toBe(true); // Should not crash
-    expect(consoleSpy).toHaveBeenCalledWith('Consolidate err:', expect.any(Error));
-
-    consoleSpy.mockRestore();
+    expect(await executeMemoryConsolidate()).toMatchObject({ success: true, merged: 1 });
+    const active = DatabaseManager.getInstance()
+      .prepare('SELECT text FROM memory WHERE is_active = 1 ORDER BY text')
+      .pluck()
+      .all();
+    expect(active).toEqual(['The user keeps two cats in Riga', 'The user keeps two dogs']);
+    expect(OllamaClient.generateText).not.toHaveBeenCalled();
   });
 
   it('should skip already processed memories to hit line 157 and 170', async () => {

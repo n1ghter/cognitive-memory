@@ -1,6 +1,5 @@
 import { DatabaseManager, generateId } from '../db.js';
-import { OllamaClient } from '../ollama.js';
-import { areLexicallyDuplicate, getEmbeddingProvider, hasFactConflict } from '../retrieval.js';
+import { areLexicallyDuplicate, hasFactConflict, mergeWithoutLoss } from '../retrieval.js';
 import { executeMemoryStore } from './store.js';
 
 interface MemoryRecord {
@@ -18,8 +17,8 @@ interface MemoryRecord {
  *
  * Merges near-duplicates across active memories. It never deactivates or devalues a memory because
  * of its age: `decayed_or_updated` and `pruned` are always 0 and remain only for compatibility.
- * Works with zero external dependencies (lexical Jaccard + conflict-guarded merge)
- * and optionally upgrades synthesis via Ollama LLM when reachable.
+ * Works without an LLM: two memories are merged only if one of them already says everything the
+ * other does. A generated text would replace both facts without any check that it kept them.
  */
 export async function executeMemoryConsolidate(): Promise<{
   success: boolean;
@@ -96,15 +95,6 @@ export async function executeMemoryConsolidate(): Promise<{
   };
 }
 
-/**
- * Deterministic zero-LLM synthesis fallback: retains the richer/longer factual statement.
- */
-function deterministicMergeText(a: string, b: string): string {
-  const cleanA = a.trim();
-  const cleanB = b.trim();
-  return cleanB.length > cleanA.length ? cleanB : cleanA;
-}
-
 /** Profiles are isolated from each other in search, so a merge must not move a fact between them. */
 function sameProfile(a: any, b: any): boolean {
   return (a?.profile ?? 'user') === (b?.profile ?? 'user');
@@ -112,7 +102,6 @@ function sameProfile(a: any, b: any): boolean {
 
 async function runDeduplication(memories: MemoryRecord[], hasVectors: boolean): Promise<number> {
   const db = DatabaseManager.getInstance();
-  const provider = getEmbeddingProvider();
 
   let mergedCount = 0;
   const processedIds = new Set<string>();
@@ -175,28 +164,7 @@ async function runDeduplication(memories: MemoryRecord[], hasVectors: boolean): 
 
     for (const memB of candidateMap.values()) {
       if (processedIds.has(memB.id)) continue;
-      let mergedText: string | null = null;
-      let synthesisMode: 'llm' | 'deterministic' = 'deterministic';
-
-      if (provider !== 'none') {
-        try {
-          mergedText = await OllamaClient.generateText(
-            `Memory 1: "${memA.text}"\nMemory 2: "${memB.text}"`,
-            'You are a memory consolidation assistant. Merge the memories into one clear factual statement.'
-          );
-          synthesisMode = 'llm';
-        } catch (err) {
-          console.error('Consolidate err:', err);
-          if (provider === 'ollama') {
-            continue;
-          }
-          // Auto-Dream fallback: merge deterministically without requiring Ollama
-          mergedText = deterministicMergeText(memA.text, memB.text);
-        }
-      } else {
-        mergedText = deterministicMergeText(memA.text, memB.text);
-      }
-
+      const mergedText = mergeWithoutLoss(memA.text, memB.text);
       if (!mergedText) continue;
 
       try {
@@ -206,7 +174,7 @@ async function runDeduplication(memories: MemoryRecord[], hasVectors: boolean): 
             ...memA.metadata,
             ...memB.metadata,
             consolidated_from: [memA.id, memB.id],
-            consolidation_mode: synthesisMode,
+            consolidation_mode: 'deterministic',
           },
           importance: Math.min(1.0, Math.max(memA.importance, memB.importance) + 0.1),
         });

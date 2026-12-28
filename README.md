@@ -38,7 +38,7 @@ Native auto-memory in Claude Code, Cursor, Antigravity, and Windsurf locks your 
 
 - Node.js **v24+**
 - `pnpm` **v9+** (for building from source)
-- **Optional** [Ollama](https://ollama.com/) on port `11434` to enable dense hybrid embeddings & LLM consolidation synthesis (completely optional — set `EMBEDDING_PROVIDER=none` for explicit lexical-only mode, or leave default `auto` for automatic fallback):
+- **Optional** [Ollama](https://ollama.com/) on port `11434` to enable dense hybrid embeddings (completely optional — set `EMBEDDING_PROVIDER=none` for explicit lexical-only mode, or leave default `auto` for automatic fallback):
 
   ```bash
   ollama pull qwen3-embedding:8b
@@ -92,7 +92,7 @@ By default `--sse` binds strictly to `127.0.0.1:3000`. Binding to a non-loopback
 | `memory_sync`        | Bidirectional sync between local Markdown/Obsidian notes and SQLite.                                                                                                                                                |
 | `memory_export`      | Export memories (active or `includeSuperseded: true`) and graph relations to Markdown files.                                                                                                                        |
 | `memory_reindex`     | Wipe and rebuild the local SQLite FTS5 + optional vector index from canonical Markdown files (`cognitive-memory reindex`). Refuses to run if active memories have no note, unless `force` is set.                                                                               |
-| `memory_consolidate` | "Auto Dream" near-duplicate merging, never age-based removal (zero-LLM fallback or optional Ollama synthesis).                                                                                                        |
+| `memory_consolidate` | "Auto Dream" near-duplicate merging, never age-based removal (only if one memory already contains the other; no LLM).                                                                                                        |
 | `memory_delete`      | Soft-delete (default) or hard-purge a specific memory record, local or global.                                                                                                                                                       |
 | `memory_clear_all`   | Wipe all local memories, vectors, and edges (`confirm: true` required).                                                                                                                                             |
 

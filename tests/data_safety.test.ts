@@ -110,6 +110,34 @@ describe('Data safety regressions', () => {
       for (const id of ids) expect(row(id).is_active).toBe(1);
     });
 
+    it.each([
+      ['Run migrations before deploying the api', 'Run migrations after deploying the api'],
+      ['Increase the cache size of the worker', 'Decrease the cache size of the worker'],
+      ['Billing sessions are stored in redis', 'Billing sessions are stored in memcached'],
+      ['Service orders calls service billing', 'Service billing calls service orders'],
+      ['The release follows plan A', 'The release follows plan B'],
+      ['Сервер стоит на первом этаже здания', 'Сервер стоит на втором этаже здания'],
+    ])('keeps both facts when neither contains the other: %s / %s', async (a, b) => {
+      for (const online of [false, true]) {
+        embedder.online = online;
+        embedder.constant = true;
+        const ids = [await store(a), await store(b)];
+        expect((await executeMemoryConsolidate()).merged).toBe(0);
+        for (const id of ids) expect(row(id).is_active).toBe(1);
+        DatabaseManager.close();
+      }
+    });
+
+    it('keeps the more complete text when it contains the other', async () => {
+      await store('Backups of the main server run nightly');
+      await store('Backups of the main server run nightly at the office');
+      expect((await executeMemoryConsolidate()).merged).toBe(1);
+      const { results } = await executeMemorySearch({ query: 'main server backups', limit: 5 });
+      expect(results.map((r: any) => r.text)).toEqual([
+        'Backups of the main server run nightly at the office',
+      ]);
+    });
+
     it('never merges memories of different profiles', async () => {
       const text = 'The billing worker renders all customer invoices every night';
       const a = await store(text, { profile: 'agent_core' });
