@@ -830,10 +830,26 @@ const NEGATION_PAIRS: [RegExp, RegExp][] = [
   [/\brequired\b/i, /\boptional\b/i],
   [/\blocal\b/i, /\bremote\b/i],
   [/\bsync(?:hronous)?\b/i, /\basync(?:hronous)?\b/i],
+  // Russian stems. \b only knows ASCII letters, so word starts are matched with a lookbehind.
+  [/(?<!\p{L})люб(?:ит|лю|ят)/iu, /(?<!\p{L})ненавид/iu],
+  [/(?<!\p{L})предпочита/iu, /(?<!\p{L})избега/iu],
+  [/(?<!\p{L})включ/iu, /(?<!\p{L})(?:вы|от)ключ/iu],
+  [/(?<!\p{L})разреш/iu, /(?<!\p{L})запре[тщ]/iu],
+  [/(?<!\p{L})темн/iu, /(?<!\p{L})светл/iu],
+  [/(?<!\p{L})публичн/iu, /(?<!\p{L})(?:приватн|закрыт)/iu],
+  [/(?<!\p{L})обязательн/iu, /(?<!\p{L})(?:необязательн|опциональн)/iu],
+  [/(?<!\p{L})локальн/iu, /(?<!\p{L})удал[её]нн/iu],
+  [/(?<!\p{L})синхронн/iu, /(?<!\p{L})асинхронн/iu],
 ];
 
 const NEGATION_MARKERS =
   /\b(not|never|no|don't|doesn't|isn't|aren't|won't|cannot|can't|dislikes?|forbids?|avoids?|disabled?)\b/i;
+const NEGATION_MARKERS_RU =
+  /(?<!\p{L})(?:(?:не|ни|нет|нельзя|никогда|без)(?!\p{L})|ненавид|избега|запре[тщ]|(?:вы|от)ключ)/iu;
+
+function isNegated(text: string): boolean {
+  return NEGATION_MARKERS.test(text) || NEGATION_MARKERS_RU.test(text);
+}
 
 function normalizeForDedup(text: string): string {
   return text
@@ -856,8 +872,8 @@ function extractUrlsAndPaths(text: string): string[] {
 
 function extractInternalProperNouns(text: string): string[] {
   // Capture capitalized words that are NOT at index 0 (e.g. Berlin, Lisbon, PostgreSQL, Apache, React, Vue)
-  const matches = text.slice(1).match(/\b[A-Z][a-zA-Z0-9._-]{2,}\b/g) ?? [];
-  return [...new Set(matches.map((m) => m.toLowerCase()))];
+  const matches = text.slice(1).match(/(?<![\p{L}\p{N}_])\p{Lu}[\p{L}\p{N}._-]{2,}/gu) ?? [];
+  return [...new Set(matches.map((m) => m.replace(/[._-]+$/, '').toLowerCase()))];
 }
 
 function tokenizeForDedup(normalizedText: string): Set<string> {
@@ -873,37 +889,34 @@ function tokenizeForDedup(normalizedText: string): Set<string> {
 }
 
 /**
- * Zero-LLM lexical near-duplicate detector with deterministic Porter stem normalization
- * and strict conflict guards (version numbers/ports, URLs/paths, opposing polarity/negation,
- * and differing proper entities).
+ * Returns true if two similar statements contradict each other or are about different things:
+ * differing numbers, URLs/paths, polarity or proper names. Such memories must never be merged,
+ * however similar their wording or embeddings are.
  */
-export function areLexicallyDuplicate(a: string, b: string, threshold: number = 0.6): boolean {
-  const cleanA = a.trim();
-  const cleanB = b.trim();
-  if (!cleanA || !cleanB) return false;
-  if (cleanA.toLowerCase() === cleanB.toLowerCase()) return true;
-
+export function hasFactConflict(a: string, b: string): boolean {
+  const cleanA = a.trim().replace(/ё/g, 'е').replace(/Ё/g, 'Е');
+  const cleanB = b.trim().replace(/ё/g, 'е').replace(/Ё/g, 'Е');
   // Guard 1: Differing numeric values / versions / ports (e.g. PostgreSQL 15 vs PostgreSQL 16, port 8080 vs 8443)
   const numsA = extractNumbers(cleanA);
   const numsB = extractNumbers(cleanB);
   if (numsA.length > 0 && numsB.length > 0 && numsA.join(',') !== numsB.join(',')) {
-    return false;
+    return true;
   }
 
   // Guard 2: Distinct URLs / URIs / file paths
   const urlsA = extractUrlsAndPaths(cleanA);
   const urlsB = extractUrlsAndPaths(cleanB);
   if (urlsA.length > 0 && urlsB.length > 0 && urlsA.join(',') !== urlsB.join(',')) {
-    return false;
+    return true;
   }
 
   // Guard 3: Polarity / negation contradiction (e.g. likes vs dislikes, dark vs light, enabled vs disabled)
-  if (NEGATION_MARKERS.test(cleanA) !== NEGATION_MARKERS.test(cleanB)) {
-    return false;
+  if (isNegated(cleanA) !== isNegated(cleanB)) {
+    return true;
   }
   for (const [pos, neg] of NEGATION_PAIRS) {
     if ((pos.test(cleanA) && neg.test(cleanB)) || (neg.test(cleanA) && pos.test(cleanB))) {
-      return false;
+      return true;
     }
   }
 
@@ -916,10 +929,28 @@ export function areLexicallyDuplicate(a: string, b: string, threshold: number = 
     const onlyA = [...nounsA].filter((n) => !nounsB.has(n));
     const onlyB = [...nounsB].filter((n) => !nounsA.has(n));
     if (onlyA.length > 0 && onlyB.length > 0) {
-      return false;
+      return true;
     }
   }
 
+  return false;
+}
+
+/**
+ * Zero-LLM lexical near-duplicate detector with deterministic Porter stem normalization
+ * and strict conflict guards (version numbers/ports, URLs/paths, opposing polarity/negation,
+ * and differing proper entities).
+ */
+export function areLexicallyDuplicate(a: string, b: string, threshold: number = 0.6): boolean {
+  const cleanA = a.trim();
+  const cleanB = b.trim();
+  if (!cleanA || !cleanB) return false;
+  if (cleanA.toLowerCase() === cleanB.toLowerCase()) return true;
+
+  if (hasFactConflict(cleanA, cleanB)) return false;
+
+  const normA = normalizeForDedup(cleanA);
+  const normB = normalizeForDedup(cleanB);
   const tokensA = tokenizeForDedup(normA);
   const tokensB = tokenizeForDedup(normB);
 

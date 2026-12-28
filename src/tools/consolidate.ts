@@ -1,6 +1,6 @@
 import { DatabaseManager, generateId } from '../db.js';
 import { OllamaClient } from '../ollama.js';
-import { areLexicallyDuplicate, getEmbeddingProvider } from '../retrieval.js';
+import { areLexicallyDuplicate, getEmbeddingProvider, hasFactConflict } from '../retrieval.js';
 import { executeMemoryStore } from './store.js';
 
 interface MemoryRecord {
@@ -138,6 +138,8 @@ async function runBackgroundDeduplication(
         )
         .all(floatArray, memA.id, floatArray) as any[];
       for (const m of vectorMatches) {
+        // Embeddings of contradicting facts are often nearly identical
+        if (hasFactConflict(memA.text, m.text)) continue;
         let bMeta = {};
         try {
           bMeta = JSON.parse(m.metadata);

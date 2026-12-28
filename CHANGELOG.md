@@ -12,6 +12,7 @@ All notable changes to this project will be documented in this file.
 - **Hard delete no longer breaks the next store:** The vector is purged with its memory; orphaned vectors from earlier versions are cleaned up when their rowid is reused.
 - **Global memories can be deleted and related:** `memory_delete` and `memory_relate` find the memory in either database; relating memories across databases fails with a clear error.
 - **`supersedes` no longer fails silently:** An unknown ID is rejected before anything is stored, a memory in the other database can be superseded, and it also works when the new text already exists.
+- **Contradicting facts are never merged:** The guards against merging facts that differ in negation, polarity or proper names only understood English, so "likes X" and "does not like X" in Russian were merged. They now cover Russian, and also apply to matches found by embeddings, which had no guard at all.
 
 ### Security
 

@@ -5,6 +5,7 @@ import path from 'node:path';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DatabaseManager } from '../src/db.js';
+import { areLexicallyDuplicate } from '../src/retrieval.js';
 import { startWebServer } from '../src/server/web.js';
 import { executeMemoryConsolidate } from '../src/tools/consolidate.js';
 import { executeMemoryDelete } from '../src/tools/delete.js';
@@ -15,13 +16,15 @@ import { executeMemorySearch } from '../src/tools/search.js';
 import { executeMemoryStore } from '../src/tools/store.js';
 import { executeMemorySync } from '../src/tools/sync.js';
 
-const embedder = vi.hoisted(() => ({ online: false }));
+const embedder = vi.hoisted(() => ({ online: false, constant: false }));
 
 vi.mock('../src/ollama.js', () => ({
   OllamaClient: {
     getEmbedding: vi.fn(async (text: string) => {
       if (!embedder.online) throw new Error('offline');
-      return Array.from({ length: 8 }, (_, i) => Math.sin(text.length * (i + 1)));
+      return Array.from({ length: 8 }, (_, i) =>
+        Math.sin((embedder.constant ? 1 : text.length) * (i + 1))
+      );
     }),
     generateText: vi.fn(async () => {
       throw new Error('offline');
@@ -36,6 +39,7 @@ describe('Data safety regressions', () => {
 
   beforeEach(() => {
     embedder.online = false;
+    embedder.constant = false;
     vault = fs.mkdtempSync(path.join(os.tmpdir(), 'memory-safety-'));
   });
 
@@ -80,6 +84,38 @@ describe('Data safety regressions', () => {
 
       expect(row(idle)).toMatchObject({ is_active: 1, importance: 0.5 });
       expect(row(vital)).toMatchObject({ is_active: 1, importance: 1.0 });
+    });
+  });
+
+  describe('merging', () => {
+    it.each([
+      [
+        'Пользователь любит тёмную тему в редакторе.',
+        'Пользователь не любит тёмную тему в редакторе.',
+      ],
+      ['Для редактора выбрана темная тема', 'Для редактора выбрана светлая тема'],
+      ['Кэш запросов включён на сервере', 'Кэш запросов отключён на сервере'],
+      ['Основной сервер находится в городе Рига', 'Основной сервер находится в городе Берлин'],
+      ['Production database runs PostgreSQL 15', 'Production database runs PostgreSQL 16'],
+    ])('never merges contradicting facts: %s / %s', async (a, b) => {
+      expect(areLexicallyDuplicate(a, b)).toBe(false);
+
+      // Even when their embeddings are identical
+      embedder.online = true;
+      embedder.constant = true;
+      const ids = [await store(a), await store(b)];
+      const res = await executeMemoryConsolidate();
+      expect(res.merged).toBe(0);
+      for (const id of ids) expect(row(id).is_active).toBe(1);
+    });
+
+    it('still merges Russian near-duplicates', () => {
+      expect(
+        areLexicallyDuplicate(
+          'Резервная копия базы создаётся каждую ночь',
+          'Резервная копия базы создается каждую ночь.'
+        )
+      ).toBe(true);
     });
   });
 
