@@ -26,9 +26,16 @@ interface EdgeRecord {
   target_id: string;
   relation_type: string;
   is_external?: number;
+  created_at?: string | null;
 }
 
-function noteFileName(id: string): string {
+/** True if the note is as the last export wrote it: export sets its mtime to its `updated_at`. */
+function isUntouchedNote(filePath: string, mtimeMs: number): boolean {
+  const written = /^updated_at: (.+)$/m.exec(fs.readFileSync(filePath, 'utf-8'))?.[1];
+  return written !== undefined && Math.abs(Date.parse(written) - mtimeMs) < 2000;
+}
+
+export function noteFileName(id: string): string {
   return `Memory_${String(id).split(':')[1] || id}.md`;
 }
 
@@ -91,7 +98,7 @@ export async function executeMemoryExport(args: ExportArgs = {}): Promise<{
   // 2. Fetch all edges
   const edges = db
     .prepare(
-      'SELECT source_id, target_id, relation_type, COALESCE(is_external, 0) AS is_external FROM edges'
+      'SELECT source_id, target_id, relation_type, COALESCE(is_external, 0) AS is_external, created_at FROM edges'
     )
     .all() as EdgeRecord[];
 
@@ -124,7 +131,15 @@ export async function executeMemoryExport(args: ExportArgs = {}): Promise<{
         dbUpdatedMs = new Date(`${mem.updated_at.replace(' ', 'T')}Z`).getTime();
       } // If the file on disk is newer or same as the database, skip overwrite
       if (stat.mtimeMs >= dbUpdatedMs - 2000) {
-        continue;
+        // A relation added later does not change the memory itself, but the note must list it.
+        // A note edited by the user is left alone; reindex keeps such relations from the database.
+        const hasNewRelation = [
+          ...(outgoingEdges.get(mem.id) ?? []),
+          ...(incomingEdges.get(mem.id) ?? []),
+        ].some(
+          (e) => e.created_at && Date.parse(`${e.created_at.replace(' ', 'T')}Z`) > stat.mtimeMs
+        );
+        if (!hasNewRelation || !isUntouchedNote(filePath, stat.mtimeMs)) continue;
       }
     }
 

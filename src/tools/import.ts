@@ -8,6 +8,8 @@ interface ImportArgs {
   vaultPath?: string;
   /** When true, re-imports all Markdown files regardless of mtime (used by reindex). */
   force?: boolean;
+  /** Maps ids as written in notes to the ids the database used before a reindex wiped it. */
+  originalIds?: Map<string, string>;
 }
 
 /** File systems and SQLite round timestamps differently, so near-equal times count as equal. */
@@ -50,6 +52,7 @@ interface ParsedMemory {
   importance: number;
   text: string;
   metadata: any;
+  created_at?: string | null;
   valid_from?: string | null;
   valid_until?: string | null;
   superseded_by?: string | null;
@@ -105,7 +108,8 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
       const shortId = resolveNoteId(file, parsed);
       if (!shortId || !parsed) continue;
 
-      const fullId = shortId.includes(':') ? shortId : `memory:${shortId}`;
+      const fullId =
+        args.originalIds?.get(shortId) ?? (shortId.includes(':') ? shortId : `memory:${shortId}`);
 
       const deletion = db
         .prepare('SELECT deleted_at, is_hard FROM deleted_memory WHERE id = ? OR id = ?')
@@ -168,10 +172,17 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
           );
           exportedLastTime.clear();
         }
-        for (const previouslyExportedId of exportedLastTime) {
-          if (!validIdsOnDisk.has(previouslyExportedId)) {
+        const missing = [...exportedLastTime].filter((id) => !validIdsOnDisk.has(id));
+        if (missing.length * 2 > exportedLastTime.size) {
+          // More likely a failed copy or a wrong folder than a decision about each of them
+          errors.push(
+            `${missing.length} of ${exportedLastTime.size} previously exported notes are missing from the vault, so no memory was deactivated. ` +
+              'Use memory_delete to remove memories on purpose.'
+          );
+        } else {
+          for (const id of missing) {
             // File was exported but is no longer on disk -> User deleted it!
-            db.prepare('UPDATE memory SET is_active = 0 WHERE id = ?').run(previouslyExportedId);
+            db.prepare('UPDATE memory SET is_active = 0 WHERE id = ?').run(id);
           }
         }
       }
@@ -221,7 +232,7 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
             JSON.stringify(parsed.metadata),
             parsed.importance,
             parsed.is_active,
-            timestamp,
+            parsed.created_at || timestamp,
             timestamp,
             timestamp,
             validFrom,
@@ -276,10 +287,14 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
   }
 
   // Phase 3: Rebuild edges (now all nodes are guaranteed to be in the DB)
-  for (const { parsed, fullId, file } of parsedFiles) {
+  for (const { parsed, fullId, file, mtimeMs } of parsedFiles) {
     try {
       const edgeTx = db.transaction(() => {
-        db.prepare('DELETE FROM edges WHERE source_id = ? OR target_id = ?').run(fullId, fullId);
+        // The note cannot mention relations added after it was written, so those stay
+        db.prepare(
+          `DELETE FROM edges WHERE (source_id = ? OR target_id = ?)
+           AND (julianday(created_at) - 2440587.5) * 86400000 <= ?`
+        ).run(fullId, fullId, mtimeMs);
         for (const rel of parsed.relations) {
           const isOut = rel.direction === 'out';
           const isExternal =
@@ -432,12 +447,15 @@ function parseMarkdownMemory(content: string): ParsedMemory | null {
     const supersededBy = frontmatter.superseded_by || null;
     const isSuperseded = frontmatter.status === 'superseded' || Boolean(validUntil);
 
+    const importance = parseFloat(frontmatter.importance);
+
     return {
       id: frontmatter.id || null,
       category: frontmatter.category || 'semantic',
-      importance: parseFloat(frontmatter.importance) || 0.5,
+      importance: Number.isFinite(importance) ? importance : 0.5,
       text: textLines.join('\n').trim(),
       metadata,
+      created_at: frontmatter.created_at || null,
       valid_from: frontmatter.valid_from || null,
       valid_until: validUntil,
       superseded_by: supersededBy,

@@ -16,6 +16,8 @@ All notable changes to this project will be documented in this file.
 - **First write no longer fails when another server is writing:** With two MCP servers on one database, the first `memory_store` or import of a process could fail at once with `database is locked`, and that memory was not saved. These transactions now take the write lock up front and wait for the other writer.
 - **Sync no longer destroys the last copy of a note:** Notes of soft-deleted memories move to `.trash/` in the vault instead of being erased; only a hard delete erases the note. An edited note without quoted text is reported and no longer empties the stored memory.
 - **Consolidation respects profiles:** Memories of different profiles (`user`, `working`, `agent_core`) are never merged.
+- **Reindex keeps what notes do not carry:** Memory ids, creation dates, an importance of 0, superseded memories without a note and relations added after the last export survive `memory_reindex`. Export also adds later relations to notes the user has not edited.
+- **Sync refuses to deactivate most of a vault:** If more than half of the exported notes are missing, sync reports it and changes nothing, instead of only when all of them are gone.
 
 ### Security
 

@@ -55,7 +55,7 @@ describe('Data safety regressions', () => {
   const row = (id: string, schema = 'main') =>
     DatabaseManager.getInstance()
       .prepare(`SELECT * FROM ${schema}.memory WHERE id IN (?, ?)`)
-      .get(id, `memory:${id}`) as any; // reindex adds the prefix
+      .get(id, `memory:${id}`) as any;
 
   /** Backdates a memory and its exported file, so mtime tolerances cannot hide a bug. */
   const age = (id: string, hours: number) => {
@@ -243,6 +243,25 @@ describe('Data safety regressions', () => {
       expect(row(b).is_active).toBe(1);
       expect(notes()).toHaveLength(2);
     });
+
+    it('refuses to deactivate most of the vault, but accepts single removals', async () => {
+      const ids: string[] = [];
+      for (const word of ['billing', 'search', 'mail', 'login', 'export']) {
+        ids.push(await store(`The ${word} service has its own owner`));
+      }
+      await executeMemorySync({ vaultPath: vault });
+      const remove = (id: string) => fs.unlinkSync(path.join(vault, `Memory_${id}.md`));
+
+      for (const id of ids.slice(1)) remove(id);
+      const res = await executeMemorySync({ vaultPath: vault });
+      expect(res.errors.join()).toContain('4 of 5');
+      for (const id of ids) expect(row(id).is_active).toBe(1);
+      expect(notes()).toHaveLength(5);
+
+      remove(ids[0]);
+      expect((await executeMemorySync({ vaultPath: vault })).errors).toEqual([]);
+      expect(row(ids[0]).is_active).toBe(0);
+    });
   });
 
   describe('clear all', () => {
@@ -299,7 +318,60 @@ describe('Data safety regressions', () => {
       const active = DatabaseManager.getInstance()
         .prepare('SELECT id FROM memory WHERE is_active = 1')
         .all();
-      expect(active).toEqual([{ id: `memory:${kept}` }]);
+      expect(active).toEqual([{ id: kept }]);
+    });
+
+    it('keeps ids, dates, zero importance, late relations and history without a note', async () => {
+      const old = await store('Service listens on port 9000');
+      const current = await store('Service listens on port 9100', { supersedes: old });
+      const trivial = await store('Barely worth keeping', { importance: 0 });
+      const db = DatabaseManager.getInstance();
+      db.prepare("UPDATE memory SET created_at = '2026-01-02 03:04:05' WHERE id = ?").run(current);
+      await executeMemoryExport({ vaultPath: vault });
+      age(current, 48);
+      age(trivial, 48);
+      await executeMemoryRelate({
+        sourceId: current,
+        targetId: trivial,
+        relationType: 'relates_to',
+      });
+      await executeMemoryExport({ vaultPath: vault });
+
+      expect((await executeMemoryReindex({ vaultPath: vault })).errors).toEqual([]);
+      const byId = (id: string) => db.prepare('SELECT * FROM memory WHERE id = ?').get(id) as any;
+      expect(byId(current)).toMatchObject({ is_active: 1, created_at: '2026-01-02 03:04:05' });
+      expect(byId(trivial).importance).toBe(0);
+      expect(byId(old)).toMatchObject({ is_active: 0, superseded_by: current });
+      const edges = db.prepare('SELECT source_id, target_id, relation_type FROM edges').all();
+      expect(edges).toEqual(
+        expect.arrayContaining([
+          { source_id: current, target_id: trivial, relation_type: 'relates_to' },
+          { source_id: current, target_id: old, relation_type: 'supersedes' },
+        ])
+      );
+      expect(edges).toHaveLength(2);
+    });
+
+    it('adds later relations to untouched notes, and to none the user has edited', async () => {
+      const a = await store('The billing service sends invoices');
+      const b = await store('The mail service delivers messages');
+      await executeMemoryExport({ vaultPath: vault });
+      const file = (id: string) => path.join(vault, `Memory_${id}.md`);
+      const past = new Date(Date.now() - HOUR);
+      const written = fs
+        .readFileSync(file(a), 'utf-8')
+        .replace(/^updated_at: .+$/m, `updated_at: ${past.toISOString()}`);
+      DatabaseManager.getInstance()
+        .prepare("UPDATE memory SET updated_at = datetime('now', '-2 hours')")
+        .run();
+      fs.writeFileSync(file(a), written);
+      fs.writeFileSync(file(b), fs.readFileSync(file(b), 'utf-8').replace('messages', 'letters'));
+      for (const id of [a, b]) fs.utimesSync(file(id), past, past);
+
+      await executeMemoryRelate({ sourceId: a, targetId: b, relationType: 'uses' });
+      await executeMemoryExport({ vaultPath: vault });
+      expect(fs.readFileSync(file(a), 'utf-8')).toContain(`**uses** ➡️ [[Memory_${b}]]`);
+      expect(fs.readFileSync(file(b), 'utf-8')).toContain('letters');
     });
 
     it('keeps superseded and merged memories out of the active set', async () => {
