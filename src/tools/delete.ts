@@ -57,7 +57,7 @@ export async function executeMemoryDelete(args: DeleteArgs): Promise<any> {
           WHERE id = ?
         `).run(storedId);
       }
-    })();
+    }).immediate();
   }
 
   return {

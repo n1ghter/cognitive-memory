@@ -311,12 +311,7 @@ export class DatabaseManager {
    * Populates all rows in `fts_memory` from `memory` for the given schema with code-aware and metadata tokens.
    */
   private static populateFtsTable(db: Database.Database, schemaName: string): void {
-    const rows = db.prepare(`SELECT rowid, text, metadata FROM ${schemaName}.memory`).all() as {
-      rowid: number | bigint;
-      text: string;
-      metadata: string | null;
-    }[];
-
+    const selectRows = db.prepare(`SELECT rowid, text, metadata FROM ${schemaName}.memory`);
     const delAll = db.prepare(`DELETE FROM ${schemaName}.fts_memory`);
     const ins = db.prepare(
       `INSERT INTO ${schemaName}.fts_memory(rowid, text, code_tokens, metadata_text) VALUES (?, ?, ?, ?)`
@@ -324,7 +319,12 @@ export class DatabaseManager {
 
     const tx = db.transaction(() => {
       delAll.run();
-      for (const row of rows) {
+      // Read inside the transaction: another server may write between a read and the lock
+      for (const row of selectRows.all() as {
+        rowid: number | bigint;
+        text: string;
+        metadata: string | null;
+      }[]) {
         ins.run(
           row.rowid,
           row.text,
@@ -333,7 +333,7 @@ export class DatabaseManager {
         );
       }
     });
-    tx();
+    tx.immediate();
   }
 
   /**

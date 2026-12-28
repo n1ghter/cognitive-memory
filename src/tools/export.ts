@@ -39,6 +39,18 @@ export function noteFileName(id: string): string {
   return `Memory_${String(id).split(':')[1] || id}.md`;
 }
 
+/** Parses SQLite (`YYYY-MM-DD HH:MM:SS`) or ISO timestamps into epoch ms, returning 0 when null/invalid. */
+export function parseDbTimestampMs(value: string | null | undefined): number {
+  if (!value || typeof value !== 'string') return 0;
+  const trimmed = value.trim();
+  if (!trimmed) return 0;
+  const iso = /[Zz]|[+-]\d{2}:?\d{2}$/.test(trimmed)
+    ? trimmed.replace(' ', 'T')
+    : `${trimmed.replace(' ', 'T')}Z`;
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? ms : 0;
+}
+
 /**
  * Exports memories from the database into Obsidian-compatible Markdown files.
  * Each memory becomes a separate .md file with [[Wikilinks]] to form a true Graph View.
@@ -71,7 +83,7 @@ export async function executeMemoryExport(args: ExportArgs = {}): Promise<{
        FROM memory
        WHERE ${whereClause}`
     )
-    .all() as (MemoryRecord & { updated_at: string })[];
+    .all() as (MemoryRecord & { updated_at: string | null })[];
 
   // Memories superseded since the last export: refresh notes that still present them as active,
   // otherwise a reindex would bring the outdated facts back.
@@ -84,13 +96,13 @@ export async function executeMemoryExport(args: ExportArgs = {}): Promise<{
              FROM memory
              WHERE is_active = 0 AND valid_until IS NOT NULL`
           )
-          .all() as (MemoryRecord & { updated_at: string })[]
+          .all() as (MemoryRecord & { updated_at: string | null })[]
       ).filter((mem) => {
         const filePath = path.join(exportDir, noteFileName(mem.id));
         if (!fs.existsSync(filePath)) return false;
         // A note edited after the memory was superseded is the user's; leave it for the next import
-        const supersededMs = new Date(`${mem.updated_at.replace(' ', 'T')}Z`).getTime();
-        if (fs.statSync(filePath).mtimeMs > supersededMs + 2000) return false;
+        const supersededMs = parseDbTimestampMs(mem.updated_at || mem.valid_until);
+        if (supersededMs > 0 && fs.statSync(filePath).mtimeMs > supersededMs + 2000) return false;
         return !/^valid_until:/m.test(fs.readFileSync(filePath, 'utf-8'));
       });
   const refresh = new Set(outdated.map((mem) => mem.id));
@@ -126,19 +138,18 @@ export async function executeMemoryExport(args: ExportArgs = {}): Promise<{
     // Incremental export check
     if (!refresh.has(mem.id) && fs.existsSync(filePath)) {
       const stat = fs.statSync(filePath);
-      let dbUpdatedMs = 0;
-      if (mem.updated_at) {
-        dbUpdatedMs = new Date(`${mem.updated_at.replace(' ', 'T')}Z`).getTime();
-      } // If the file on disk is newer or same as the database, skip overwrite
+      const dbUpdatedMs = parseDbTimestampMs(mem.updated_at);
+      // If the file on disk is newer or same as the database, skip overwrite
       if (stat.mtimeMs >= dbUpdatedMs - 2000) {
         // A relation added later does not change the memory itself, but the note must list it.
         // A note edited by the user is left alone; reindex keeps such relations from the database.
         const hasNewRelation = [
           ...(outgoingEdges.get(mem.id) ?? []),
           ...(incomingEdges.get(mem.id) ?? []),
-        ].some(
-          (e) => e.created_at && Date.parse(`${e.created_at.replace(' ', 'T')}Z`) > stat.mtimeMs
-        );
+        ].some((e) => {
+          const addedMs = parseDbTimestampMs(e.created_at);
+          return addedMs > 0 && addedMs > stat.mtimeMs;
+        });
         if (!hasNewRelation || !isUntouchedNote(filePath, stat.mtimeMs)) continue;
       }
     }

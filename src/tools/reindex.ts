@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { EmbeddingCache } from '../cache.js';
 import { DatabaseManager } from '../db.js';
-import { noteFileName } from './export.js';
+import { noteFileName, parseDbTimestampMs } from './export.js';
 import { executeMemoryImport, listVaultMemoryIds } from './import.js';
 
 export interface ReindexArgs {
@@ -140,9 +140,7 @@ function restoreEdges(edges: SavedEdge[], history: Set<string>, vaultDir: string
   db.transaction(() => {
     for (const edge of edges) {
       const { source_id: source, target_id: target } = edge;
-      const added = edge.created_at
-        ? new Date(`${edge.created_at.replace(' ', 'T')}Z`).getTime()
-        : 0;
+      const added = parseDbTimestampMs(edge.created_at);
       const unknownToNotes =
         history.has(source) ||
         history.has(target) ||

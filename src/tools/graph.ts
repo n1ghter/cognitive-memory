@@ -49,15 +49,22 @@ export async function executeMemoryRelate(args: GraphRelateArgs) {
   const db = DatabaseManager.getInstance();
   const edgeId = generateId();
 
-  // Edges live next to the memories they connect; unknown ids still fail the foreign key check below
+  // Edges live next to the memories they connect; verify existence explicitly because SQLite
+  // PRAGMA foreign_keys defaults to OFF and external placeholders must not be created for missing sources.
   const source = DatabaseManager.findMemory(sourceId);
+  if (!source) {
+    throw new Error(`FOREIGN KEY constraint failed: source memory '${sourceId}' does not exist`);
+  }
   const target = isExternalTarget ? null : DatabaseManager.findMemory(targetId);
-  if (source && target && source.schema !== target.schema) {
+  if (!isExternalTarget && !target) {
+    throw new Error(`FOREIGN KEY constraint failed: target memory '${targetId}' does not exist`);
+  }
+  if (target && source.schema !== target.schema) {
     throw new Error(
       `Cannot relate '${sourceId}' and '${targetId}': they are stored in different databases (local and global)`
     );
   }
-  const schema = source?.schema ?? 'main';
+  const schema = source.schema;
 
   // Keep foreign key integrity without polluting active memory queries/exports (is_active = 0)
   if (isExternalTarget) {

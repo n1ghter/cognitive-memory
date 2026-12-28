@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { EmbeddingCache } from '../cache.js';
-import { DatabaseManager } from '../db.js';
+import { DatabaseManager, normalizeRecordId } from '../db.js';
 import { getEmbeddingProvider, isEmbeddingDimensionError } from '../retrieval.js';
 
 interface ImportArgs {
@@ -24,17 +24,28 @@ function resolveNoteId(file: string, parsed: ParsedMemory | null): string | null
   return parsed?.id || file.match(/^Memory_(.+)\.md$/)?.[1] || null;
 }
 
+/** Lists regular `.md` files in a vault directory (ignoring `.md` subdirectories). */
+function listMarkdownFiles(dir: string): string[] {
+  return fs
+    .readdirSync(dir, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith('.md'))
+    .map((entry) => entry.name);
+}
+
 /**
- * Lists the ids of all memories a vault holds a readable note for, with and without `memory:` prefix.
+ * Lists the ids of all active memories a vault holds a readable note for, with and without `memory:` prefix.
+ * Superseded/inactive notes (`is_active === 0`) are skipped so they do not mask missing active backups.
  */
 export function listVaultMemoryIds(vaultDir: string): Set<string> {
   const ids = new Set<string>();
-  for (const file of fs.readdirSync(vaultDir).filter((f) => f.endsWith('.md'))) {
+  for (const file of listMarkdownFiles(vaultDir)) {
     const parsed = parseMarkdownMemory(fs.readFileSync(path.join(vaultDir, file), 'utf-8'));
     const id = resolveNoteId(file, parsed);
-    if (!id || !parsed?.text) continue;
+    if (!id || !parsed?.text || parsed.is_active === 0) continue;
+    const bareId = normalizeRecordId(id);
     ids.add(id);
-    ids.add(id.includes(':') ? id : `memory:${id}`);
+    ids.add(bareId);
+    ids.add(bareId.includes(':') ? bareId : `memory:${bareId}`);
   }
   return ids;
 }
@@ -80,7 +91,7 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
   }
 
   const db = DatabaseManager.getInstance();
-  const files = fs.readdirSync(exportDir).filter((f) => f.endsWith('.md'));
+  const files = listMarkdownFiles(exportDir);
 
   const importedFiles: string[] = [];
   const errors: string[] = [];
@@ -163,20 +174,17 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
     try {
       const syncState = JSON.parse(fs.readFileSync(syncStatePath, 'utf-8'));
       if (Array.isArray(syncState.exported_ids)) {
-        const exportedLastTime = new Set<string>(syncState.exported_ids);
-        if (exportedLastTime.size > 0 && files.length === 0) {
-          // An unmounted, moved or emptied vault looks exactly like this
-          errors.push(
-            'All previously exported notes are missing from the vault, so no memory was deactivated. ' +
-              'Use memory_delete or memory_clear_all to remove memories on purpose.'
-          );
-          exportedLastTime.clear();
-        }
-        const missing = [...exportedLastTime].filter((id) => !validIdsOnDisk.has(id));
-        if (missing.length * 2 > exportedLastTime.size) {
+        // Memories removed with memory_delete are expected to have no note
+        const isDeleted = db.prepare('SELECT 1 FROM deleted_memory WHERE id IN (?, ?)');
+        const expected = [...new Set<string>(syncState.exported_ids)].filter((id) => {
+          const shortId = normalizeRecordId(id);
+          return !isDeleted.get(shortId, shortId.includes(':') ? shortId : `memory:${shortId}`);
+        });
+        const missing = expected.filter((id) => !validIdsOnDisk.has(id));
+        if (missing.length * 2 > expected.length) {
           // More likely a failed copy or a wrong folder than a decision about each of them
           errors.push(
-            `${missing.length} of ${exportedLastTime.size} previously exported notes are missing from the vault, so no memory was deactivated. ` +
+            `${missing.length === expected.length ? 'All' : `${missing.length} of`} ${expected.length} previously exported notes are missing from the vault, so no memory was deactivated. ` +
               'Use memory_delete to remove memories on purpose.'
           );
         } else {

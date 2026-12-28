@@ -183,22 +183,25 @@ export async function executeMemoryStore(args: StoreArgs) {
 
       const updatedImportance = Math.max(existing.importance, importance);
       const mergedMetadataJson = JSON.stringify(mergedMetadata);
-      db.prepare(`
-        UPDATE ${schema}.memory
-        SET last_accessed_at = CURRENT_TIMESTAMP,
-            updated_at = CURRENT_TIMESTAMP,
-            accessed_count = accessed_count + 1,
-            importance = ?,
-            metadata = ?
-        WHERE rowid = ?
-      `).run(updatedImportance, mergedMetadataJson, existing.rowid);
-      DatabaseManager.syncFtsRow(schema, existing.rowid, cleanText, mergedMetadata, db);
-
       const replacesOther =
         superseded !== null && (superseded.schema !== schema || superseded.id !== existing.id);
-      if (replacesOther) {
-        db.transaction(() => markSuperseded(superseded, existing.id, schema)).immediate();
-      }
+
+      db.transaction(() => {
+        db.prepare(`
+          UPDATE ${schema}.memory
+          SET last_accessed_at = CURRENT_TIMESTAMP,
+              updated_at = CURRENT_TIMESTAMP,
+              accessed_count = accessed_count + 1,
+              importance = ?,
+              metadata = ?
+          WHERE rowid = ?
+        `).run(updatedImportance, mergedMetadataJson, existing.rowid);
+        DatabaseManager.syncFtsRow(schema, existing.rowid, cleanText, mergedMetadata, db);
+
+        if (replacesOther) {
+          markSuperseded(superseded, existing.id, schema);
+        }
+      }).immediate();
 
       return {
         success: true,

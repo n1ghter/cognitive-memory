@@ -6,6 +6,7 @@ import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DatabaseManager } from '../src/db.js';
 import { areLexicallyDuplicate } from '../src/retrieval.js';
+import { isLoopbackHost } from '../src/server/http.js';
 import { startWebServer } from '../src/server/web.js';
 import { executeMemoryClearAll } from '../src/tools/clear.js';
 import { executeMemoryConsolidate } from '../src/tools/consolidate.js';
@@ -86,6 +87,44 @@ describe('Data safety regressions', () => {
 
       expect(row(idle)).toMatchObject({ is_active: 1, importance: 0.5 });
       expect(row(vital)).toMatchObject({ is_active: 1, importance: 1.0 });
+    });
+
+    it('reports success: false when a merge fails during consolidation', async () => {
+      const id = await store('Consolidation failure test note');
+      const db = DatabaseManager.getInstance();
+      db.prepare(
+        'INSERT INTO memory (id, text, metadata) SELECT ?, text, metadata FROM memory'
+      ).run('copy');
+      db.exec(
+        "CREATE TEMP TRIGGER fail_edge BEFORE INSERT ON main.edges BEGIN SELECT RAISE(ABORT, 'disk'); END"
+      );
+
+      expect(await executeMemoryConsolidate()).toMatchObject({
+        success: false,
+        merged: 0,
+        status: 'Deduplication failed',
+      });
+      expect(row(id).is_active).toBe(1);
+      expect(row('copy').is_active).toBe(1);
+    });
+
+    it('never merges near-duplicate memories across distinct profiles', async () => {
+      embedder.online = true;
+      embedder.constant = true;
+      const userId = await store('Always format TypeScript files with Biome', { profile: 'user' });
+      const coreId = await store('Always format TypeScript files with Biome.', {
+        profile: 'agent_core',
+      });
+      const workingId = await store('Always format TypeScript files with Biome!', {
+        profile: 'working',
+      });
+
+      const res = await executeMemoryConsolidate();
+      expect(res.success).toBe(true);
+      expect(res.merged).toBe(0);
+      expect(row(userId).is_active).toBe(1);
+      expect(row(coreId).is_active).toBe(1);
+      expect(row(workingId).is_active).toBe(1);
     });
   });
 
@@ -263,6 +302,36 @@ describe('Data safety regressions', () => {
       expect((await executeMemorySync({ vaultPath: vault })).errors).toEqual([]);
       expect(row(ids[0]).is_active).toBe(0);
     });
+
+    it('protects an emptied vault even when unrelated .md files like README.md remain', async () => {
+      const id = await store('Fact protected by emptied-vault guard');
+      await executeMemorySync({ vaultPath: vault });
+      for (const f of notes()) fs.unlinkSync(path.join(vault, f));
+      fs.writeFileSync(
+        path.join(vault, 'README.md'),
+        '# Vault Notes\nNot a memory note.\n',
+        'utf-8'
+      );
+
+      const res = await executeMemorySync({ vaultPath: vault });
+      expect(res.errors.join()).toMatch(/no memory was deactivated/i);
+      expect(row(id).is_active).toBe(1);
+    });
+
+    it('exports superseded memories cleanly even when updated_at is NULL', async () => {
+      const old = await store('Legacy port was 8080');
+      await executeMemoryExport({ vaultPath: vault });
+      await store('Current port is 9090', { supersedes: old });
+      DatabaseManager.getInstance()
+        .prepare('UPDATE memory SET updated_at = NULL WHERE id = ?')
+        .run(old);
+
+      await expect(executeMemoryExport({ vaultPath: vault })).resolves.toMatchObject({
+        success: true,
+      });
+      const noteText = fs.readFileSync(path.join(vault, `Memory_${old}.md`), 'utf-8');
+      expect(noteText).toMatch(/^valid_until:/m);
+    });
   });
 
   describe('clear all', () => {
@@ -407,6 +476,34 @@ describe('Data safety regressions', () => {
       expect(row(old).is_active).toBe(0);
       expect(row(old).valid_until).not.toBeNull();
     });
+
+    it('handles .md directories, memory:-prefixed frontmatter, and skips superseded notes in reindex guard', async () => {
+      const id = await store('Active fact to preserve');
+      await executeMemoryExport({ vaultPath: vault });
+
+      // 1. A subdirectory whose name ends with .md must not trigger EISDIR
+      fs.mkdirSync(path.join(vault, 'nested.md'));
+
+      // 2. Rewrite frontmatter id to include memory: prefix; reindex must recognize it
+      const notePath = path.join(vault, `Memory_${id}.md`);
+      const original = fs.readFileSync(notePath, 'utf-8');
+      fs.writeFileSync(notePath, original.replace(`id: ${id}`, `id: memory:${id}`), 'utf-8');
+      await expect(executeMemoryReindex({ vaultPath: vault })).resolves.toMatchObject({
+        indexed_memories: 1,
+      });
+
+      // 3. A superseded/inactive note on disk must NOT count as an active backup for an active DB row
+      const activeId = await store('Fresh active fact');
+      await executeMemoryExport({ vaultPath: vault });
+      const activeNotePath = path.join(vault, `Memory_${activeId}.md`);
+      const activeContent = fs.readFileSync(activeNotePath, 'utf-8');
+      fs.writeFileSync(
+        activeNotePath,
+        activeContent.replace('status: active', 'status: superseded\nvalid_until: 2026-01-01'),
+        'utf-8'
+      );
+      await expect(executeMemoryReindex({ vaultPath: vault })).rejects.toThrow(/memory_export/);
+    });
   });
 
   describe('vectors', () => {
@@ -473,6 +570,42 @@ describe('Data safety regressions', () => {
         executeMemoryRelate({ sourceId: a, targetId: local, relationType: 'related_to' })
       ).rejects.toThrow(/different databases/);
     });
+
+    it('rejects nonexistent sourceId or targetId without inserting dangling edges or placeholders', async () => {
+      const existing = await store('Existing memory node');
+      const db = DatabaseManager.getInstance();
+
+      await expect(
+        executeMemoryRelate({
+          sourceId: 'nonexistent-source',
+          targetId: existing,
+          relationType: 'related_to',
+        })
+      ).rejects.toThrow(/source memory 'nonexistent-source' does not exist/);
+
+      await expect(
+        executeMemoryRelate({
+          sourceId: existing,
+          targetId: 'nonexistent-target',
+          relationType: 'related_to',
+        })
+      ).rejects.toThrow(/target memory 'nonexistent-target' does not exist/);
+
+      await expect(
+        executeMemoryRelate({
+          sourceId: 'nonexistent-source',
+          targetId: 'obsidian://vault/orphan.md',
+          relationType: 'grounded_in',
+        })
+      ).rejects.toThrow(/source memory 'nonexistent-source' does not exist/);
+
+      expect(db.prepare('SELECT COUNT(*) AS n FROM main.edges').get()).toEqual({ n: 0 });
+      expect(
+        db
+          .prepare('SELECT COUNT(*) AS n FROM main.memory WHERE id = ?')
+          .get('obsidian://vault/orphan.md')
+      ).toEqual({ n: 0 });
+    });
   });
 
   describe('supersedes', () => {
@@ -517,9 +650,20 @@ describe('Data safety regressions', () => {
 
         const local = await request(app).get('/api/graph').set('Host', 'localhost:3000');
         expect(local.status).toBe(200);
+
+        const ipv6 = await request(app).get('/api/graph').set('Host', '[::1]:3000');
+        expect(ipv6.status).toBe(200);
+
+        const fqdn = await request(app).get('/api/graph').set('Host', 'localhost.:3000');
+        expect(fqdn.status).toBe(200);
       } finally {
         server.close();
       }
+
+      expect(isLoopbackHost('[::1]')).toBe(true);
+      expect(isLoopbackHost('localhost.')).toBe(true);
+      expect(isLoopbackHost('::ffff:127.0.0.1')).toBe(true);
+      expect(isLoopbackHost('evil.example')).toBe(false);
     });
   });
 });

@@ -61,7 +61,15 @@ export async function executeMemoryConsolidate(options: { suggest?: boolean } = 
     return { ...base, status: 'No memories to consolidate' };
   }
 
-  const { remaining, merged } = mergeIdentical(active);
+  let result: ReturnType<typeof mergeIdentical>;
+  try {
+    result = mergeIdentical(active);
+  } catch (err) {
+    // The merge is one transaction, so a failure leaves every memory as it was
+    console.error('Consolidate err:', err);
+    return { ...base, success: false, merged: 0, status: 'Deduplication failed' };
+  }
+  const { remaining, merged } = result;
   return {
     ...base,
     merged,
@@ -90,7 +98,8 @@ function mergeIdentical(memories: MemoryRecord[]): { remaining: MemoryRecord[]; 
         continue;
       }
 
-      keep.metadata = { ...mem.metadata, ...keep.metadata };
+      // Newer values win, as when the same text is stored again
+      keep.metadata = { ...keep.metadata, ...mem.metadata };
       keep.importance = Math.max(keep.importance, mem.importance);
       db.prepare(
         `UPDATE main.memory SET metadata = ?, importance = ?, updated_at = CURRENT_TIMESTAMP

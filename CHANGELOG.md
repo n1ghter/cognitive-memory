@@ -17,6 +17,9 @@ All notable changes to this project will be documented in this file.
 - **Sync no longer destroys the last copy of a note:** Notes of soft-deleted memories move to `.trash/` in the vault instead of being erased; only a hard delete erases the note. An edited note without quoted text is reported and no longer empties the stored memory.
 - **Consolidation respects profiles:** Memories of different profiles (`user`, `working`, `agent_core`) are never merged.
 - **Reindex keeps what notes do not carry:** Memory ids, creation dates, unknown start dates (`valid_from`), access history, an importance of 0, superseded memories without a note and relations added after the last export survive `memory_reindex`. Export also adds later relations to notes the user has not edited.
+- **Export no longer fails on memories without `updated_at`:** One superseded memory with an empty `updated_at` stopped the whole export.
+- **The missing-notes guard ignores unrelated files:** A leftover `README.md` in an emptied vault no longer switches it off.
+- **`memory_relate` rejects unknown memories:** It no longer leaves relations or placeholders that point to nothing.
 - **Sync refuses to deactivate most of a vault:** If more than half of the exported notes are missing, sync reports it and changes nothing, instead of only when all of them are gone.
 
 ### Security
