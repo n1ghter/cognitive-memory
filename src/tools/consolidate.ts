@@ -80,17 +80,19 @@ export async function executeMemoryConsolidate(): Promise<{
     return { ...mem, metadata: parsedMetadata, embedding };
   });
 
-  const mergedCount = await runBackgroundDeduplication(candidates, hasVectors).catch((err) => {
+  let failed = false;
+  const mergedCount = await runDeduplication(candidates, hasVectors).catch((err) => {
     console.error(err);
+    failed = true;
     return 0;
   });
 
   return {
-    success: true,
+    success: !failed,
     decayed_or_updated: 0,
     pruned: 0,
     merged: mergedCount,
-    status: 'Deduplication running in background',
+    status: failed ? 'Deduplication failed' : 'Deduplication complete',
   };
 }
 
@@ -103,10 +105,7 @@ function deterministicMergeText(a: string, b: string): string {
   return cleanB.length > cleanA.length ? cleanB : cleanA;
 }
 
-async function runBackgroundDeduplication(
-  memories: MemoryRecord[],
-  hasVectors: boolean
-): Promise<number> {
+async function runDeduplication(memories: MemoryRecord[], hasVectors: boolean): Promise<number> {
   const db = DatabaseManager.getInstance();
   const provider = getEmbeddingProvider();
 

@@ -85,14 +85,16 @@ importance: 0.5
     // 1. Store a memory in DB
     const resStore = await executeMemoryStore({ text: 'To be deleted by human' });
     const id = resStore.record.id;
+    // A second note stays, because an entirely emptied vault is treated as an accident
+    await executeMemoryStore({ text: 'Billing worker renders invoices' });
 
     // 2. Sync to create the file on disk and write .sync_state.json
     await executeMemorySync({ vaultPath: tmpDir });
 
     // Find the file that was created
     const files = fs.readdirSync(tmpDir).filter((f) => f.endsWith('.md'));
-    expect(files.length).toBe(1);
-    const mdFile = files[0];
+    expect(files.length).toBe(2);
+    const mdFile = `Memory_${id}.md`;
 
     // 3. Human deletes the file in Obsidian
     fs.unlinkSync(path.join(tmpDir, mdFile));

@@ -142,7 +142,7 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
       const syncState = JSON.parse(fs.readFileSync(syncStatePath, 'utf-8'));
       if (Array.isArray(syncState.exported_ids)) {
         const exportedLastTime = new Set<string>(syncState.exported_ids);
-        if (exportedLastTime.size > 1 && files.length === 0) {
+        if (exportedLastTime.size > 0 && files.length === 0) {
           // An unmounted, moved or emptied vault looks exactly like this
           errors.push(
             'All previously exported notes are missing from the vault, so no memory was deactivated. ' +

@@ -28,7 +28,7 @@ describe('Memory Consolidate', () => {
     await executeMemoryStore({ text: 'Not enough 1' });
     const res = await executeMemoryConsolidate();
     expect(res.success).toBe(true);
-    expect(res.status).toBe('Deduplication running in background');
+    expect(res.status).toBe('Deduplication complete');
   });
 
   it('should consolidate active memories', async () => {

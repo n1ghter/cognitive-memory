@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DatabaseManager } from '../src/db.js';
 import { areLexicallyDuplicate } from '../src/retrieval.js';
 import { startWebServer } from '../src/server/web.js';
+import { executeMemoryClearAll } from '../src/tools/clear.js';
 import { executeMemoryConsolidate } from '../src/tools/consolidate.js';
 import { executeMemoryDelete } from '../src/tools/delete.js';
 import { executeMemoryExport } from '../src/tools/export.js';
@@ -137,6 +138,16 @@ describe('Data safety regressions', () => {
       expect(notes()).toEqual([`Memory_${kept}.md`]);
     });
 
+    it('protects a vault with a single note from being emptied', async () => {
+      const id = await store('The only exported fact');
+      await executeMemorySync({ vaultPath: vault });
+      for (const f of notes()) fs.unlinkSync(path.join(vault, f));
+
+      const res = await executeMemorySync({ vaultPath: vault });
+      expect(JSON.stringify(res)).toContain('no memory was deactivated');
+      expect(row(id).is_active).toBe(1);
+    });
+
     it('does not resurrect a deleted memory whose note was exported later than it was stored', async () => {
       const id = await store('Old decision that was withdrawn');
       age(id, 48);
@@ -184,6 +195,22 @@ describe('Data safety regressions', () => {
       expect(row(a).is_active).toBe(1);
       expect(row(b).is_active).toBe(1);
       expect(notes()).toHaveLength(2);
+    });
+  });
+
+  describe('clear all', () => {
+    it('does not bring deleted memories back from the vault afterwards', async () => {
+      // export, clear, sync is the documented way to re-embed at another vector size
+      const kept = await store('Invoices are rendered by the billing worker');
+      const gone = await store('Withdrawn decision about the old cluster');
+      await executeMemoryExport({ vaultPath: vault });
+      await executeMemoryDelete({ id: gone });
+      await executeMemoryClearAll({ confirm: true });
+      await executeMemorySync({ vaultPath: vault });
+
+      expect(row(kept).is_active).toBe(1);
+      expect(row(gone)).toBeUndefined();
+      expect(notes()).toEqual([`Memory_${kept}.md`]);
     });
   });
 
