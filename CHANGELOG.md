@@ -20,6 +20,9 @@ All notable changes to this project will be documented in this file.
 - **Export no longer fails on memories without `updated_at`:** One superseded memory with an empty `updated_at` stopped the whole export.
 - **The missing-notes guard ignores unrelated files:** A leftover `README.md` in an emptied vault no longer switches it off.
 - **`memory_relate` rejects unknown memories:** It no longer leaves relations or placeholders that point to nothing.
+- **A failed reindex changes nothing:** `memory_reindex` used to empty the database before reading the notes. It now reads and embeds all notes first and replaces everything in one transaction, so an unreadable note, a failing embedder or a killed process leaves the database as it was. It also stops if another server changed the memory in the meantime, and keeps date and metadata of relations.
+- **Relations added in the same second as an export are kept:** Export, sync and reindex compare them by whole seconds, as SQLite stores them.
+- **The `Stop` hook no longer consolidates:** It runs after every turn; `PreCompact` and `AutoDream` still consolidate.
 - **Sync refuses to deactivate most of a vault:** If more than half of the exported notes are missing, sync reports it and changes nothing, instead of only when all of them are gone.
 
 ### Security

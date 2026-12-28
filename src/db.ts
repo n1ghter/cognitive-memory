@@ -407,6 +407,11 @@ export class DatabaseManager {
    */
   public static dropVectorTable(schema: VectorSchema = 'main'): void {
     DatabaseManager.getInstance().exec(`DROP TABLE IF EXISTS ${schema}.vec_memory`);
+    DatabaseManager.forgetVectorDimension(schema);
+  }
+
+  /** Makes the next vector write check the table again, e.g. after a rollback restored it. */
+  public static forgetVectorDimension(schema: VectorSchema = 'main'): void {
     DatabaseManager.verifiedDimensions.delete(schema);
   }
 

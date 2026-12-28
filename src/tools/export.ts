@@ -29,10 +29,27 @@ interface EdgeRecord {
   created_at?: string | null;
 }
 
-/** True if the note is as the last export wrote it: export sets its mtime to its `updated_at`. */
+/** True if the note is as the last export wrote it: export sets both frontmatter `updated_at` and mtime to `syncTime`. */
 function isUntouchedNote(filePath: string, mtimeMs: number): boolean {
   const written = /^updated_at: (.+)$/m.exec(fs.readFileSync(filePath, 'utf-8'))?.[1];
   return written !== undefined && Math.abs(Date.parse(written) - mtimeMs) < 2000;
+}
+
+/** Formats a single relation line exactly as exported Markdown writes it. */
+function formatEdgeLine(memId: string, edge: EdgeRecord): string {
+  if (edge.source_id === memId) {
+    if (
+      edge.is_external === 1 ||
+      edge.target_id.startsWith('obsidian://') ||
+      edge.target_id.startsWith('vault://')
+    ) {
+      return `- **${edge.relation_type}** ➡️ ${edge.target_id}`;
+    }
+    const targetShortId = String(edge.target_id).split(':')[1] || String(edge.target_id);
+    return `- **${edge.relation_type}** ➡️ [[Memory_${targetShortId}]]`;
+  }
+  const sourceShortId = String(edge.source_id).split(':')[1] || String(edge.source_id);
+  return `- ⬅️ **${edge.relation_type}** by [[Memory_${sourceShortId}]]`;
 }
 
 export function noteFileName(id: string): string {
@@ -141,14 +158,21 @@ export async function executeMemoryExport(args: ExportArgs = {}): Promise<{
       const dbUpdatedMs = parseDbTimestampMs(mem.updated_at);
       // If the file on disk is newer or same as the database, skip overwrite
       if (stat.mtimeMs >= dbUpdatedMs - 2000) {
-        // A relation added later does not change the memory itself, but the note must list it.
+        // A relation added later (or in the same second as `syncTime`, since SQLite CURRENT_TIMESTAMP
+        // truncates to whole seconds) does not change the memory itself, but the note must list it.
         // A note edited by the user is left alone; reindex keeps such relations from the database.
-        const hasNewRelation = [
-          ...(outgoingEdges.get(mem.id) ?? []),
-          ...(incomingEdges.get(mem.id) ?? []),
-        ].some((e) => {
+        const noteSecMs = Math.floor(stat.mtimeMs / 1000) * 1000;
+        const rels = [...(outgoingEdges.get(mem.id) ?? []), ...(incomingEdges.get(mem.id) ?? [])];
+        let noteContent: string | null = null;
+        const hasNewRelation = rels.some((e) => {
           const addedMs = parseDbTimestampMs(e.created_at);
-          return addedMs > 0 && addedMs > stat.mtimeMs;
+          if (addedMs <= 0) return false;
+          if (addedMs > stat.mtimeMs) return true;
+          if (addedMs === noteSecMs) {
+            if (noteContent === null) noteContent = fs.readFileSync(filePath, 'utf-8');
+            return !noteContent.includes(formatEdgeLine(mem.id, e));
+          }
+          return false;
         });
         if (!hasNewRelation || !isUntouchedNote(filePath, stat.mtimeMs)) continue;
       }

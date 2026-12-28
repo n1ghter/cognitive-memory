@@ -2,14 +2,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { EmbeddingCache } from '../cache.js';
 import { DatabaseManager, normalizeRecordId } from '../db.js';
+import { OllamaClient } from '../ollama.js';
 import { getEmbeddingProvider, isEmbeddingDimensionError } from '../retrieval.js';
 
 interface ImportArgs {
   vaultPath?: string;
-  /** When true, re-imports all Markdown files regardless of mtime (used by reindex). */
+  /** When true, re-imports all Markdown files regardless of mtime. */
   force?: boolean;
-  /** Maps ids as written in notes to the ids the database used before a reindex wiped it. */
-  originalIds?: Map<string, string>;
 }
 
 /** File systems and SQLite round timestamps differently, so near-equal times count as equal. */
@@ -119,8 +118,7 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
       const shortId = resolveNoteId(file, parsed);
       if (!shortId || !parsed) continue;
 
-      const fullId =
-        args.originalIds?.get(shortId) ?? (shortId.includes(':') ? shortId : `memory:${shortId}`);
+      const fullId = shortId.includes(':') ? shortId : `memory:${shortId}`;
 
       const deletion = db
         .prepare('SELECT deleted_at, is_hard FROM deleted_memory WHERE id = ? OR id = ?')
@@ -299,11 +297,13 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
   for (const { parsed, fullId, file, mtimeMs } of parsedFiles) {
     try {
       const edgeTx = db.transaction(() => {
-        // The note cannot mention relations added after it was written, so those stay
+        // The note cannot mention relations added after it was written (or in the same clock second,
+        // since SQLite CURRENT_TIMESTAMP truncates to whole seconds), so keep those.
+        const noteSecMs = Math.floor(mtimeMs / 1000) * 1000;
         db.prepare(
           `DELETE FROM edges WHERE (source_id = ? OR target_id = ?)
-           AND (julianday(created_at) - 2440587.5) * 86400000 <= ?`
-        ).run(fullId, fullId, mtimeMs);
+           AND (julianday(created_at) - 2440587.5) * 86400000 < ?`
+        ).run(fullId, fullId, noteSecMs);
         for (const rel of parsed.relations) {
           const isOut = rel.direction === 'out';
           const isExternal =
@@ -319,8 +319,11 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
             const relId = `edge:${fullId}:${rel.target}:${rel.type}`;
             db.prepare(`
               INSERT OR REPLACE INTO edges (id, source_id, target_id, relation_type, is_external)
-              VALUES (?, ?, ?, ?, 1)
-            `).run(relId, fullId, rel.target, rel.type);
+              SELECT ?, ?, ?, ?, 1
+              WHERE NOT EXISTS (
+                SELECT 1 FROM edges WHERE source_id = ? AND target_id = ? AND relation_type = ?
+              )
+            `).run(relId, fullId, rel.target, rel.type, fullId, rel.target, rel.type);
             continue;
           }
 
@@ -338,8 +341,19 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
             const relId = `edge:${resolvedSource}:${resolvedTarget}:${rel.type}`;
             db.prepare(`
               INSERT OR REPLACE INTO edges (id, source_id, target_id, relation_type, is_external)
-              VALUES (?, ?, ?, ?, 0)
-            `).run(relId, resolvedSource, resolvedTarget, rel.type);
+              SELECT ?, ?, ?, ?, 0
+              WHERE NOT EXISTS (
+                SELECT 1 FROM edges WHERE source_id = ? AND target_id = ? AND relation_type = ?
+              )
+            `).run(
+              relId,
+              resolvedSource,
+              resolvedTarget,
+              rel.type,
+              resolvedSource,
+              resolvedTarget,
+              rel.type
+            );
           }
         }
       });
@@ -350,6 +364,230 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
   }
 
   return { success: true, imported_files: importedFiles, total_imported: totalImported, errors };
+}
+
+export interface PreparedImportItem {
+  file: string;
+  filePath: string;
+  mtimeMs: number;
+  parsed: ParsedMemory;
+  fullId: string;
+  embedding: number[] | null;
+}
+
+export interface PreparedImportBatch {
+  items: PreparedImportItem[];
+  embeddingDimension: number | null;
+}
+
+/**
+ * Reads, parses and embeds all notes of a vault without changing the database, so that an unreadable
+ * note or a failing embedder stops a reindex before anything is replaced. Vectors come from the
+ * current model and not from the cache, which may still hold those of a previous model.
+ */
+export async function prepareReindexImport(
+  vaultDir: string,
+  originalIds: Map<string, string>
+): Promise<PreparedImportBatch> {
+  const db = DatabaseManager.getInstance();
+  const files = listMarkdownFiles(vaultDir);
+  const provider = getEmbeddingProvider();
+  let embeddingDimension: number | null = null;
+  const items: PreparedImportItem[] = [];
+
+  for (const file of files) {
+    const filePath = path.join(vaultDir, file);
+    const stat = fs.statSync(filePath);
+    const mtimeMs = stat.mtimeMs;
+    const content = fs.readFileSync(filePath, 'utf-8');
+    const parsed = parseMarkdownMemory(content);
+    if (!parsed) {
+      throw new Error(`Failed to parse Markdown note during reindex: ${file}`);
+    }
+    const shortId = resolveNoteId(file, parsed);
+    // A note without quoted text holds no memory; the caller has already counted it as missing
+    if (!shortId || !parsed.text.trim()) {
+      continue;
+    }
+
+    const fullId =
+      originalIds.get(shortId) ?? (shortId.includes(':') ? shortId : `memory:${shortId}`);
+
+    const deletion = db
+      .prepare('SELECT deleted_at FROM deleted_memory WHERE id = ? OR id = ?')
+      .get(shortId, fullId) as { deleted_at: string } | undefined;
+    if (deletion && mtimeMs <= sqliteTimeToMs(deletion.deleted_at) + MTIME_TOLERANCE_MS) {
+      continue;
+    }
+
+    let embedding: number[] | null = null;
+    if (provider !== 'none') {
+      try {
+        embedding = await OllamaClient.getEmbedding(parsed.text);
+      } catch (embErr) {
+        if (provider === 'ollama') throw embErr;
+        console.error(
+          `[Reindex] Embedding provider unavailable for ${file}; indexing in lexical FTS5 mode.`
+        );
+      }
+      if (embedding) {
+        embeddingDimension ??= embedding.length;
+        if (embedding.length !== embeddingDimension) {
+          throw new Error(
+            `The embedding model returned vectors of different sizes (${embeddingDimension} and ${embedding.length}). Nothing was changed.`
+          );
+        }
+      }
+    }
+
+    items.push({ file, filePath, mtimeMs, parsed, fullId, embedding });
+  }
+
+  return { items, embeddingDimension };
+}
+
+/**
+ * Applies a pre-validated, pre-embedded import batch inside the caller's active SQLite transaction
+ * (for atomic crash-safe reindex). Does not swallow errors.
+ */
+export function applyPreparedImportBatch(
+  batch: PreparedImportBatch,
+  db = DatabaseManager.getInstance()
+): { imported: number; vectorCount: number } {
+  let imported = 0;
+  let vectorCount = 0;
+
+  const forgetDeletion = db.prepare('DELETE FROM main.deleted_memory WHERE id IN (?, ?)');
+  for (const { mtimeMs, parsed, fullId } of batch.items) {
+    // Notes older than the deletion were skipped, so this one was edited to bring the memory back
+    forgetDeletion.run(fullId, normalizeRecordId(fullId));
+    const rowExists = db.prepare('SELECT 1 FROM main.memory WHERE id = ?').get(fullId);
+    const timestamp = new Date(mtimeMs).toISOString().replace('T', ' ').replace('Z', '');
+    const validFrom = parsed.valid_from || (parsed.created_at ? null : timestamp);
+
+    if (rowExists) {
+      db.prepare(
+        `UPDATE main.memory
+         SET text = ?, metadata = ?, importance = ?, updated_at = ?, is_active = ?,
+             valid_from = COALESCE(valid_from, ?), valid_until = ?, superseded_by = ?
+         WHERE id = ?`
+      ).run(
+        parsed.text,
+        JSON.stringify(parsed.metadata),
+        parsed.importance,
+        timestamp,
+        parsed.is_active,
+        validFrom,
+        parsed.valid_until ?? null,
+        parsed.superseded_by ?? null,
+        fullId
+      );
+    } else {
+      db.prepare(`
+        INSERT INTO main.memory (
+          id, text, metadata, importance, is_active,
+          created_at, updated_at, last_accessed_at, accessed_count,
+          valid_from, valid_until, superseded_by
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)
+      `).run(
+        fullId,
+        parsed.text,
+        JSON.stringify(parsed.metadata),
+        parsed.importance,
+        parsed.is_active,
+        parsed.created_at || timestamp,
+        timestamp,
+        timestamp,
+        validFrom,
+        parsed.valid_until ?? null,
+        parsed.superseded_by ?? null
+      );
+    }
+
+    const rowInfo = db.prepare('SELECT rowid FROM main.memory WHERE id = ?').get(fullId) as {
+      rowid: number | bigint;
+    };
+    DatabaseManager.syncFtsRow('main', rowInfo.rowid, parsed.text, parsed.metadata, db);
+    imported++;
+  }
+
+  // Insert vectors after all memory rows exist so rowids are final
+  if (batch.embeddingDimension !== null) {
+    for (const item of batch.items) {
+      if (!item.embedding) continue;
+      const rowInfo = db.prepare('SELECT rowid FROM main.memory WHERE id = ?').get(item.fullId) as {
+        rowid: number | bigint;
+      };
+      const rowid = BigInt(rowInfo.rowid);
+      db.prepare('DELETE FROM main.vec_memory WHERE rowid = ?').run(rowid);
+      db.prepare('INSERT INTO main.vec_memory (rowid, embedding) VALUES (?, ?)').run(
+        rowid,
+        new Float32Array(item.embedding)
+      );
+      vectorCount++;
+    }
+  }
+
+  // Apply relations declared in the notes
+  for (const { parsed, fullId, mtimeMs } of batch.items) {
+    const noteSecMs = Math.floor(mtimeMs / 1000) * 1000;
+    db.prepare(
+      `DELETE FROM main.edges WHERE (source_id = ? OR target_id = ?)
+       AND (julianday(created_at) - 2440587.5) * 86400000 < ?`
+    ).run(fullId, fullId, noteSecMs);
+
+    for (const rel of parsed.relations) {
+      const isOut = rel.direction === 'out';
+      const isExternal =
+        Boolean(rel.is_external) ||
+        rel.target.startsWith('obsidian://') ||
+        rel.target.startsWith('vault://');
+
+      if (isExternal && isOut) {
+        db.prepare(`
+          INSERT OR IGNORE INTO main.memory (id, text, metadata, importance, is_active, created_at, updated_at, last_accessed_at, accessed_count)
+          VALUES (?, ?, ?, 0.0, 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 0)
+        `).run(rel.target, rel.target, JSON.stringify({ is_external: true, uri: rel.target }));
+        const relId = `edge:${fullId}:${rel.target}:${rel.type}`;
+        db.prepare(`
+          INSERT OR REPLACE INTO main.edges (id, source_id, target_id, relation_type, is_external)
+          SELECT ?, ?, ?, ?, 1
+          WHERE NOT EXISTS (
+            SELECT 1 FROM main.edges WHERE source_id = ? AND target_id = ? AND relation_type = ?
+          )
+        `).run(relId, fullId, rel.target, rel.type, fullId, rel.target, rel.type);
+        continue;
+      }
+
+      const targetFullId = rel.target.includes(':') ? rel.target : `memory:${rel.target}`;
+      const otherRow = db
+        .prepare('SELECT id FROM main.memory WHERE id = ? OR id = ? LIMIT 1')
+        .get(targetFullId, rel.target) as { id: string } | undefined;
+      if (otherRow) {
+        const resolvedSource = isOut ? fullId : otherRow.id;
+        const resolvedTarget = isOut ? otherRow.id : fullId;
+        const relId = `edge:${resolvedSource}:${resolvedTarget}:${rel.type}`;
+        db.prepare(`
+          INSERT OR REPLACE INTO main.edges (id, source_id, target_id, relation_type, is_external)
+          SELECT ?, ?, ?, ?, 0
+          WHERE NOT EXISTS (
+            SELECT 1 FROM main.edges WHERE source_id = ? AND target_id = ? AND relation_type = ?
+          )
+        `).run(
+          relId,
+          resolvedSource,
+          resolvedTarget,
+          rel.type,
+          resolvedSource,
+          resolvedTarget,
+          rel.type
+        );
+      }
+    }
+  }
+
+  return { imported, vectorCount };
 }
 
 function parseMarkdownMemory(content: string): ParsedMemory | null {

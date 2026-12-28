@@ -19,18 +19,23 @@ import { executeMemorySearch } from '../src/tools/search.js';
 import { executeMemoryStore } from '../src/tools/store.js';
 import { executeMemorySync } from '../src/tools/sync.js';
 
-const embedder = vi.hoisted(() => ({ online: false, constant: false }));
+const embedder = vi.hoisted(() => ({
+  online: false,
+  constant: false,
+  dimensions: 8,
+  beforeNext: null as null | (() => Promise<void>),
+}));
 
 vi.mock('../src/ollama.js', () => ({
   OllamaClient: {
     getEmbedding: vi.fn(async (text: string) => {
       if (!embedder.online) throw new Error('offline');
-      return Array.from({ length: 8 }, (_, i) =>
+      const before = embedder.beforeNext;
+      embedder.beforeNext = null;
+      await before?.();
+      return Array.from({ length: embedder.dimensions }, (_, i) =>
         Math.sin((embedder.constant ? 1 : text.length) * (i + 1))
       );
-    }),
-    generateText: vi.fn(async () => {
-      throw new Error('offline');
     }),
   },
 }));
@@ -43,6 +48,8 @@ describe('Data safety regressions', () => {
   beforeEach(() => {
     embedder.online = false;
     embedder.constant = false;
+    embedder.dimensions = 8;
+    embedder.beforeNext = null;
     vault = fs.mkdtempSync(path.join(os.tmpdir(), 'memory-safety-'));
   });
 
@@ -664,6 +671,168 @@ describe('Data safety regressions', () => {
       expect(isLoopbackHost('localhost.')).toBe(true);
       expect(isLoopbackHost('::ffff:127.0.0.1')).toBe(true);
       expect(isLoopbackHost('evil.example')).toBe(false);
+    });
+  });
+
+  describe('same-second relations and atomic reindex', () => {
+    it('exports, keeps on import/reindex, and does not rewrite unchanged same-second relations', async () => {
+      const a = await store('Same-second source memory.');
+      const b = await store('Same-second target memory.');
+
+      // 1. Export notes first (records syncTime with millisecond precision)
+      const first = await executeMemoryExport({ vaultPath: vault });
+      expect(first.total_exported).toBe(2);
+
+      // 2. Add a relation whose SQLite created_at sits in the exact same whole second as mtime
+      const shortA = a.split(':')[1] || a;
+      const shortB = b.split(':')[1] || b;
+      const noteA = path.join(vault, `Memory_${shortA}.md`);
+      const mtimeMs = fs.statSync(noteA).mtimeMs;
+      const sameSecIso = new Date(Math.floor(mtimeMs / 1000) * 1000)
+        .toISOString()
+        .replace('T', ' ')
+        .replace('.000Z', '');
+      const db = DatabaseManager.getInstance();
+      db.prepare(
+        `INSERT INTO main.edges (id, source_id, target_id, relation_type, is_external, created_at)
+         VALUES ('edge-same-sec', ?, ?, 'related_to', 0, ?)`
+      ).run(a, b, sameSecIso);
+
+      // 3. Re-export must detect the missing same-second relation and write both notes
+      const second = await executeMemoryExport({ vaultPath: vault });
+      expect(second.total_exported).toBe(2);
+      expect(fs.readFileSync(noteA, 'utf-8')).toContain(`[[Memory_${shortB}]]`);
+
+      // 4. An immediate third export with no changes writes nothing (even in the same second)
+      const third = await executeMemoryExport({ vaultPath: vault });
+      expect(third.total_exported).toBe(0);
+
+      // 5. Force import (same second) must not delete the same-second relation
+      await executeMemoryImport({ vaultPath: vault, force: true });
+      const afterImport = db
+        .prepare('SELECT COUNT(*) AS n FROM main.edges WHERE source_id = ? AND target_id = ?')
+        .get(a, b) as { n: number };
+      expect(afterImport.n).toBe(1);
+
+      // 6. Reindex keeps the relation with no duplicates
+      await executeMemoryReindex({ vaultPath: vault });
+      const afterReindex = db
+        .prepare('SELECT COUNT(*) AS n FROM main.edges WHERE source_id = ? AND target_id = ?')
+        .get(a, b) as { n: number };
+      expect(afterReindex.n).toBe(1);
+    });
+
+    describe('a reindex that cannot finish changes nothing', () => {
+      let previous: string | undefined;
+      beforeEach(() => {
+        previous = process.env.EMBEDDING_PROVIDER;
+      });
+      afterEach(() => {
+        vi.restoreAllMocks();
+        if (previous === undefined) delete process.env.EMBEDDING_PROVIDER;
+        else process.env.EMBEDDING_PROVIDER = previous;
+      });
+
+      const dump = () => {
+        const db = DatabaseManager.getInstance();
+        return JSON.stringify([
+          db.prepare('SELECT * FROM main.memory ORDER BY id').all(),
+          db.prepare('SELECT * FROM main.edges ORDER BY id').all(),
+          db.prepare('SELECT rowid, text FROM main.fts_memory ORDER BY rowid').all(),
+          db.prepare('SELECT rowid, embedding FROM main.vec_memory ORDER BY rowid').all(),
+          DatabaseManager.getVectorDimension('main'),
+        ]);
+      };
+      const setup = async () => {
+        embedder.online = true;
+        process.env.EMBEDDING_PROVIDER = 'ollama';
+        const a = await store('Atomic reindex memory about lighthouses.');
+        const b = await store('Резервные копии лежат в подвале у причала.');
+        await executeMemoryRelate({ sourceId: a, targetId: b, relationType: 'links_to' });
+        await executeMemoryExport({ vaultPath: vault });
+        return { a, b };
+      };
+
+      it('when the embedder fails', async () => {
+        await setup();
+        const before = dump();
+        embedder.online = false;
+        await expect(executeMemoryReindex({ vaultPath: vault })).rejects.toThrow('offline');
+        expect(dump()).toBe(before);
+      });
+
+      it('when a note cannot be read', async () => {
+        await setup();
+        const before = dump();
+        const read = fs.readFileSync;
+        let reads = 0;
+        // The first two reads belong to the check for missing notes
+        vi.spyOn(fs, 'readFileSync').mockImplementation(((...args: Parameters<typeof read>) => {
+          if (++reads === 4) throw new Error('EACCES simulated');
+          return read(...args);
+        }) as typeof read);
+        await expect(executeMemoryReindex({ vaultPath: vault })).rejects.toThrow('EACCES');
+        vi.restoreAllMocks();
+        expect(dump()).toBe(before);
+      });
+
+      it('when replacing the rows fails halfway, and vectors still work afterwards', async () => {
+        await setup();
+        const before = dump();
+        vi.spyOn(DatabaseManager, 'rebuildFts').mockImplementationOnce(() => {
+          throw new Error('disk full');
+        });
+        embedder.dimensions = 16;
+        await expect(executeMemoryReindex({ vaultPath: vault })).rejects.toThrow('disk full');
+        expect(dump()).toBe(before);
+        embedder.dimensions = 8;
+        await store('A later memory still gets its vector.');
+        expect(
+          DatabaseManager.getInstance().prepare('SELECT COUNT(*) FROM vec_memory').pluck().get()
+        ).toBe(3);
+      });
+
+      it('when a memory is stored while the notes are being embedded', async () => {
+        await setup();
+        let late = '';
+        embedder.beforeNext = async () => {
+          late = await store('Written by an agent during the reindex.');
+        };
+        await expect(executeMemoryReindex({ vaultPath: vault })).rejects.toThrow('was changed');
+        expect(row(late).is_active).toBe(1);
+        expect(DatabaseManager.getInstance().prepare('SELECT 1 FROM edges').all()).toHaveLength(1);
+      });
+    });
+
+    it('re-embeds everything when the model has another dimension', async () => {
+      const previous = process.env.EMBEDDING_PROVIDER;
+      process.env.EMBEDDING_PROVIDER = 'ollama';
+      embedder.online = true;
+      try {
+        await store('The first model had eight dimensions.');
+        await executeMemoryExport({ vaultPath: vault });
+        embedder.dimensions = 16;
+        const res = await executeMemoryReindex({ vaultPath: vault });
+        expect(res.indexed_vectors).toBe(1);
+        expect(DatabaseManager.getVectorDimension('main')).toBe(16);
+      } finally {
+        if (previous === undefined) delete process.env.EMBEDDING_PROVIDER;
+        else process.env.EMBEDDING_PROVIDER = previous;
+      }
+    });
+
+    it('keeps date and metadata of relations, so the next export writes nothing', async () => {
+      const a = await store('Relation source with a date.');
+      const b = await store('Relation target with a date.');
+      await executeMemoryRelate({ sourceId: a, targetId: b, relationType: 'links_to' });
+      const db = DatabaseManager.getInstance();
+      db.exec(`UPDATE edges SET created_at = '2026-01-02 03:04:05', metadata = '{"why":"test"}'`);
+      await executeMemoryExport({ vaultPath: vault });
+      await executeMemoryReindex({ vaultPath: vault });
+      expect(db.prepare('SELECT created_at, metadata FROM edges').all()).toEqual([
+        { created_at: '2026-01-02 03:04:05', metadata: '{"why":"test"}' },
+      ]);
+      expect((await executeMemoryExport({ vaultPath: vault })).total_exported).toBe(0);
     });
   });
 });
