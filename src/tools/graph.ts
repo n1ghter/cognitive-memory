@@ -49,23 +49,33 @@ export async function executeMemoryRelate(args: GraphRelateArgs) {
   const db = DatabaseManager.getInstance();
   const edgeId = generateId();
 
+  // Edges live next to the memories they connect; unknown ids still fail the foreign key check below
+  const source = DatabaseManager.findMemory(sourceId);
+  const target = isExternalTarget ? null : DatabaseManager.findMemory(targetId);
+  if (source && target && source.schema !== target.schema) {
+    throw new Error(
+      `Cannot relate '${sourceId}' and '${targetId}': they are stored in different databases (local and global)`
+    );
+  }
+  const schema = source?.schema ?? 'main';
+
   // Keep foreign key integrity without polluting active memory queries/exports (is_active = 0)
   if (isExternalTarget) {
     db.prepare(`
-      INSERT OR IGNORE INTO memory (id, text, metadata, importance, is_active, created_at, updated_at, last_accessed_at, accessed_count)
+      INSERT OR IGNORE INTO ${schema}.memory (id, text, metadata, importance, is_active, created_at, updated_at, last_accessed_at, accessed_count)
       VALUES (?, ?, ?, 0.0, 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 0)
     `).run(targetId, targetId, JSON.stringify({ is_external: true, uri: targetId }));
   }
 
   const stmt = db.prepare(`
-    INSERT INTO edges (id, source_id, target_id, relation_type, metadata, is_external, created_at)
+    INSERT INTO ${schema}.edges (id, source_id, target_id, relation_type, metadata, is_external, created_at)
     VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
   `);
 
   stmt.run(
     edgeId,
-    sourceId,
-    targetId,
+    source?.id ?? sourceId,
+    target?.id ?? targetId,
     normalizedRelationType,
     JSON.stringify(metadata),
     isExternalTarget ? 1 : 0

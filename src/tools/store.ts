@@ -4,8 +4,8 @@ import {
   DatabaseManager,
   generateId,
   type MemoryScope,
-  normalizeRecordId,
   scopeToSchemas,
+  type VectorSchema,
 } from '../db.js';
 import { getEmbeddingProvider, isEmbeddingDimensionError } from '../retrieval.js';
 
@@ -86,6 +86,33 @@ export interface StoreArgs {
 }
 
 /**
+ * Marks an older memory as replaced. The `supersedes` edge is only added when both memories
+ * share a database, because edges cannot reference another one.
+ */
+function markSuperseded(
+  old: { schema: VectorSchema; id: string },
+  newId: string,
+  newSchema: VectorSchema
+): void {
+  const db = DatabaseManager.getInstance();
+  db.prepare(`
+    UPDATE ${old.schema}.memory
+    SET valid_until = CURRENT_TIMESTAMP,
+        superseded_by = ?,
+        is_active = 0,
+        updated_at = CURRENT_TIMESTAMP
+    WHERE id = ?
+  `).run(newId, old.id);
+
+  if (old.schema === newSchema) {
+    db.prepare(`
+      INSERT INTO ${newSchema}.edges (id, source_id, target_id, relation_type, metadata, is_external, created_at)
+      VALUES (?, ?, ?, 'supersedes', '{}', 0, CURRENT_TIMESTAMP)
+    `).run(generateId(), newId, old.id);
+  }
+}
+
+/**
  * Executes a memory store operation with zero-copy pointer validation, profile isolation, exact deduplication,
  * and optional temporal supersession.
  *
@@ -114,6 +141,13 @@ export async function executeMemoryStore(args: StoreArgs) {
   const [schema] = scopeToSchemas(scope);
   const cleanText = text.trim();
   const db = DatabaseManager.getInstance();
+
+  const superseded = supersedes ? DatabaseManager.findMemory(supersedes) : null;
+  if (supersedes && !superseded) {
+    throw new Error(
+      `Cannot supersede '${supersedes}': no memory with this ID exists. Nothing was stored.`
+    );
+  }
 
   // Deduplicate exact content match within the same schema + profile (bypassed during consolidation)
   const isConsolidation = Boolean(normalizedMetadata.consolidated_from);
@@ -160,9 +194,16 @@ export async function executeMemoryStore(args: StoreArgs) {
       `).run(updatedImportance, mergedMetadataJson, existing.rowid);
       DatabaseManager.syncFtsRow(schema, existing.rowid, cleanText, mergedMetadata, db);
 
+      const replacesOther =
+        superseded !== null && (superseded.schema !== schema || superseded.id !== existing.id);
+      if (replacesOther) {
+        db.transaction(() => markSuperseded(superseded, existing.id, schema))();
+      }
+
       return {
         success: true,
         message: 'Memory updated (idempotent match found)',
+        superseded_id: replacesOther ? superseded.id : null,
         record: {
           id: existing.id,
           text: cleanText,
@@ -196,7 +237,6 @@ export async function executeMemoryStore(args: StoreArgs) {
 
   // 2. Generate UUID for record
   const id = generateId();
-  let supersededTargetId: string | null = null;
 
   // 3. Run transaction to ensure atomicity between metadata, FTS5 trigger, optional vector table, and temporal supersession
   const storeTx = db.transaction(() => {
@@ -210,6 +250,7 @@ export async function executeMemoryStore(args: StoreArgs) {
     const info = stmt.run(id, cleanText, JSON.stringify(normalizedMetadata), importance, 1);
     DatabaseManager.syncFtsRow(schema, info.lastInsertRowid, cleanText, normalizedMetadata, db);
 
+    DatabaseManager.deleteVector(schema, info.lastInsertRowid);
     if (embedding) {
       // lastInsertRowid is often a BigInt in better-sqlite3. Pass it as BigInt
       // for sqlite-vec compatibility to avoid "Only integers are allows for primary key values"
@@ -225,28 +266,8 @@ export async function executeMemoryStore(args: StoreArgs) {
       vecStmt.run(rowid, floatArray);
     }
 
-    if (supersedes) {
-      const normalizedOld = normalizeRecordId(supersedes);
-      const oldRow = db
-        .prepare(`SELECT id FROM ${schema}.memory WHERE id = ? OR id = ? LIMIT 1`)
-        .get(supersedes, normalizedOld) as { id: string } | undefined;
-
-      if (oldRow) {
-        supersededTargetId = oldRow.id;
-        db.prepare(`
-          UPDATE ${schema}.memory
-          SET valid_until = CURRENT_TIMESTAMP,
-              superseded_by = ?,
-              is_active = 0,
-              updated_at = CURRENT_TIMESTAMP
-          WHERE id = ?
-        `).run(id, oldRow.id);
-
-        db.prepare(`
-          INSERT INTO ${schema}.edges (id, source_id, target_id, relation_type, metadata, is_external, created_at)
-          VALUES (?, ?, ?, 'supersedes', '{}', 0, CURRENT_TIMESTAMP)
-        `).run(generateId(), id, oldRow.id);
-      }
+    if (superseded) {
+      markSuperseded(superseded, id, schema);
     }
 
     return id;
@@ -260,7 +281,7 @@ export async function executeMemoryStore(args: StoreArgs) {
       ? 'Memory stored successfully'
       : 'Memory stored successfully (lexical FTS5 mode; embeddings offline)',
     indexed_vectors: Boolean(embedding),
-    superseded_id: supersededTargetId,
+    superseded_id: superseded?.id ?? null,
     record: {
       id: id,
       text: cleanText,

@@ -325,10 +325,17 @@ export function createMcpServer(): McpServer {
         .string()
         .optional()
         .describe('Path to the canonical Markdown/Obsidian vault directory'),
+      force: z
+        .boolean()
+        .optional()
+        .default(false)
+        .describe(
+          'Discard active memories that have no Markdown note in the vault. Only set this when the user asked for it'
+        ),
     },
-    async ({ vaultPath }) => {
+    async ({ vaultPath, force }) => {
       try {
-        const result = await executeMemoryReindex({ vaultPath });
+        const result = await executeMemoryReindex({ vaultPath, force });
         return {
           content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
         };
@@ -344,7 +351,7 @@ export function createMcpServer(): McpServer {
 
   server.tool(
     'memory_consolidate',
-    'Perform time decay and near-duplicate consolidation (Auto Dream: zero-LLM fallback or optional Ollama LLM synthesis)',
+    'Merge near-duplicate memories (Auto Dream: zero-LLM fallback or optional Ollama LLM synthesis). Never removes memories because of age',
     {},
     async () => {
       try {
@@ -364,7 +371,7 @@ export function createMcpServer(): McpServer {
 
   server.tool(
     'memory_delete',
-    'Delete a specific semantic memory record by its identifier',
+    'Delete a specific memory record (local or global) by its identifier',
     {
       id: z.string().describe("Record identifier to erase (e.g. 'memory:uuid' or 'uuid')"),
       hard: z
@@ -575,7 +582,11 @@ if (process.argv[2] === 'init') {
     process.exit(1);
   }
 } else if (process.argv[2] === 'reindex') {
-  executeMemoryReindex({ vaultPath: process.argv[3] })
+  const reindexArgs = process.argv.slice(3);
+  executeMemoryReindex({
+    vaultPath: reindexArgs.find((a) => !a.startsWith('--')),
+    force: reindexArgs.includes('--force'),
+  })
     .then((res) => {
       console.error(JSON.stringify(res, null, 2));
       DatabaseManager.close();

@@ -183,6 +183,11 @@ export class DatabaseManager {
         embedding BLOB NOT NULL,
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP
       );
+
+      CREATE TABLE IF NOT EXISTS ${schemaName}.deleted_memory (
+        id TEXT PRIMARY KEY,
+        deleted_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      );
     `);
 
     // Always-on SQLite FTS5 (BM25) lexical index with Porter stemming, code-aware tokens & weighted metadata
@@ -247,6 +252,37 @@ export class DatabaseManager {
       } catch (_e) {
         // Column already exists or table doesn't exist yet
       }
+    }
+  }
+
+  /**
+   * Finds which database holds a memory, accepting ids with or without the `memory:` prefix.
+   *
+   * @param id The memory id as given by the caller.
+   * @returns The schema and the stored id, or null if neither database has it. Local wins over global.
+   */
+  public static findMemory(id: string): { schema: VectorSchema; id: string } | null {
+    const db = DatabaseManager.getInstance();
+    for (const schema of scopeToSchemas('all')) {
+      const row = db
+        .prepare(`SELECT id FROM ${schema}.memory WHERE id IN (?, ?, ?) LIMIT 1`)
+        .get(id, normalizeRecordId(id), `memory:${id}`) as { id: string } | undefined;
+      if (row) {
+        return { schema, id: row.id };
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Removes the vector stored under a rowid. SQLite reuses the rowid of a deleted newest row,
+   * so a vector left behind would block the next insert or be attached to an unrelated memory.
+   */
+  public static deleteVector(schema: VectorSchema, rowid: number | bigint): void {
+    if (DatabaseManager.getVectorDimension(schema) !== null) {
+      DatabaseManager.getInstance()
+        .prepare(`DELETE FROM ${schema}.vec_memory WHERE rowid = ?`)
+        .run(BigInt(rowid));
     }
   }
 

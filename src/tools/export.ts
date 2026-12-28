@@ -28,6 +28,10 @@ interface EdgeRecord {
   is_external?: number;
 }
 
+function noteFileName(id: string): string {
+  return `Memory_${String(id).split(':')[1] || id}.md`;
+}
+
 /**
  * Exports memories from the database into Obsidian-compatible Markdown files.
  * Each memory becomes a separate .md file with [[Wikilinks]] to form a true Graph View.
@@ -62,6 +66,28 @@ export async function executeMemoryExport(args: ExportArgs = {}): Promise<{
     )
     .all() as (MemoryRecord & { updated_at: string })[];
 
+  // Memories superseded since the last export: refresh notes that still present them as active,
+  // otherwise a reindex would bring the outdated facts back.
+  const outdated = args.includeSuperseded
+    ? []
+    : (
+        db
+          .prepare(
+            `SELECT id, text, metadata, importance, is_active, created_at, updated_at, last_accessed_at, accessed_count, valid_from, valid_until, superseded_by
+             FROM memory
+             WHERE is_active = 0 AND valid_until IS NOT NULL`
+          )
+          .all() as (MemoryRecord & { updated_at: string })[]
+      ).filter((mem) => {
+        const filePath = path.join(exportDir, noteFileName(mem.id));
+        if (!fs.existsSync(filePath)) return false;
+        // A note edited after the memory was superseded is the user's; leave it for the next import
+        const supersededMs = new Date(`${mem.updated_at.replace(' ', 'T')}Z`).getTime();
+        if (fs.statSync(filePath).mtimeMs > supersededMs + 2000) return false;
+        return !/^valid_until:/m.test(fs.readFileSync(filePath, 'utf-8'));
+      });
+  const refresh = new Set(outdated.map((mem) => mem.id));
+
   // 2. Fetch all edges
   const edges = db
     .prepare(
@@ -85,13 +111,13 @@ export async function executeMemoryExport(args: ExportArgs = {}): Promise<{
   let exportedCount = 0;
 
   // 3. Generate a Markdown file for each memory
-  for (const mem of memories) {
+  for (const mem of [...memories, ...outdated]) {
     const shortId = String(mem.id).split(':')[1] || String(mem.id);
-    const fileName = `Memory_${shortId}.md`;
+    const fileName = noteFileName(mem.id);
     const filePath = path.join(exportDir, fileName);
 
     // Incremental export check
-    if (fs.existsSync(filePath)) {
+    if (!refresh.has(mem.id) && fs.existsSync(filePath)) {
       const stat = fs.statSync(filePath);
       let dbUpdatedMs = 0;
       if (mem.updated_at) {

@@ -16,7 +16,8 @@ interface MemoryRecord {
 /**
  * Execute memory consolidation ("Auto Dream") on the database.
  *
- * Performs time-decay pruning and near-duplicate merging across active memories.
+ * Merges near-duplicates across active memories. It never deactivates or devalues a memory because
+ * of its age: `decayed_or_updated` and `pruned` are always 0 and remain only for compatibility.
  * Works with zero external dependencies (lexical Jaccard + conflict-guarded merge)
  * and optionally upgrades synthesis via Ollama LLM when reachable.
  */
@@ -60,58 +61,34 @@ export async function executeMemoryConsolidate(): Promise<{
 
   console.error('activeRecords length:', activeRecords.length);
 
-  let prunedCount = 0;
-  let updatedCount = 0;
-  const remainingMemories: MemoryRecord[] = [];
-  const lambda = 0.004;
-  const now = Date.now();
+  const candidates: MemoryRecord[] = activeRecords.map((mem) => {
+    let parsedMetadata = {};
+    try {
+      parsedMetadata = JSON.parse(mem.metadata);
+    } catch (_e) {}
 
-  db.transaction(() => {
-    for (const mem of activeRecords) {
-      const elapsedHours = Math.max(0, (now - new Date(mem.last_accessed_at).getTime()) / 3600000);
-      const newImportance = mem.importance * Math.exp(-lambda * elapsedHours);
-      if (newImportance < 0.25) {
-        db.prepare('UPDATE memory SET is_active = 0, importance = 0.0 WHERE id = ?').run(mem.id);
-        prunedCount++;
-      } else {
-        db.prepare('UPDATE memory SET importance = ? WHERE id = ?').run(newImportance, mem.id);
-        updatedCount++;
-        let parsedMetadata = {};
-        try {
-          parsedMetadata = JSON.parse(mem.metadata);
-        } catch (_e) {}
-
-        let embedding: number[] | null = null;
-        if (mem.embedding) {
-          const floatArray = new Float32Array(
-            mem.embedding.buffer,
-            mem.embedding.byteOffset,
-            mem.embedding.byteLength / Float32Array.BYTES_PER_ELEMENT
-          );
-          embedding = Array.from(floatArray);
-        }
-
-        remainingMemories.push({
-          ...mem,
-          metadata: parsedMetadata,
-          importance: newImportance,
-          embedding,
-        });
-      }
+    let embedding: number[] | null = null;
+    if (mem.embedding) {
+      const floatArray = new Float32Array(
+        mem.embedding.buffer,
+        mem.embedding.byteOffset,
+        mem.embedding.byteLength / Float32Array.BYTES_PER_ELEMENT
+      );
+      embedding = Array.from(floatArray);
     }
-  })();
 
-  const mergedCount = await runBackgroundDeduplication(remainingMemories, hasVectors).catch(
-    (err) => {
-      console.error(err);
-      return 0;
-    }
-  );
+    return { ...mem, metadata: parsedMetadata, embedding };
+  });
+
+  const mergedCount = await runBackgroundDeduplication(candidates, hasVectors).catch((err) => {
+    console.error(err);
+    return 0;
+  });
 
   return {
     success: true,
-    decayed_or_updated: updatedCount,
-    pruned: prunedCount,
+    decayed_or_updated: 0,
+    pruned: 0,
     merged: mergedCount,
     status: 'Deduplication running in background',
   };
@@ -229,7 +206,8 @@ async function runBackgroundDeduplication(
         db.transaction(() => {
           db.prepare(
             `UPDATE memory
-             SET is_active = 0, importance = 0.0, valid_until = CURRENT_TIMESTAMP, superseded_by = ?
+             SET is_active = 0, importance = 0.0, valid_until = CURRENT_TIMESTAMP,
+                 updated_at = CURRENT_TIMESTAMP, superseded_by = ?
              WHERE id IN (?, ?)`
           ).run(storeResult.record.id, memA.id, memB.id);
           db.prepare(

@@ -4,6 +4,19 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Memories no longer disappear with age:** `memory_consolidate` (also run by the `Stop` and `PreCompact` hooks) multiplied importance by a decay factor on every run and deactivated anything below 0.25, so even a memory of importance 1.0 was lost after about two idle weeks. Consolidation now only merges near-duplicates; `decayed_or_updated` and `pruned` stay in the result as 0. Memories deactivated by earlier versions are not restored automatically.
+- **Sync and reindex respect deletions, and only deletions:** Deletions are recorded in a new `deleted_memory` table. `memory_sync` removes a Markdown note only if its memory was explicitly deleted, and deleted memories no longer return through a lingering note. If all exported notes vanish at once (for example an unmounted vault), sync reports an error instead of deactivating every memory. Notes of superseded memories are refreshed on export.
+- **`memory_reindex` refuses to lose data:** It checks the vault before touching the database and stops if active memories have no Markdown note. Pass `force` (CLI: `--force`) to discard them.
+- **Hard delete no longer breaks the next store:** The vector is purged with its memory; orphaned vectors from earlier versions are cleaned up when their rowid is reused.
+- **Global memories can be deleted and related:** `memory_delete` and `memory_relate` find the memory in either database; relating memories across databases fails with a clear error.
+- **`supersedes` no longer fails silently:** An unknown ID is rejected before anything is stored, a memory in the other database can be superseded, and it also works when the new text already exists.
+
+### Security
+
+- **Dashboard is local only:** It listened on all interfaces with open CORS and no authentication, exposing all memories to the network and to any website. It now binds to `127.0.0.1`, sends no CORS headers and rejects non-loopback `Host` headers.
+
 ### Added
 
 - **Continuous Harness Wave 1 (`#159`):** Added compact `scripts/verify.mjs` (`pnpm verify` / `pnpm verify:fast`, quiet evals by default with `--verbose`/`EVAL_VERBOSE=1`, strict build-before-test ordering with `REQUIRE_DIST_E2E=1`), deterministic repository invariant tests (`tests/invariants.test.ts`), Husky `commit-msg` / `pre-push` / UI-aware `pre-commit` gates (including non-decreasing `evals/baseline.json` ratchet via `scripts/check-baseline-ratchet.mjs`), pinned `tsx` devDependency replacing unused `ts-node`, parallel Windows CI (`test-windows`) + `npm pack` dry-run checks, release tarball/CLI smoke test with fixed build-before-test ordering, expanded `.github/labeler.yml` coverage, and React `act()` cleanup in `MemoryGraph.test.tsx`.

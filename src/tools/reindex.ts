@@ -2,10 +2,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { EmbeddingCache } from '../cache.js';
 import { DatabaseManager } from '../db.js';
-import { executeMemoryImport } from './import.js';
+import { executeMemoryImport, listVaultMemoryIds } from './import.js';
 
 export interface ReindexArgs {
   vaultPath?: string;
+  /** Rebuild even if active memories without a note in the vault would be lost. */
+  force?: boolean;
 }
 
 /**
@@ -31,6 +33,21 @@ export async function executeMemoryReindex(args: ReindexArgs = {}): Promise<{
   }
 
   const db = DatabaseManager.getInstance();
+
+  // Everything without a note in the vault is lost in the rebuild, so check before touching the DB
+  if (!args.force) {
+    const onDisk = listVaultMemoryIds(vaultDir);
+    const active = db
+      .prepare('SELECT id FROM main.memory WHERE is_active = 1 AND valid_until IS NULL')
+      .all() as { id: string }[];
+    const missing = active.filter((m) => !onDisk.has(m.id)).length;
+    if (missing > 0) {
+      throw new Error(
+        `Reindex would permanently lose ${missing} of ${active.length} active memories that have no Markdown note in ${vaultDir}. ` +
+          'Nothing was changed. Run memory_export to this vault first, or pass force (CLI: --force) to discard them.'
+      );
+    }
+  }
 
   // 1. Wipe derived local tables cleanly before rebuilding from Markdown truth
   const clearTx = db.transaction(() => {

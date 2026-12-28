@@ -10,6 +10,33 @@ interface ImportArgs {
   force?: boolean;
 }
 
+/** File systems and SQLite round timestamps differently, so near-equal times count as equal. */
+const MTIME_TOLERANCE_MS = 2000;
+
+function sqliteTimeToMs(value: string | null | undefined): number {
+  return value ? new Date(`${value.replace(' ', 'T')}Z`).getTime() : 0;
+}
+
+/** Resolves the memory id of a note from its frontmatter, falling back to its file name. */
+function resolveNoteId(file: string, parsed: ParsedMemory | null): string | null {
+  return parsed?.id || file.match(/^Memory_(.+)\.md$/)?.[1] || null;
+}
+
+/**
+ * Lists the ids of all memories a vault holds a readable note for, with and without `memory:` prefix.
+ */
+export function listVaultMemoryIds(vaultDir: string): Set<string> {
+  const ids = new Set<string>();
+  for (const file of fs.readdirSync(vaultDir).filter((f) => f.endsWith('.md'))) {
+    const parsed = parseMarkdownMemory(fs.readFileSync(path.join(vaultDir, file), 'utf-8'));
+    const id = resolveNoteId(file, parsed);
+    if (!id || !parsed?.text) continue;
+    ids.add(id);
+    ids.add(id.includes(':') ? id : `memory:${id}`);
+  }
+  return ids;
+}
+
 interface ParsedMemory {
   id: string | null;
   category: string;
@@ -68,41 +95,37 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
       const content = fs.readFileSync(filePath, 'utf-8');
       const parsed = parseMarkdownMemory(content);
 
-      let shortId = parsed?.id;
-      if (!shortId) {
-        // Fallback to filename parsing
-        const idMatch = file.match(/^Memory_(.+)\.md$/);
-        if (idMatch) shortId = idMatch[1];
-      }
-
+      const shortId = resolveNoteId(file, parsed);
       if (!shortId || !parsed) continue;
 
       const fullId = shortId.includes(':') ? shortId : `memory:${shortId}`;
+
+      const deletion = db
+        .prepare('SELECT deleted_at FROM deleted_memory WHERE id = ? OR id = ?')
+        .get(shortId, fullId) as { deleted_at: string } | undefined;
+      if (deletion) {
+        if (mtimeMs <= sqliteTimeToMs(deletion.deleted_at) + MTIME_TOLERANCE_MS) {
+          // The agent deleted this memory and the user has not touched the note since.
+          // Sync mirrors the deletion on disk; a reindex only skips the note.
+          if (!args.force) fs.unlinkSync(filePath);
+          continue;
+        }
+        // Edited after the deletion: the user wants it back
+        db.prepare('DELETE FROM deleted_memory WHERE id = ? OR id = ?').run(shortId, fullId);
+      }
+
       validIdsOnDisk.add(fullId);
       validIdsOnDisk.add(shortId);
 
       const row = db
-        .prepare('SELECT id, updated_at, is_active FROM memory WHERE id = ? OR id = ?')
-        .get(shortId, fullId) as { id: string; updated_at: string; is_active: number } | undefined;
+        .prepare('SELECT id, updated_at FROM memory WHERE id = ? OR id = ?')
+        .get(shortId, fullId) as { id: string; updated_at: string } | undefined;
 
       if (row?.id) {
         validIdsOnDisk.add(row.id);
       }
 
-      let dbUpdatedMs = 0;
-      if (row?.updated_at) {
-        dbUpdatedMs = new Date(`${row.updated_at.replace(' ', 'T')}Z`).getTime();
-      }
-
-      if (!args.force && row && mtimeMs <= dbUpdatedMs + 2000) {
-        if (row.is_active === 0) {
-          // The agent deleted this memory, and the user hasn't modified the file.
-          // Delete the lingering file to reflect the agent's deletion in Obsidian.
-          fs.unlinkSync(filePath);
-          validIdsOnDisk.delete(fullId);
-          validIdsOnDisk.delete(shortId);
-          validIdsOnDisk.delete(row.id);
-        }
+      if (!args.force && row && mtimeMs <= sqliteTimeToMs(row.updated_at) + MTIME_TOLERANCE_MS) {
         continue;
       }
 
@@ -119,6 +142,14 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
       const syncState = JSON.parse(fs.readFileSync(syncStatePath, 'utf-8'));
       if (Array.isArray(syncState.exported_ids)) {
         const exportedLastTime = new Set<string>(syncState.exported_ids);
+        if (exportedLastTime.size > 1 && files.length === 0) {
+          // An unmounted, moved or emptied vault looks exactly like this
+          errors.push(
+            'All previously exported notes are missing from the vault, so no memory was deactivated. ' +
+              'Use memory_delete or memory_clear_all to remove memories on purpose.'
+          );
+          exportedLastTime.clear();
+        }
         for (const previouslyExportedId of exportedLastTime) {
           if (!validIdsOnDisk.has(previouslyExportedId)) {
             // File was exported but is no longer on disk -> User deleted it!
@@ -180,10 +211,12 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
             parsed.superseded_by ?? null
           );
         }
+        // A new row can reuse the rowid of a purged one; drop whatever vector is left there
         const ftsRow = db.prepare('SELECT rowid FROM memory WHERE id = ?').get(fullId) as
           | { rowid: number | bigint }
           | undefined;
         if (ftsRow) {
+          if (!rowExists) DatabaseManager.deleteVector('main', ftsRow.rowid);
           DatabaseManager.syncFtsRow('main', ftsRow.rowid, parsed.text, parsed.metadata, db);
         }
       });
