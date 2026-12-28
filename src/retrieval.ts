@@ -1,3 +1,5 @@
+import { isRussianWord, russianStem } from './russian.js';
+
 export type SearchMode = 'hybrid' | 'bm25' | 'vector';
 export type EmbeddingProvider = 'auto' | 'ollama' | 'none';
 
@@ -98,6 +100,18 @@ const STOPWORDS = new Set([
   'что',
   'это',
 ]);
+
+// Russian function and question words ignored in search queries only. Deduplication keeps its own
+// list, because words such as "без" or "нет" change what a memory says.
+const RUSSIAN_QUERY_STOPWORDS = new Set(
+  (
+    'а без бы был была были было быть вам вас вот все всё всех вы где да для до его ее её ей ему если есть еще ещё ' +
+    'же за зачем и из или им их к как какая какие каких какого какое какой каком какую ко когда кого кому кто куда ' +
+    'ли либо мне мой моя мы на над нам нас наш наша наше наши не него нее неё нет ни них но ну о об он она они оно ' +
+    'от откуда по под почему при про с сколько со та так также такой там те тем то того тоже той только том тот ты ' +
+    'у уже чего чей чем что чтобы эта эти этих это этого этой этом этот эту я'
+  ).split(' ')
+);
 
 // ============================================================================
 // Deterministic Porter (1980) English Stemmer — aligned with SQLite FTS5 porter
@@ -250,6 +264,11 @@ export function porterStem(input: string): string {
   }
 
   return w;
+}
+
+/** Stems a lowercase token with the stemmer for its script: Russian for Cyrillic, Porter otherwise. */
+export function stemToken(token: string): string {
+  return isRussianWord(token) ? russianStem(token) : porterStem(token);
 }
 
 // ============================================================================
@@ -477,7 +496,9 @@ export function tokenizeQuery(query: string): string[] {
   }
 
   const uniqueRaw = [...new Set(expanded)];
-  const filtered = uniqueRaw.filter((t) => !STOPWORDS.has(t) && t.length > 1);
+  const filtered = uniqueRaw.filter(
+    (t) => !STOPWORDS.has(t) && !RUSSIAN_QUERY_STOPWORDS.has(t) && t.length > 1
+  );
   return filtered.length > 0 ? filtered : uniqueRaw;
 }
 
@@ -485,8 +506,13 @@ export function tokenizeQuery(query: string): string[] {
  * Formats a single normalized token into a syntax-safe SQLite FTS5 MATCH clause.
  * Uses prefix expansion on 5+ char alphabetic tokens so Porter stems also match
  * longer derivational variants (e.g. "formatted"* -> "format"* matches "formatter").
+ * Russian words are indexed as stems (see `stemRussianText`), so they are looked up by stem.
  */
 export function formatFtsTermClause(term: string): string {
+  if (isRussianWord(term)) {
+    const stem = russianStem(term);
+    return stem.length >= 5 ? `"${stem}"*` : `"${stem}"`;
+  }
   const escaped = term.replace(/"/g, '""');
   if (term.length >= 5 && /^[\p{L}]+$/u.test(term)) {
     return `"${escaped}"*`;
@@ -540,15 +566,18 @@ function buildStemmedDocTokens(
   const exact = new Set<string>(rawTokens);
   const stemSet = new Set<string>();
   for (const t of rawTokens) {
-    stemSet.add(porterStem(t));
+    stemSet.add(stemToken(t));
   }
   return { exact, stems: [...stemSet] };
 }
 
 function termMatchesDoc(term: string, doc: { exact: Set<string>; stems: string[] }): boolean {
   if (doc.exact.has(term)) return true;
-  const stemmedTerm = porterStem(term);
-  const isPrefixEligible = term.length >= 5 && /^[\p{L}]+$/u.test(term);
+  const stemmedTerm = stemToken(term);
+  // Keep in step with formatFtsTermClause, which decides when FTS5 matches by prefix.
+  const isPrefixEligible = isRussianWord(term)
+    ? stemmedTerm.length >= 5
+    : term.length >= 5 && /^[\p{L}]+$/u.test(term);
   for (const docStem of doc.stems) {
     if (docStem === stemmedTerm) return true;
     if (isPrefixEligible && stemmedTerm.length >= 4 && docStem.startsWith(stemmedTerm)) {
@@ -659,12 +688,12 @@ export function computePhraseProximityBoost(
 
   // 2. Contiguous stemmed bigram matches (preserving term proximity order)
   if (queryTerms.length >= 2) {
-    const docStems = (lowerDoc.match(/[\p{L}\p{N}]+/gu) ?? []).map(porterStem);
+    const docStems = (lowerDoc.match(/[\p{L}\p{N}]+/gu) ?? []).map(stemToken);
     const docBigrams = new Set<string>();
     for (let i = 0; i < docStems.length - 1; i++) {
       docBigrams.add(`${docStems[i]} ${docStems[i + 1]}`);
     }
-    const queryStems = queryTerms.map(porterStem);
+    const queryStems = queryTerms.map(stemToken);
     let bigramHits = 0;
     const totalBigrams = queryStems.length - 1;
     for (let i = 0; i < totalBigrams; i++) {

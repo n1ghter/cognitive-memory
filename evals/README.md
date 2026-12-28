@@ -12,6 +12,16 @@ Grounded in [ADR 0002 (Deterministic-First Engineering)](../docs/adr/0002-determ
 | **Track D — Round-Trip & Grounding Invariants** | Verifies lossless Markdown ↔ SQLite `memory_export` → `memory_reindex` fidelity across profiles, zero-copy `metadata.ref` pointers, internal/external edges, temporal metadata, and `is_active = 0` placeholders | Enforced in `pnpm verify` (`roundTripPassRate: 1.0`) |
 | **Track E — Real Dogfooding Regressions** | Continuous regression ingestion from daily cross-tool usage (Claude Code, Cursor, Antigravity) | Permanent cases appended to `evals/dataset.json` |
 
+### Russian retrieval set
+
+[`evals/dataset.ru.json`](./dataset.ru.json) checks that inflected Russian queries find memories written in other word forms. It is the one place where eval text is deliberately not English. It runs in `tests/evals.test.ts` against the `ru-offline-bm25` floors, or by hand:
+
+```bash
+npx tsx evals/run.ts --embedder none --mode bm25 --dataset evals/dataset.ru.json
+```
+
+Several of its negative queries share a real word with a memory, so its abstention floor is well below 100%. The lexical path cannot tell those apart in any language.
+
 ## Commands
 
 ```bash

@@ -5,9 +5,17 @@ import path from 'node:path';
 import Database from 'better-sqlite3';
 import * as sqliteVec from 'sqlite-vec';
 import { extractCodeTokens, extractMetadataSearchText } from './retrieval.js';
+import { stemRussianText } from './russian.js';
 
 // In-process database file path
 const DB_PATH = process.env.MEMORY_DB_PATH || path.join(process.cwd(), 'memory.sqlite');
+
+/**
+ * Version of the text normalization applied before rows enter `fts_memory`, stored in each
+ * database's `PRAGMA user_version`. Bump it whenever that normalization changes, so existing
+ * databases rebuild their lexical index once on the next start. Version 1 added Russian stemming.
+ */
+const FTS_TEXT_VERSION = 1;
 
 // Global database path
 const GLOBAL_DB_PATH =
@@ -229,9 +237,11 @@ export class DatabaseManager {
       END;
     `);
 
-    // Backfill existing pre-FTS5 or pre-v2.1 databases cleanly on first startup without data loss
-    if (needsFtsUpgrade) {
+    // Backfill databases that predate FTS5, v2.1 or the current text normalization cleanly on first startup without data loss
+    const ftsTextVersion = Number(db.pragma(`${schemaName}.user_version`, { simple: true }));
+    if (needsFtsUpgrade || ftsTextVersion < FTS_TEXT_VERSION) {
       DatabaseManager.populateFtsTable(db, schemaName);
+      db.pragma(`${schemaName}.user_version = ${FTS_TEXT_VERSION}`);
     }
 
     // Migration for existing databases
@@ -266,7 +276,7 @@ export class DatabaseManager {
     db.prepare(`DELETE FROM ${schema}.fts_memory WHERE rowid = ?`).run(rowid);
     db.prepare(
       `INSERT INTO ${schema}.fts_memory(rowid, text, code_tokens, metadata_text) VALUES (?, ?, ?, ?)`
-    ).run(rowid, text, codeTokens, metadataText);
+    ).run(rowid, stemRussianText(text), codeTokens, stemRussianText(metadataText));
   }
 
   /**
@@ -289,9 +299,9 @@ export class DatabaseManager {
       for (const row of rows) {
         ins.run(
           row.rowid,
-          row.text,
+          stemRussianText(row.text),
           extractCodeTokens(row.text),
-          extractMetadataSearchText(row.metadata)
+          stemRussianText(extractMetadataSearchText(row.metadata))
         );
       }
     });
