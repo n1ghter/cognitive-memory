@@ -61,13 +61,13 @@ describe('Hooks Bootstrap', () => {
     expect(exitSpy).toHaveBeenCalledWith(0);
   });
 
-  it('should run both hooks if event is Stop', async () => {
+  it('should run export only (without consolidation) if event is Stop', async () => {
     process.argv = ['node', 'bootstrap.js', 'Stop'];
 
     await import('../src/hooks/bootstrap.js');
 
     expect(mockExecuteMemoryExport).toHaveBeenCalledTimes(1);
-    expect(mockExecuteMemoryConsolidate).toHaveBeenCalledTimes(1);
+    expect(mockExecuteMemoryConsolidate).not.toHaveBeenCalled();
     expect(mockDatabaseManagerClose).toHaveBeenCalledTimes(1);
     expect(exitSpy).toHaveBeenCalledWith(0);
   });
