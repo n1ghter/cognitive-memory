@@ -24,7 +24,7 @@ Native auto-memory in Claude Code, Cursor, Antigravity, and Windsurf locks your 
 
 - **Zero-Ollama by Default (SQLite FTS5 BM25 + Optional Embeddings):** Works out of the box with zero external services (`EMBEDDING_PROVIDER=none` or automatic offline fallback). When local Ollama is running, words (BM25) and meaning (`sqlite-vec` cosine) are scored together, so search also finds reworded facts.
 - **Search in Any Language:** Word forms are joined, and Chinese and Japanese text is split, without language settings. Tested in English, Russian, Latvian, German, Chinese and Japanese ([ADR 0006](docs/adr/0006-relevance-over-background-and-any-language.md)).
-- **Markdown-First Canonical Truth (`memory_reindex` / `cognitive-memory reindex`):** Bidirectional Obsidian/Markdown sync with YAML frontmatter (`profile`, `status`, `valid_from`, `valid_until`, `superseded_by`) and lossless zero-Ollama index reconstruction from Markdown notes.
+- **Markdown-First Canonical Truth (`memory_reindex` / `cognitive-memory reindex`):** Memories are also Markdown notes with YAML frontmatter (`profile`, `status`, `valid_from`, `valid_until`, `superseded_by`) that you can read and edit in Obsidian. `memory_sync` merges changes in both directions, and the index can be rebuilt from the notes without Ollama. The hooks of `init` only write notes, so an edit reaches the memory with the next `memory_sync`.
 - **Temporal Supersession & Bounded 1–2 Hop Graph:** Pass `supersedes` on `memory_store` so updated facts cleanly replace outdated ones (`100%` contradiction resolution, `0%` stale leaks) while preserving history (`includeSuperseded: true`). Enable `includeGraph: true` (`graphDepth: 1 | 2`) to fetch directly linked context and external `grounded_in` pointers in a single call.
 - **Cross-Tool Portability:** One memory store usable simultaneously from Antigravity, Claude Code, Claude Desktop, Cursor, Windsurf, Copilot, and OpenCode (`npx -y @cemised/cognitive-memory setup`).
 - **Federated Scopes (`local` | `global` | `all`) & 3-Tier Profiles (`user` | `working` | `agent_core`):** Isolate project context while sharing user-wide conventions globally.
@@ -109,10 +109,11 @@ By default `--sse` binds strictly to `127.0.0.1:3000`. Binding to a non-loopback
 | `memory_store`       | Store a memory (zero-Ollama safe) with exact deduplication, `scope`, `profile`, `importance`, zero-copy `metadata.ref` pointers, and `supersedes` temporal versioning.                                              |
 | `memory_relate`      | Create a typed graph edge between two memory nodes or link a memory to an external `obsidian://` / `vault://` URI (`grounded_in`, `references`).                                                                    |
 | `memory_sync`        | Bidirectional sync between local Markdown/Obsidian notes and SQLite.                                                                                                                                                |
-| `memory_export`      | Export memories (active or `includeSuperseded: true`) and graph relations to Markdown files.                                                                                                                        |
+| `memory_export`      | Export the active memories and their relations to Markdown files.                                                                                                                        |
 | `memory_reindex`     | Wipe and rebuild the local SQLite FTS5 + optional vector index from canonical Markdown files (`cognitive-memory reindex`). Refuses to run if an active memory has no note or an outdated one, unless `force` is set.                                                            |
 | `memory_consolidate` | "Auto Dream" merging of identical memories, never age-based removal; similar pairs are only suggested.                                                                                                        |
 | `memory_delete`      | Soft-delete (default) or hard-purge a specific memory record, local or global.                                                                                                                                                       |
+| `memory_check_refs`  | Report which notes that a memory points to (`metadata.ref`) have changed or disappeared since. |
 | `memory_clear_all`   | Wipe all local memories, vectors, and edges (`confirm: true` required).                                                                                                                                             |
 
 ---
@@ -124,7 +125,7 @@ Every change is verified through a single local & CI harness command:
 ```bash
 pnpm install
 pnpm rebuild better-sqlite3 sqlite-vec
-pnpm verify          # Biome + tsc + build + 116 root tests & eval gates + UI build & 23 UI tests
+pnpm verify          # Biome, tsc, build, tests and eval gates, then the build and tests of the UI
 ```
 
 Run retrieval scorecards directly:
@@ -144,6 +145,8 @@ pnpm eval:languages                                      # six languages, record
 | `bm25` (zero-Ollama)      |     83.3% |     70.8% |     75.1% |     76.8% |                    75.0% |         100.0% |     100.0% (0% leak) |
 | `vector` (hash baseline)  |     81.3% |     70.8% |     74.8% |     75.3% |                    14.6% |         100.0% |     100.0% (0% leak) |
 | **`hybrid` (both)**       | **87.5%** | **79.2%** | **81.0%** | **82.6%** |                **75.0%** |     **100.0%** | **100.0% (0% leak)** |
+
+The tests compare this table with the evals. Only 6 of the queries have no answer, and the thresholds were chosen with them, so expect less silence in practice. [ADR 0006](docs/adr/0006-relevance-over-background-and-any-language.md#consequences) lists results for held-out questions in six languages, with and without a model.
 
 Optional read-only 3D Graph Explorer:
 

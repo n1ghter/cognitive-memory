@@ -252,6 +252,14 @@ describe('Repository engineering invariants (AGENTS.md / ADR 0002 / ADR 0004)', 
     expect(pkg.devDependencies?.['ts-node']).toBeUndefined();
   });
 
+  it('marks a version as done in ROADMAP.md only after its release', () => {
+    const read = (name: string) => fs.readFileSync(path.join(REPO_ROOT, name), 'utf8');
+    const released = [...read('CHANGELOG.md').matchAll(/^## \[(\S+)\] - \d{4}/gm)].map((m) => m[1]);
+    const done = [...read('ROADMAP.md').matchAll(/^## ✅ v(\S+)/gm)].map((m) => m[1]);
+    expect(done.length).toBeGreaterThan(0);
+    expect(done.filter((version) => !released.includes(version))).toEqual([]);
+  });
+
   it('keeps .agents/skills/pr-preflight/SKILL.md concise (<= 35 lines)', () => {
     const skill = fs.readFileSync(
       path.join(REPO_ROOT, '.agents', 'skills', 'pr-preflight', 'SKILL.md'),
