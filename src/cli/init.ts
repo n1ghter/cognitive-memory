@@ -1,5 +1,7 @@
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { addIgnoreRules, databaseRules, findWorkTree, NOTES_GITIGNORE } from '../git_exclude.js';
 
 export type InitAgentTarget = 'antigravity' | 'claude' | 'cursor';
 
@@ -230,6 +232,12 @@ export function mergeAntigravityHooksJson(
   return `${JSON.stringify(hooksDoc, null, 2)}\n`;
 }
 
+/** Tells whether git tracks files in `dir`. Assumes so if git cannot tell. */
+function hasTrackedFiles(dir: string): boolean {
+  const { status, stdout } = spawnSync('git', ['ls-files', '.'], { cwd: dir, encoding: 'utf-8' });
+  return status !== 0 || stdout !== '';
+}
+
 function escapeRegExp(str: string): string {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -326,6 +334,26 @@ export async function runInit(options: InitOptions = {}): Promise<InitResult> {
   if (includeHooks && agents.has('cursor')) {
     const cursorRulePath = path.join(cwd, '.cursor', 'rules', 'cognitive-memory.mdc');
     writeIfChanged(cursorRulePath, CURSOR_RULE_TEMPLATE, result);
+  }
+
+  // 4. The project's memories stay private
+  if (findWorkTree(cwd)) {
+    // The server hides its database in this clone (see `excludeFromGit`), but only this file reaches
+    // the clones of others and `npm publish`
+    const gitignorePath = path.join(cwd, '.gitignore');
+    try {
+      const changed = addIgnoreRules(gitignorePath, databaseRules('memory.sqlite'));
+      result[changed ? 'createdOrUpdated' : 'unchanged'].push(gitignorePath);
+    } catch (err: any) {
+      console.error(`Could not add memory.sqlite to .gitignore: ${err.message}`);
+    }
+
+    // Notes that an earlier version exported, unless the project shares them
+    const notesDir = path.join(cwd, 'memories_export');
+    const notesIgnorePath = path.join(notesDir, '.gitignore');
+    if (fs.existsSync(notesDir) && !fs.existsSync(notesIgnorePath) && !hasTrackedFiles(notesDir)) {
+      writeIfChanged(notesIgnorePath, NOTES_GITIGNORE, result);
+    }
   }
 
   console.error(

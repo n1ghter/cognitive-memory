@@ -90,6 +90,8 @@ With the hooks that `init` adds for Claude Code, every new session starts with t
 
 If the server is started in the file system root, as Claude Desktop does on macOS, or in a folder where it cannot write, project memories and notes go to `~/.cognitive-memory/` as well.
 
+**Memories stay out of your commits:** The server adds its database to `.git/info/exclude`, and `init` adds it to `.gitignore`, which `npm publish` respects as well. The notes folder brings its own `.gitignore`. Delete that file if you want to share the notes with your team. Tools that ignore these rules, such as `docker build`, still see the files, so choose a path outside the project for them.
+
 ### Docker / Local HTTP SSE Mode
 
 ```bash

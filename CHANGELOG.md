@@ -45,6 +45,7 @@ All notable changes to this project will be documented in this file.
 
 ### Security
 
+- **Memories stay out of your commits:** The server creates `memory.sqlite` in the project, and `git add -A` offered it for the next commit, just like the notes in `memories_export/`. The server now adds its database to `.git/info/exclude`, a new notes folder brings its own `.gitignore`, and `init` adds the database to the `.gitignore` of the project and covers notes that are there already. Files that were committed before stay in the repository.
 - **Dashboard is local only:** It listened on all interfaces with open CORS and no authentication, exposing all memories to the network and to any website. It now binds to `127.0.0.1`, sends no CORS headers and rejects non-loopback `Host` headers.
 - **Dashboard shows memory text as plain text:** The tooltip of a node no longer interprets markup in it.
 

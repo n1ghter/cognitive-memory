@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseManager, generateId, getDefaultVaultPath, normalizeRecordId } from '../db.js';
+import { NOTES_GITIGNORE } from '../git_exclude.js';
 import {
   formatRelation,
   type ListedRelations,
@@ -126,6 +127,8 @@ export async function executeMemoryExport(args: ExportArgs = {}): Promise<{
 
   if (!fs.existsSync(exportDir)) {
     fs.mkdirSync(exportDir, { recursive: true });
+    // A vault that the user named is theirs
+    if (!args.vaultPath) fs.writeFileSync(path.join(exportDir, '.gitignore'), NOTES_GITIGNORE);
   }
 
   const db = DatabaseManager.getInstance();

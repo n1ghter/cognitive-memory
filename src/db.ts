@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import Database from 'better-sqlite3';
 import * as sqliteVec from 'sqlite-vec';
+import { excludeFromGit } from './git_exclude.js';
 import { HOME_DIR, projectDir } from './paths.js';
 import { extractCodeTokens, extractMetadataSearchText } from './retrieval.js';
 import { HAS_INDEX_VARIANTS_GLOB, NEEDS_INDEX_VARIANTS_GLOB } from './wordforms.js';
@@ -123,6 +124,10 @@ export class DatabaseManager {
         // The next call opens the file again, and Windows cannot move or delete one that is open
         db.close();
         throw err;
+      }
+
+      for (const file of [db.name, GLOBAL_DB_PATH]) {
+        if (file !== ':memory:') excludeFromGit(file);
       }
 
       DatabaseManager.instance = db;

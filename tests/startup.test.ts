@@ -164,7 +164,9 @@ describe('Starting the server', () => {
       const { executeMemoryExport } = await import('../src/tools/export.js');
       await executeMemoryStore({ text: 'The harbour lamp is green' });
       await executeMemoryExport();
-      expect(fs.readdirSync(path.join(home, 'memories_export'))).toHaveLength(2);
+      expect(fs.readdirSync(path.join(home, 'memories_export'))).toContainEqual(
+        expect.stringMatching(/^Memory_.*\.md$/)
+      );
       expect(fs.readdirSync(project)).toEqual(['memory.sqlite']);
     });
 
