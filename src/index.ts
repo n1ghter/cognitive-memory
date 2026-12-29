@@ -41,9 +41,13 @@ export function createMcpServer(): McpServer {
 
   server.tool(
     'memory_search',
-    'Perform hybrid memory search (SQLite FTS5 BM25 + optional dense vector RRF) with zero-Ollama fallback, scope, and profile filtering',
+    'Find facts stored in earlier sessions: decisions, conventions, preferences and past fixes. Returns only memories that fit the query, or nothing.',
     {
-      query: z.string().describe('Search query (keywords, identifiers, or natural language)'),
+      query: z
+        .string()
+        .describe(
+          'A question, keywords, or an exact identifier. If nothing fits, search again in another language that memories may be written in, for example English.'
+        ),
       limit: z
         .number()
         .int()
@@ -58,7 +62,9 @@ export function createMcpServer(): McpServer {
         .max(1.0)
         .optional()
         .default(0.6)
-        .describe('Minimum similarity/confidence threshold (0.0 to 1.0)'),
+        .describe(
+          'How well a memory must fit the query (0.0 to 1.0); 0 returns the best matches unfiltered'
+        ),
       scope: z
         .enum(['local', 'global', 'all'])
         .optional()
@@ -74,7 +80,7 @@ export function createMcpServer(): McpServer {
         .optional()
         .default('hybrid')
         .describe(
-          'Retrieval mode: hybrid (FTS5 BM25 + optional dense RRF, default), bm25 (lexical only, zero Ollama), or vector (dense only)'
+          'Retrieval mode: hybrid (words + optional embeddings, default), bm25 (words only, zero Ollama), or vector (embeddings only)'
         ),
       includeSuperseded: z
         .boolean()

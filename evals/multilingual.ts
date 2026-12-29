@@ -26,21 +26,30 @@ export type Split = (typeof SPLITS)[number];
 
 interface View {
   memories: Language;
-  queries: Language;
+  /** Languages to ask in, one after the other until a search returns something. */
+  queries: Language[];
   /** Adds the English keywords of each fact as metadata tags. */
   tagged?: boolean;
 }
 
 /** Runs that are graded together. */
 export const VIEW_GROUPS: Record<string, View[]> = {
-  russian: [{ memories: 'ru', queries: 'ru' }],
-  english: [{ memories: 'en', queries: 'en' }],
-  'other languages': (['lv', 'de', 'zh', 'ja'] as const).map((l) => ({ memories: l, queries: l })),
+  russian: [{ memories: 'ru', queries: ['ru'] }],
+  english: [{ memories: 'en', queries: ['en'] }],
+  'other languages': (['lv', 'de', 'zh', 'ja'] as const).map((l) => ({
+    memories: l,
+    queries: [l],
+  })),
   'across languages': [
-    { memories: 'en', queries: 'ru' },
-    { memories: 'ru', queries: 'en' },
+    { memories: 'en', queries: ['ru'] },
+    { memories: 'ru', queries: ['en'] },
   ],
-  'russian with english tags, english queries': [{ memories: 'ru', queries: 'en', tagged: true }],
+  // What the description of memory_search advises
+  'across languages, asked again if empty': [
+    { memories: 'en', queries: ['ru', 'en'] },
+    { memories: 'ru', queries: ['en', 'ru'] },
+  ],
+  'russian with english tags, english queries': [{ memories: 'ru', queries: ['en'], tagged: true }],
 };
 
 /** Name of the floors for one group of views in evals/baseline.json. */
@@ -100,10 +109,15 @@ async function askAll(questions: QuestionSet, view: View, k: number): Promise<Gr
 
   const graded: GradedQuery[] = [];
   for (const { category, relevant, ...texts } of questions.queries) {
-    const query = texts[view.queries];
-    if (!query) continue;
-    const { results } = await executeMemorySearch({ query, limit: k });
-    graded.push({ category, relevant, got: results.map((r) => keyById.get(r.id) ?? r.id) });
+    const wordings = view.queries.flatMap((language) => texts[language] ?? []);
+    if (wordings.length === 0) continue;
+    let got: string[] = [];
+    for (const query of wordings) {
+      const { results } = await executeMemorySearch({ query, limit: k });
+      got = results.map((r) => keyById.get(r.id) ?? r.id);
+      if (got.length > 0) break;
+    }
+    graded.push({ category, relevant, got });
   }
   return graded;
 }
