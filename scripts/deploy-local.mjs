@@ -163,6 +163,8 @@ export function detectRunningServers(repoRoot = process.cwd(), currentPid = proc
   const psRes = spawnSync('ps', ['-eo', 'pid=,args='], {
     cwd: root,
     encoding: 'utf8',
+    // Without a UTF-8 locale, ps prints other letters as "?" and a running server is missed
+    env: { ...process.env, LC_ALL: process.platform === 'darwin' ? 'en_US.UTF-8' : 'C.UTF-8' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   if (psRes.error || psRes.status !== 0) {

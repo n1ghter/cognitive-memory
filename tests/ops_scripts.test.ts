@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import Database from 'better-sqlite3';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   backupLiveDatabases,
   detectRunningServers,
@@ -296,8 +296,14 @@ describe('Operational scripts (repo-state, release-check, deploy-local)', () => 
     const server = spawn(process.execPath, [entry], { stdio: ['ignore', 'pipe', 'ignore'] });
     try {
       await once(server.stdout, 'data');
-      expect(detectRunningServers(tmp)).toEqual({ ok: true, pids: [server.pid] });
+      // Containers and remote shells often have no UTF-8 locale
+      vi.stubEnv('LC_ALL', 'C');
+      const { ok, pids } = detectRunningServers(tmp);
+      expect(ok).toBe(true);
+      // Other servers may be running on the same computer
+      expect(pids).toContain(server.pid);
     } finally {
+      vi.unstubAllEnvs();
       const closed = once(server, 'close');
       server.kill();
       await closed;
