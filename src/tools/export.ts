@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { DatabaseManager } from '../db.js';
+import { DatabaseManager, generateId } from '../db.js';
 
 interface ExportArgs {
   vaultPath?: string;
@@ -54,6 +54,22 @@ function formatEdgeLine(memId: string, edge: EdgeRecord): string {
 
 export function noteFileName(id: string): string {
   return `Memory_${String(id).split(':')[1] || id}.md`;
+}
+
+/**
+ * Writes a file so that it appears complete and with its final `mtime`: another server syncing the
+ * same vault would take a half-written note for a missing one.
+ */
+function writeVaultFile(filePath: string, content: string, mtime: Date): void {
+  const tmpPath = path.join(path.dirname(filePath), `.${generateId()}.tmp`);
+  try {
+    fs.writeFileSync(tmpPath, content, 'utf-8');
+    fs.utimesSync(tmpPath, mtime, mtime);
+    fs.renameSync(tmpPath, filePath);
+  } catch (err) {
+    fs.rmSync(tmpPath, { force: true });
+    throw err;
+  }
 }
 
 /** Parses SQLite (`YYYY-MM-DD HH:MM:SS`) or ISO timestamps into epoch ms, returning 0 when null/invalid. */
@@ -266,11 +282,8 @@ ${metaStr}
 </details>
 `;
 
-    fs.writeFileSync(filePath, md, 'utf-8');
-
-    // Update the mtime of the file to match the syncTime so future imports don't re-import it
-    const syncTimeMs = new Date(syncTime).getTime();
-    fs.utimesSync(filePath, new Date(syncTimeMs), new Date(syncTimeMs));
+    // The mtime matches the syncTime so future imports don't re-import the note
+    writeVaultFile(filePath, md, new Date(syncTime));
 
     exportedFiles.push(filePath);
     exportedCount++;
@@ -279,13 +292,13 @@ ${metaStr}
   // Write .sync_state.json for deletion tracking
   const exportedIds = memories.map((m) => m.id);
   const syncStatePath = path.join(exportDir, '.sync_state.json');
-  fs.writeFileSync(
+  writeVaultFile(
     syncStatePath,
     JSON.stringify({
       exported_ids: exportedIds,
       sync_time: syncTime,
     }),
-    'utf-8'
+    new Date(syncTime)
   );
 
   return {

@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DatabaseManager } from '../src/db.js';
+import { DatabaseManager, generateId } from '../src/db.js';
 import { areLexicallyDuplicate } from '../src/retrieval.js';
 import { isLoopbackHost } from '../src/server/http.js';
 import { startWebServer } from '../src/server/web.js';
@@ -357,6 +357,79 @@ describe('Data safety regressions', () => {
       });
       const noteText = fs.readFileSync(path.join(vault, `Memory_${old}.md`), 'utf-8');
       expect(noteText).toMatch(/^valid_until:/m);
+    });
+  });
+
+  describe('two servers on one vault', () => {
+    it('keeps a memory that another server exports while the notes are read', async () => {
+      await store('Known to both servers');
+      await executeMemorySync({ vaultPath: vault });
+
+      const readdir = fs.readdirSync;
+      let added = '';
+      vi.spyOn(fs, 'readdirSync').mockImplementationOnce(((...args: Parameters<typeof readdir>) => {
+        const listing = readdir(...args);
+        added = generateId();
+        DatabaseManager.getInstance()
+          .prepare(
+            "INSERT INTO memory (id, text, metadata) VALUES (?, 'From the other server', '{}')"
+          )
+          .run(added);
+        void executeMemoryExport({ vaultPath: vault });
+        return listing;
+      }) as unknown as typeof readdir);
+      await executeMemorySync({ vaultPath: vault });
+
+      expect(notes()).toContain(`Memory_${added}.md`);
+      expect(row(added).is_active).toBe(1);
+    });
+
+    it('never shows another server a note that is not complete', async () => {
+      const id = await store('The whole text');
+      const write = fs.writeFileSync;
+      const written: string[] = [];
+      vi.spyOn(fs, 'writeFileSync').mockImplementation(((
+        ...args: Parameters<typeof fs.writeFileSync>
+      ) => {
+        written.push(path.basename(String(args[0])));
+        write(...args);
+      }) as typeof fs.writeFileSync);
+      const { sync_time } = await executeMemoryExport({ vaultPath: vault });
+      vi.restoreAllMocks();
+
+      expect(written.length).toBeGreaterThan(0);
+      expect(written.filter((name) => !name.endsWith('.tmp'))).toEqual([]);
+      expect(fs.readdirSync(vault).sort()).toEqual(['.sync_state.json', `Memory_${id}.md`]);
+      expect(fs.statSync(path.join(vault, `Memory_${id}.md`)).mtimeMs).toBeCloseTo(
+        Date.parse(sync_time),
+        0
+      );
+    });
+
+    it.each([
+      ['deleted', (id: string) => executeMemoryDelete({ id })],
+      ['purged', (id: string) => executeMemoryDelete({ id, hard: true })],
+      ['replaced', (id: string) => store('The new fact', { supersedes: id })],
+    ])('does not bring back a memory that is %s during a sync', async (name, change) => {
+      // A text of its own, since the embedding cache outlives a test
+      const first = await store(`Embedded before the other is ${name}`);
+      const second = await store('The old fact');
+      await executeMemorySync({ vaultPath: vault });
+      for (const id of [first, second]) {
+        const file = path.join(vault, `Memory_${id}.md`);
+        const edited = new Date(Date.now() + (id === first ? 2 : 1) * HOUR);
+        fs.appendFileSync(file, '\n');
+        fs.utimesSync(file, edited, edited);
+      }
+
+      embedder.online = true;
+      embedder.beforeNext = async () => {
+        await change(second);
+      };
+      await executeMemorySync({ vaultPath: vault });
+
+      expect(embedder.beforeNext).toBeNull();
+      expect(row(second)?.is_active ?? 0).toBe(0);
     });
   });
 

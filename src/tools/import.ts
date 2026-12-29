@@ -105,11 +105,32 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
   }
 
   const db = DatabaseManager.getInstance();
-  const files = listMarkdownFiles(exportDir);
-
   const importedFiles: string[] = [];
   const errors: string[] = [];
   let totalImported = 0;
+
+  // Read before the notes are listed: another server may export a memory in between, and its note
+  // would be in the state but not in the list, like one that the user deleted
+  const syncStatePath = path.join(exportDir, '.sync_state.json');
+  let exportedIds: string[] = [];
+  if (!args.force && fs.existsSync(syncStatePath)) {
+    try {
+      const syncState = JSON.parse(fs.readFileSync(syncStatePath, 'utf-8'));
+      if (Array.isArray(syncState.exported_ids)) exportedIds = syncState.exported_ids;
+    } catch (_e) {
+      errors.push('Failed to process .sync_state.json for deletions');
+    }
+  }
+
+  const files = listMarkdownFiles(exportDir);
+
+  /** Tells whether a memory has changed since its note was read. */
+  const stateOf = db
+    .prepare(
+      `SELECT COALESCE(updated_at, '') || '|' || is_active || '|' || COALESCE(superseded_by, '')
+       FROM memory WHERE id = ?`
+    )
+    .pluck();
 
   const validIdsOnDisk = new Set<string>();
   const parsedFiles: Array<{
@@ -118,6 +139,7 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
     mtimeMs: number;
     parsed: ParsedMemory;
     fullId: string;
+    state: unknown;
   }> = [];
 
   // Phase 1: Parse and collect all valid IDs
@@ -176,50 +198,49 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
         continue;
       }
 
-      parsedFiles.push({ file, filePath, mtimeMs, parsed, fullId: row ? row.id : fullId });
+      const storedId = row ? row.id : fullId;
+      const state = stateOf.get(storedId);
+      parsedFiles.push({ file, filePath, mtimeMs, parsed, fullId: storedId, state });
     } catch (err: any) {
       errors.push(`Error processing ${file}: ${err.message}`);
     }
   }
 
   // Deletion Handling via Sync State (skipped during full force reindex)
-  const syncStatePath = path.join(exportDir, '.sync_state.json');
-  if (!args.force && fs.existsSync(syncStatePath)) {
-    try {
-      const syncState = JSON.parse(fs.readFileSync(syncStatePath, 'utf-8'));
-      if (Array.isArray(syncState.exported_ids)) {
-        // Memories removed with memory_delete are expected to have no note
-        const isDeleted = db.prepare('SELECT 1 FROM deleted_memory WHERE id IN (?, ?)');
-        const expected = [...new Set<string>(syncState.exported_ids)].filter((id) => {
-          const shortId = normalizeRecordId(id);
-          return !isDeleted.get(shortId, shortId.includes(':') ? shortId : `memory:${shortId}`);
-        });
-        const missing = expected.filter((id) => !validIdsOnDisk.has(id));
-        if (missing.length * 2 > expected.length) {
-          // More likely a failed copy or a wrong folder than a decision about each of them
-          errors.push(
-            `${missing.length === expected.length ? 'All' : `${missing.length} of`} ${expected.length} previously exported notes are missing from the vault, so no memory was deactivated. ` +
-              'Use memory_delete to remove memories on purpose.'
-          );
-        } else {
-          for (const id of missing) {
-            // File was exported but is no longer on disk -> User deleted it!
-            db.prepare('UPDATE memory SET is_active = 0 WHERE id = ?').run(id);
-          }
-        }
-      }
-    } catch (_e) {
-      errors.push('Failed to process .sync_state.json for deletions');
+  // Memories removed with memory_delete are expected to have no note
+  const isDeleted = db.prepare('SELECT 1 FROM deleted_memory WHERE id IN (?, ?)');
+  const expected = [...new Set(exportedIds)].filter((id) => {
+    const shortId = normalizeRecordId(id);
+    return !isDeleted.get(shortId, shortId.includes(':') ? shortId : `memory:${shortId}`);
+  });
+  const missing = expected.filter((id) => !validIdsOnDisk.has(id));
+  if (missing.length * 2 > expected.length) {
+    // More likely a failed copy or a wrong folder than a decision about each of them
+    errors.push(
+      `${missing.length === expected.length ? 'All' : `${missing.length} of`} ${expected.length} previously exported notes are missing from the vault, so no memory was deactivated. ` +
+        'Use memory_delete to remove memories on purpose.'
+    );
+  } else {
+    for (const id of missing) {
+      // File was exported but is no longer on disk -> User deleted it!
+      db.prepare('UPDATE memory SET is_active = 0 WHERE id = ?').run(id);
     }
   }
 
   // Phase 2: Upsert nodes and optionally fetch embeddings (zero-Ollama resilient)
   const provider = getEmbeddingProvider();
-  for (const { file, mtimeMs, parsed, fullId } of parsedFiles) {
+  // Of several notes with one id, the latest edit counts
+  parsedFiles.sort((a, b) => b.mtimeMs - a.mtimeMs);
+  const upserted: typeof parsedFiles = [];
+  for (const note of parsedFiles) {
+    const { file, mtimeMs, parsed, fullId, state } = note;
     try {
-      const rowExists = db.prepare('SELECT 1 FROM memory WHERE id = ?').get(fullId);
+      const importTx = db.transaction((): boolean => {
+        // Deleted, replaced or changed while the other notes were read and embedded: the note is
+        // outdated, and the next sync compares it again
+        const rowExists = stateOf.get(fullId) !== undefined;
+        if (stateOf.get(fullId) !== state) return false;
 
-      const importTx = db.transaction(() => {
         const timestamp = new Date(mtimeMs).toISOString().replace('T', ' ').replace('Z', '');
         // An exported note (it has created_at) without valid_from means the date is unknown
         const validFrom = parsed.valid_from || (parsed.created_at ? null : timestamp);
@@ -271,8 +292,10 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
           if (!rowExists) DatabaseManager.deleteVector('main', ftsRow.rowid);
           DatabaseManager.syncFtsRow('main', ftsRow.rowid, parsed.text, parsed.metadata, db);
         }
+        return true;
       });
-      importTx.immediate();
+      if (!importTx.immediate()) continue;
+      upserted.push(note);
 
       if (parsed.text.trim() && provider !== 'none') {
         try {
@@ -310,7 +333,7 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
   }
 
   // Phase 3: Rebuild edges (now all nodes are guaranteed to be in the DB)
-  for (const { parsed, fullId, file, mtimeMs } of parsedFiles) {
+  for (const { parsed, fullId, file, mtimeMs } of upserted) {
     try {
       const edgeTx = db.transaction(() => {
         db.prepare(
