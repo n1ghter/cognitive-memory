@@ -172,6 +172,18 @@ export function mergeClaudeSettingsHooks(existingJsonText: string): string {
   return `${JSON.stringify(settings, null, 2)}\n`;
 }
 
+/** Tells whether `dir` is a checkout of this package. Many projects have a `dist/index.js` of their own. */
+function isOwnCheckout(dir: string): boolean {
+  try {
+    const { name } = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf-8'));
+    return (
+      name === '@cemised/cognitive-memory' && fs.existsSync(path.join(dir, 'dist', 'index.js'))
+    );
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Resolves a fast, non-blocking command prefix for Antigravity 2.0 synchronous `hooks.json`.
  * Never emits `npx -y` because Antigravity hooks run synchronously on the agent loop.
@@ -186,8 +198,7 @@ export function resolveAntigravityHookCommand(
   if (explicitCommand?.trim()) {
     return { commandPrefix: explicitCommand.trim(), hasLocalBinary: true };
   }
-  const localDist = path.join(cwd, 'dist', 'index.js');
-  if (fs.existsSync(localDist)) {
+  if (isOwnCheckout(cwd)) {
     return { commandPrefix: 'node ../dist/index.js', hasLocalBinary: true };
   }
   return { commandPrefix: 'cognitive-memory', hasLocalBinary: false };

@@ -156,6 +156,28 @@ describe('CLI Scripts', () => {
       );
     });
 
+    it('starts a local build in Antigravity hooks only if it is this package', async () => {
+      fs.mkdirSync(path.join(tmpDir, 'dist'));
+      fs.writeFileSync(path.join(tmpDir, 'dist', 'index.js'), '');
+      const readHook = () =>
+        JSON.parse(fs.readFileSync(path.join(tmpDir, '.agents', 'hooks.json'), 'utf-8'))[
+          'cognitive-memory'
+        ];
+
+      fs.writeFileSync(path.join(tmpDir, 'package.json'), '{ "name": "my-app" }');
+      await runInit({ cwd: tmpDir });
+      expect(readHook().enabled).toBe(false);
+      expect(readHook().Stop[0].command).toBe('cognitive-memory hook Stop --client antigravity');
+
+      fs.writeFileSync(
+        path.join(tmpDir, 'package.json'),
+        '{ "name": "@cemised/cognitive-memory" }'
+      );
+      await runInit({ cwd: tmpDir });
+      expect(readHook().enabled).toBe(true);
+      expect(readHook().Stop[0].command).toContain('node ../dist/index.js hook Stop');
+    });
+
     it('replaces legacy verbose AGENTS.md checklists and managed blocks while preserving user content', () => {
       const legacyDoc = `# Project Guide\n\nKeep builds green.\n\n## Autonomous Memory Checklist\n**CRITICAL FORCING FUNCTION**: bla bla\n- [ ] Old bloat\n\n## Architecture\nCustom section.\n`;
       const migrated = upsertAgentsManagedBlock(legacyDoc);
