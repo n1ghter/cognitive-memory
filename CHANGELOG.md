@@ -24,7 +24,8 @@ All notable changes to this project will be documented in this file.
 - **Relations in notes are compared with what the note listed before:** A new `vault_note` table remembers the relations of each note when it was last read or written. A line you add creates the relation, a line you remove deletes it, and a relation the note never listed stays. Sync and reindex used to decide this by file dates, so they lost relations added around an export or could not remove them.
 - **The `Stop` hook no longer consolidates:** It runs after every turn; `PreCompact` and `AutoDream` still consolidate.
 - **Several servers can sync one vault at the same time:** A memory that one server exported while another was reading the notes looked like a note the user had deleted, and was silently deactivated. Notes are now written in one step where the system allows it, and a memory that was deleted or replaced during a sync no longer comes back. Of several notes with the same id, the latest edit counts.
-- **A note that cannot be read is not a deleted note:** While a note is locked, not downloaded or being moved, sync deactivates nothing and leaves the decision to the next run.
+- **A note that cannot be read is not a deleted note:** While a note is locked, not downloaded or being moved, sync deactivates no memory, removes no relation and leaves the decision to the next run.
+- **An interrupted first sync loses no relations:** If a sync stops after it stored new notes but before it got to their relations, the next one takes them over.
 - **Export no longer wins over an edit in a renamed note:** It used to write a second, newer copy of the memory before the edit was synced. It now waits for the next sync.
 - **Sync refuses to deactivate most of a vault:** If more than half of the exported notes are missing, sync reports it and changes nothing, instead of only when all of them are gone.
 

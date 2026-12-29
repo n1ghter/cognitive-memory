@@ -6,6 +6,7 @@ import {
   applyNoteRelations,
   type NoteWithRelations,
   readListedRelations,
+  saveListedRelations,
 } from '../note_relations.js';
 import { OllamaClient } from '../ollama.js';
 import { getEmbeddingProvider, isEmbeddingDimensionError } from '../retrieval.js';
@@ -341,6 +342,13 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
             parsed.superseded_by ?? null
           );
         }
+        // Embedding can take minutes. If the sync is stopped before it gets to the relations, the next
+        // one must still find them new, not already taken over
+        const filePath = path.join(exportDir, file);
+        if (!rowExists || !listedBefore.has(filePath)) {
+          const nothingYet = { exportedAt: parsed.exported_at_ms, relations: new Set<string>() };
+          saveListedRelations(db, new Map([[filePath, nothingYet]]));
+        }
         // A new row can reuse the rowid of a purged one; drop whatever vector is left there
         const ftsRow = db.prepare('SELECT rowid FROM memory WHERE id = ?').get(fullId) as
           | { rowid: number | bigint }
@@ -390,7 +398,8 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
 
   // Phase 3: Take over the relations, now that all nodes are in the DB
   try {
-    db.transaction(() => applyNoteRelations(db, notes, listedBefore)).immediate();
+    const allNotesRead = unknownNotes === 0;
+    db.transaction(() => applyNoteRelations(db, notes, listedBefore, allNotesRead)).immediate();
   } catch (err: any) {
     errors.push(`Error updating relations: ${err.message}`);
   }

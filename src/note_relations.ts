@@ -72,11 +72,15 @@ export function sameRelations(a: Set<RelationKey>, b: Set<RelationKey>): boolean
  * Each note is compared with what it listed before: a new line was added by the user, a missing one was
  * removed by the user, and a relation the note never listed stays as it is. Dates cannot tell the last
  * two apart, because an edited note is never rewritten and so misses the relations added since.
+ *
+ * @param allNotesRead False if some notes could not be read. A link to a renamed one of them leads
+ *   nowhere then, so nothing counts as removed until the next time.
  */
 export function applyNoteRelations(
   db: Database.Database,
   notes: NoteWithRelations[],
-  before: Map<string, ListedRelations>
+  before: Map<string, ListedRelations>,
+  allNotesRead = true
 ): void {
   const findMemory = db.prepare('SELECT id FROM main.memory WHERE id IN (?, ?)').pluck();
   const stored = notes.filter(({ memoryId }) => findMemory.get(memoryId, memoryId));
@@ -129,6 +133,7 @@ export function applyNoteRelations(
     if (existed && last) known = new Set(lastListed);
     // Written by a version that did not remember what its notes list
     else if (existed && !changed && !before.has(filePath)) known = listed;
+    if (!allNotesRead) for (const relation of known) listed.add(relation);
     for (const relation of listed) if (!known.has(relation)) added.add(relation);
     for (const relation of known) if (!listed.has(relation)) removed.add(relation);
 

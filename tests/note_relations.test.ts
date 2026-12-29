@@ -7,6 +7,7 @@ import { executeMemoryClearAll } from '../src/tools/clear.js';
 import { executeMemoryDelete } from '../src/tools/delete.js';
 import { executeMemoryExport } from '../src/tools/export.js';
 import { executeMemoryRelate } from '../src/tools/graph.js';
+import { executeMemoryImport } from '../src/tools/import.js';
 import { executeMemoryReindex } from '../src/tools/reindex.js';
 import { executeMemoryStore } from '../src/tools/store.js';
 import { executeMemorySync } from '../src/tools/sync.js';
@@ -184,6 +185,46 @@ describe('Relations in notes', () => {
     edit(note(`Memory_${a}`), removeLine('**exported**'));
     await executeMemorySync({ vaultPath: vault });
     expect(relations()).toEqual(['added_later']);
+  });
+
+  it('takes over the relations of new notes after a sync that stopped before it got to them', async () => {
+    await relate('links_to');
+    await executeMemoryExport({ vaultPath: vault });
+    db().exec('DELETE FROM edges; DELETE FROM memory; DELETE FROM vault_note');
+    const prepare = db().prepare.bind(db());
+    const stop = vi.spyOn(db(), 'prepare').mockImplementation(((sql: string) => {
+      if (sql.startsWith('DELETE FROM main.edges')) throw new Error('stopped');
+      return prepare(sql);
+    }) as typeof prepare);
+    expect((await executeMemoryImport({ vaultPath: vault })).errors.join()).toContain('stopped');
+    stop.mockRestore();
+    expect([text(a), relations()]).toEqual(['Alpha is deployed by hand', []]);
+
+    await executeMemorySync({ vaultPath: vault });
+    expect(relations()).toEqual(['links_to']);
+    expect(read(note(`Memory_${a}`))).toContain('**links_to**');
+  });
+
+  it('keeps a relation to a renamed note that cannot be read right now', async () => {
+    await relate('links_to');
+    await executeMemoryExport({ vaultPath: vault });
+    fs.renameSync(note(`Memory_${b}`), note('VPN'));
+    edit(note(`Memory_${a}`), (content) => content.replace(`[[Memory_${b}]]`, '[[VPN]]'));
+    await executeMemorySync({ vaultPath: vault });
+    const readFile = fs.readFileSync;
+    const lock = vi.spyOn(fs, 'readFileSync').mockImplementation(((
+      ...args: Parameters<typeof readFile>
+    ) => {
+      if (String(args[0]).endsWith('VPN.md')) throw new Error('EBUSY simulated');
+      return readFile(...args);
+    }) as typeof readFile);
+    await executeMemorySync({ vaultPath: vault });
+    lock.mockRestore();
+    expect(relations()).toEqual(['links_to']);
+
+    edit(note(`Memory_${a}`), removeLine('**links_to**'));
+    await executeMemorySync({ vaultPath: vault });
+    expect(relations()).toEqual([]);
   });
 
   it('export updates the other note of a removed relation, and then has nothing left to write', async () => {
