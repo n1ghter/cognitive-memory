@@ -393,8 +393,10 @@ export class DatabaseManager {
       throw new Error(
         `Embedding dimension mismatch: ${database} stores ${existing}-dimensional vectors, ` +
           `but the embedding model (EMBEDDING_MODEL) returned ${dimension} dimensions. ` +
-          'Switch EMBEDDING_MODEL back to the model this database was built with, or re-embed your memories: ' +
-          'run memory_export, then memory_clear_all, then memory_sync with the new model.'
+          'Switch EMBEDDING_MODEL back to the model this database was built with' +
+          (schema === 'global'
+            ? '.'
+            : ', or re-embed your memories: run memory_export, then memory_reindex with the new model.')
       );
     }
     DatabaseManager.verifiedDimensions.set(schema, dimension);

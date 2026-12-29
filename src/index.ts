@@ -330,7 +330,7 @@ export function createMcpServer(): McpServer {
         .optional()
         .default(false)
         .describe(
-          'Discard active memories that have no Markdown note in the vault. Only set this when the user asked for it'
+          'Discard active memories without a Markdown note and changes made after the notes were written. Only set this when the user asked for it'
         ),
     },
     async ({ vaultPath, force }) => {

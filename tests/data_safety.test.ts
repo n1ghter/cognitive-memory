@@ -263,6 +263,25 @@ describe('Data safety regressions', () => {
       expect(row(id)).toMatchObject({ is_active: 1, text: 'Port is 9000' });
     });
 
+    it.each([
+      ['hard', true],
+      ['soft', false],
+    ])('leaves a note the user wrote themselves alone after a %s delete', async (_kind, hard) => {
+      const own = path.join(vault, 'My essay.md');
+      const text = '---\nid: 202401\n---\n# Essay\nMany pages of my own.\n\n> one quote\n';
+      fs.writeFileSync(own, text, 'utf-8');
+      const past = new Date(Date.now() - HOUR);
+      fs.utimesSync(own, past, past);
+      await executeMemorySync({ vaultPath: vault });
+      expect(row('202401').text).toBe('one quote');
+
+      await executeMemoryDelete({ id: '202401', hard });
+      await executeMemorySync({ vaultPath: vault });
+
+      expect(fs.readFileSync(own, 'utf-8')).toBe(text);
+      expect(fs.existsSync(path.join(vault, 'Memory_202401.md'))).toBe(false);
+    });
+
     it('restores a deleted memory when the user edits its note afterwards', async () => {
       const id = await store('Port is 9000');
       await executeMemoryExport({ vaultPath: vault });
@@ -364,6 +383,39 @@ describe('Data safety regressions', () => {
   });
 
   describe('reindex', () => {
+    it.each([
+      [
+        'new metadata',
+        (fact: string) =>
+          store('A fact with a note.', { metadata: { reviewed: true } }).then(() => fact),
+        (fact: string) => expect(JSON.parse(row(fact).metadata).reviewed).toBe(true),
+      ],
+      [
+        'its replacement, which is gone by now',
+        async (fact: string) => {
+          const successor = await store('A newer version of the fact.', { supersedes: fact });
+          await executeMemoryDelete({ id: successor });
+          return fact;
+        },
+        (fact: string) => expect(row(fact).is_active).toBe(0),
+      ],
+    ])(
+      'refuses to undo what changed after the notes were written: %s',
+      async (_name, change, check) => {
+        const fact = await store('A fact with a note.');
+        await executeMemoryExport({ vaultPath: vault });
+        age(fact, 1);
+        await change(fact);
+
+        await expect(executeMemoryReindex({ vaultPath: vault })).rejects.toThrow('would undo');
+        check(fact);
+
+        await executeMemoryExport({ vaultPath: vault });
+        await executeMemoryReindex({ vaultPath: vault });
+        check(fact);
+      }
+    );
+
     it('refuses to wipe memories that have no note in the vault', async () => {
       const exported = await store('Exported fact');
       await executeMemoryExport({ vaultPath: vault });
@@ -388,6 +440,7 @@ describe('Data safety regressions', () => {
       const hard = await store('Hard deleted fact');
       const kept = await store('Fact to keep');
       await executeMemoryExport({ vaultPath: vault });
+      for (const id of [soft, hard, kept]) age(id, 1);
       await executeMemoryDelete({ id: soft });
       await executeMemoryDelete({ id: hard, hard: true });
       await executeMemoryReindex({ vaultPath: vault });
@@ -451,6 +504,65 @@ describe('Data safety regressions', () => {
       expect(byId()).toMatchObject(old);
     });
 
+    it.each([
+      ['sync', () => executeMemorySync({ vaultPath: vault })],
+      ['reindex', () => executeMemoryReindex({ vaultPath: vault })],
+    ])(
+      '%s keeps a relation added before the user edited a note that does not list it',
+      async (_name, run) => {
+        const a = await store('Source of a late relation.');
+        const b = await store('Target of a late relation.');
+        await executeMemoryExport({ vaultPath: vault });
+        const db = DatabaseManager.getInstance();
+        const file = path.join(vault, `Memory_${a}.md`);
+        const ago = (hours: number) => new Date(Date.now() - hours * HOUR);
+        // Exported three hours ago, related two hours ago, edited by the user one hour ago
+        for (const id of [a, b]) {
+          age(id, 3);
+          const note = path.join(vault, `Memory_${id}.md`);
+          const aged = fs
+            .readFileSync(note, 'utf-8')
+            .replace(/^updated_at: .+$/m, `updated_at: ${ago(3).toISOString()}`);
+          fs.writeFileSync(note, aged, 'utf-8');
+          fs.utimesSync(note, ago(3), ago(3));
+        }
+        await executeMemoryRelate({ sourceId: a, targetId: b, relationType: 'links_to' });
+        db.exec("UPDATE edges SET created_at = datetime('now', '-2 hours')");
+        fs.writeFileSync(file, fs.readFileSync(file, 'utf-8').replace('Source of', 'Origin of'));
+        fs.utimesSync(file, ago(1), ago(1));
+
+        await run();
+
+        expect(row(a).text).toBe('Origin of a late relation.');
+        expect(db.prepare('SELECT relation_type FROM edges').pluck().all()).toEqual(['links_to']);
+      }
+    );
+
+    it('sync keeps a relation added in the very second its notes were written', async () => {
+      const a = await store('Source of a relation in the same second.');
+      const b = await store('Target of a relation in the same second.');
+      await executeMemoryExport({ vaultPath: vault });
+      await executeMemoryRelate({ sourceId: a, targetId: b, relationType: 'links_to' });
+      const db = DatabaseManager.getInstance();
+      const start = Math.floor(Date.now() / 1000) - 3600;
+      // Dates counted in fractions of a day are rounded, up in one second and down in the next
+      for (let second = start; second < start + 10; second++) {
+        const written = new Date(second * 1000 + 400);
+        for (const id of [a, b]) {
+          const note = path.join(vault, `Memory_${id}.md`);
+          const text = fs.readFileSync(note, 'utf-8');
+          fs.writeFileSync(
+            note,
+            text.replace(/^updated_at: .+$/m, `updated_at: ${written.toISOString()}`)
+          );
+          fs.utimesSync(note, written, written);
+        }
+        db.prepare("UPDATE edges SET created_at = datetime(?, 'unixepoch')").run(second);
+        await executeMemoryImport({ vaultPath: vault, force: true });
+        expect(db.prepare('SELECT relation_type FROM edges').pluck().all()).toEqual(['links_to']);
+      }
+    });
+
     it('adds later relations to untouched notes, and to none the user has edited', async () => {
       const a = await store('The billing service sends invoices');
       const b = await store('The mail service delivers messages');
@@ -498,6 +610,9 @@ describe('Data safety regressions', () => {
       await expect(executeMemoryReindex({ vaultPath: vault })).resolves.toMatchObject({
         indexed_memories: 1,
       });
+      expect(DatabaseManager.getInstance().prepare('SELECT id FROM memory').pluck().all()).toEqual([
+        id,
+      ]);
 
       // 3. A superseded/inactive note on disk must NOT count as an active backup for an active DB row
       const activeId = await store('Fresh active fact');
@@ -792,6 +907,17 @@ describe('Data safety regressions', () => {
         ).toBe(3);
       });
 
+      it('when a note loses its text while the notes are being embedded', async () => {
+        await setup();
+        const before = dump();
+        const last = path.join(vault, notes().at(-1) as string);
+        embedder.beforeNext = async () => {
+          fs.writeFileSync(last, fs.readFileSync(last, 'utf-8').replace(/^> /gm, ''), 'utf-8');
+        };
+        await expect(executeMemoryReindex({ vaultPath: vault })).rejects.toThrow(/memory_export/);
+        expect(dump()).toBe(before);
+      });
+
       it('when a memory is stored while the notes are being embedded', async () => {
         await setup();
         let late = '';
@@ -802,6 +928,16 @@ describe('Data safety regressions', () => {
         expect(row(late).is_active).toBe(1);
         expect(DatabaseManager.getInstance().prepare('SELECT 1 FROM edges').all()).toHaveLength(1);
       });
+    });
+
+    it('reports memories that lost their vector because the model did not answer', async () => {
+      embedder.online = true;
+      await store('A fact with a vector.');
+      await executeMemoryExport({ vaultPath: vault });
+      embedder.online = false;
+      const res = await executeMemoryReindex({ vaultPath: vault });
+      expect(res.indexed_vectors).toBe(0);
+      expect(res.warning).toMatch(/1 of 1 .*without a vector/i);
     });
 
     it('re-embeds everything when the model has another dimension', async () => {

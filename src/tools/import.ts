@@ -12,7 +12,7 @@ interface ImportArgs {
 }
 
 /** File systems and SQLite round timestamps differently, so near-equal times count as equal. */
-const MTIME_TOLERANCE_MS = 2000;
+export const MTIME_TOLERANCE_MS = 2000;
 
 function sqliteTimeToMs(value: string | null | undefined): number {
   return value ? new Date(`${value.replace(' ', 'T')}Z`).getTime() : 0;
@@ -32,21 +32,32 @@ function listMarkdownFiles(dir: string): string[] {
 }
 
 /**
- * Lists the ids of all active memories a vault holds a readable note for, with and without `memory:` prefix.
- * Superseded/inactive notes (`is_active === 0`) are skipped so they do not mask missing active backups.
+ * Finds the readable notes of active memories in a vault: when each was last written, by its memory id
+ * with and without the `memory:` prefix. Superseded/inactive notes (`is_active === 0`) are skipped so
+ * they do not mask missing active backups.
  */
-export function listVaultMemoryIds(vaultDir: string): Set<string> {
-  const ids = new Set<string>();
+export function listVaultNotes(vaultDir: string): Map<string, number> {
+  const notes = new Map<string, number>();
   for (const file of listMarkdownFiles(vaultDir)) {
-    const parsed = parseMarkdownMemory(fs.readFileSync(path.join(vaultDir, file), 'utf-8'));
+    const filePath = path.join(vaultDir, file);
+    const { mtimeMs } = fs.statSync(filePath);
+    const parsed = parseMarkdownMemory(fs.readFileSync(filePath, 'utf-8'));
     const id = resolveNoteId(file, parsed);
     if (!id || !parsed?.text || parsed.is_active === 0) continue;
     const bareId = normalizeRecordId(id);
-    ids.add(id);
-    ids.add(bareId);
-    ids.add(bareId.includes(':') ? bareId : `memory:${bareId}`);
+    for (const key of [id, bareId, bareId.includes(':') ? bareId : `memory:${bareId}`]) {
+      notes.set(key, Math.max(mtimeMs, notes.get(key) ?? 0));
+    }
   }
-  return ids;
+  return notes;
+}
+
+/**
+ * Unix second from which on relations are missing in a note because it was written before them, not
+ * because the user removed them. Whole seconds, because that is all CURRENT_TIMESTAMP keeps.
+ */
+export function relationsKnownUntil(note: { mtimeMs: number; parsed: ParsedMemory }): number {
+  return Math.floor((note.parsed.exported_at_ms ?? note.mtimeMs) / 1000);
 }
 
 /** Moves a note to `.trash/` inside its vault. Sync and reindex only read the vault's top level. */
@@ -58,6 +69,10 @@ function moveNoteToTrash(filePath: string): void {
 
 interface ParsedMemory {
   id: string | null;
+  /** True for notes written by memory_export, false for the user's own notes. */
+  is_exported: boolean;
+  /** When memory_export last wrote the note, however often the user edited it afterwards. */
+  exported_at_ms: number | null;
   category: string;
   importance: number;
   text: string;
@@ -128,7 +143,8 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
           // The agent deleted this memory and the user has not touched the note since.
           // Sync mirrors the deletion on disk; a reindex only skips the note. Only a hard delete
           // erases the note: after memory_clear_all the vault can hold the last copy of the others.
-          if (!args.force) {
+          // A note the user wrote themselves holds more than the memory taken from it, so it stays.
+          if (!args.force && parsed.is_exported) {
             if (deletion.is_hard) fs.unlinkSync(filePath);
             else moveNoteToTrash(filePath);
           }
@@ -297,13 +313,10 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
   for (const { parsed, fullId, file, mtimeMs } of parsedFiles) {
     try {
       const edgeTx = db.transaction(() => {
-        // The note cannot mention relations added after it was written (or in the same clock second,
-        // since SQLite CURRENT_TIMESTAMP truncates to whole seconds), so keep those.
-        const noteSecMs = Math.floor(mtimeMs / 1000) * 1000;
         db.prepare(
           `DELETE FROM edges WHERE (source_id = ? OR target_id = ?)
-           AND (julianday(created_at) - 2440587.5) * 86400000 < ?`
-        ).run(fullId, fullId, noteSecMs);
+           AND CAST(strftime('%s', created_at) AS INTEGER) < ?`
+        ).run(fullId, fullId, relationsKnownUntil({ parsed, mtimeMs }));
         for (const rel of parsed.relations) {
           const isOut = rel.direction === 'out';
           const isExternal =
@@ -411,7 +424,9 @@ export async function prepareReindexImport(
     }
 
     const fullId =
-      originalIds.get(shortId) ?? (shortId.includes(':') ? shortId : `memory:${shortId}`);
+      originalIds.get(shortId) ??
+      originalIds.get(normalizeRecordId(shortId)) ??
+      (shortId.includes(':') ? shortId : `memory:${shortId}`);
 
     const deletion = db
       .prepare('SELECT deleted_at FROM deleted_memory WHERE id = ? OR id = ?')
@@ -531,11 +546,10 @@ export function applyPreparedImportBatch(
 
   // Apply relations declared in the notes
   for (const { parsed, fullId, mtimeMs } of batch.items) {
-    const noteSecMs = Math.floor(mtimeMs / 1000) * 1000;
     db.prepare(
       `DELETE FROM main.edges WHERE (source_id = ? OR target_id = ?)
-       AND (julianday(created_at) - 2440587.5) * 86400000 < ?`
-    ).run(fullId, fullId, noteSecMs);
+       AND CAST(strftime('%s', created_at) AS INTEGER) < ?`
+    ).run(fullId, fullId, relationsKnownUntil({ parsed, mtimeMs }));
 
     for (const rel of parsed.relations) {
       const isOut = rel.direction === 'out';
@@ -698,6 +712,8 @@ function parseMarkdownMemory(content: string): ParsedMemory | null {
 
     return {
       id: frontmatter.id || null,
+      is_exported: frontmatter.type === 'agent_memory',
+      exported_at_ms: Date.parse(frontmatter.updated_at ?? '') || null,
       category: frontmatter.category || 'semantic',
       importance: Number.isFinite(importance) ? importance : 0.5,
       text: textLines.join('\n').trim(),
