@@ -346,10 +346,9 @@ export class DatabaseManager {
   }
 
   /**
-   * Re-indexes rows whose text needs index variants (see `extractIndexVariants`) that their
-   * `code_tokens` lack: rows from before those variants existed, or written by an older server
-   * that shares the database. Other rows and the table layout stay as they are, so both versions
-   * keep working on the same file.
+   * Re-indexes rows with letters beyond Latin that lack index variants (see `extractIndexVariants`):
+   * rows from before those variants existed, or written by an older server that shares the database.
+   * Other rows and the table layout stay as they are, so both versions keep working on the same file.
    */
   private static addMissingIndexVariants(db: Database.Database, schemaName: string): void {
     const select = db.prepare(`

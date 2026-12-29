@@ -25,20 +25,30 @@ const CJK_CHARS =
 const CJK_RUN_RE = new RegExp(`[${CJK_CHARS}]+`, 'gu');
 const HAS_CJK_RE = new RegExp(`[${CJK_CHARS}]`, 'u');
 const HIRAGANA_ONLY_RE = /^[\p{Script=Hiragana}\u30FC]+$/u;
-const WORD_RE = /[\p{L}\p{N}]+/gu;
-const LETTERS_ONLY_RE = /^\p{L}+$/u;
+
+/**
+ * A word as `unicode61` sees it. Accents belong to the word even as separate characters, which is
+ * how `toLowerCase` returns the dot of the Turkish "İ".
+ */
+export const WORD_RE = /[\u0300-\u036f\p{L}\p{N}]+/gu;
+const LETTERS_ONLY_RE = /^[\u0300-\u036f\p{L}]+$/u;
 const ASCII_LETTERS_RE = /^[a-z]+$/i;
 
 /** A marked letter that unicode61 leaves alone, because it only strips marks from Latin letters. */
-const UNFOLDED_MARK_RE = /[^\p{Script=Latin}\p{M}иіу]\p{M}/u;
+const UNFOLDED_MARK_RE = /[^\p{Script=Latin}\p{M}иіу]\p{M}/iu;
+
+const BEYOND_LATIN = '\u0370-\u1fff\u2c00-\u{10ffff}';
+const BEYOND_LATIN_RE = new RegExp(`[${BEYOND_LATIN}]`, 'u');
 
 /**
- * SQLite GLOB patterns for rows whose text needs `extractIndexVariants` but whose `code_tokens`
- * hold nothing beyond Latin, i.e. rows written before those variants existed.
+ * Marks the index variants of a text. The tokenizer skips it, and a row with letters beyond Latin
+ * that lacks it was written by a version without index variants.
  */
-export const NEEDS_INDEX_VARIANTS_GLOB =
-  '*[ёЁ\u0386-\u0390\u03aa-\u03b0\u03ca-\u03ce\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af]*';
-export const HAS_INDEX_VARIANTS_GLOB = '*[\u0370-\uffff]*';
+const INDEX_VARIANTS_MARK = '|';
+
+/** SQLite GLOB patterns that find such rows by their `text` and `code_tokens`. */
+export const NEEDS_INDEX_VARIANTS_GLOB = `*[${BEYOND_LATIN}]*`;
+export const HAS_INDEX_VARIANTS_GLOB = `*${INDEX_VARIANTS_MARK}*`;
 
 /**
  * Lowercases a word and drops marks that writers often leave out ("datubāze", "учёт", "λόγος").
@@ -107,7 +117,8 @@ export function isHiraganaPair(token: string): boolean {
  * text ("CI" in "CI在运行"), and unmarked spellings of non-Latin words ("учет" for "учёт").
  */
 export function extractIndexVariants(text: string): string[] {
-  const variants = new Set<string>();
+  if (!BEYOND_LATIN_RE.test(text)) return [];
+  const variants = new Set([INDEX_VARIANTS_MARK]);
   for (const word of text.match(WORD_RE) ?? []) {
     if (HAS_CJK_RE.test(word)) {
       for (const token of splitCjkRuns(word).toLowerCase().split(' ')) {

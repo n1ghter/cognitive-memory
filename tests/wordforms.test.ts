@@ -82,7 +82,7 @@ describe('language-independent word matching', () => {
     it('splits CJK runs into pairs and frees the words glued to them', () => {
       expect(splitCjkRuns('数据库').trim()).toBe('数据 据库');
       expect(splitCjkRuns('plain text')).toBe('plain text');
-      expect(extractIndexVariants('CI在运行')).toEqual(['ci', '在运', '运行']);
+      expect(extractIndexVariants('CI在运行')).toEqual(['|', 'ci', '在运', '运行']);
       expect(tokenizeQuery('数据库备份')).toEqual(['数据', '据库', '库备', '备份']);
     });
 
@@ -92,9 +92,10 @@ describe('language-independent word matching', () => {
       expect(tokenizeQuery('データはどこですか')).toEqual(['デー', 'ータ', 'タは']);
     });
 
-    it('adds nothing to the index for text that unicode61 already handles', () => {
-      expect(extractIndexVariants('Plain English, datubāze, бэкап и порт 5433')).toEqual([]);
-      expect(extractIndexVariants('Учёт')).toEqual(['учет']);
+    it('adds no words to the index for text that unicode61 already handles', () => {
+      expect(extractIndexVariants('Plain English, datubāze, 5433')).toEqual([]);
+      expect(extractIndexVariants('Йод, бэкап и порт 5433')).toEqual(['|']);
+      expect(extractIndexVariants('Учёт')).toEqual(['|', 'учет']);
     });
   });
 
@@ -130,6 +131,31 @@ describe('language-independent word matching', () => {
       facts: ['データベースのバックアップは毎週金曜日に行う。', 'ログは三十日間保存する。'],
       query: 'データベースのバックアップ',
     },
+    {
+      language: 'Korean',
+      facts: ['데이터베이스 백업은 매주 금요일에 한다.', '로그는 삼십 일 동안 보관한다.'],
+      query: '데이터베이스 백업',
+    },
+    {
+      language: 'Turkish',
+      facts: ['Veritabanı yedeği her cuma alınır.', 'Günlükler otuz gün saklanır.'],
+      query: 'veritabanının yedeğini',
+    },
+    {
+      language: 'Arabic',
+      facts: ['يتم نسخ قاعدة البيانات كل يوم جمعة.', 'تحفظ السجلات ثلاثين يوما.'],
+      query: 'قاعدة البيانات',
+    },
+    {
+      language: 'Hindi',
+      facts: ['डेटाबेस का बैकअप हर शुक्रवार को होता है।', 'लॉग तीस दिन तक रखे जाते हैं।'],
+      query: 'डेटाबेस का बैकअप',
+    },
+    {
+      language: 'Thai',
+      facts: ['สำรองฐานข้อมูลทุกวันศุกร์', 'เก็บบันทึกไว้สามสิบวัน'],
+      query: 'สำรองฐานข้อมูล',
+    },
   ])('finds the right fact in $language without a model', async ({ facts, query }) => {
     for (const text of facts) await executeMemoryStore({ text });
 
@@ -147,6 +173,14 @@ describe('language-independent word matching', () => {
     expect(second.results).toHaveLength(1);
   });
 
+  it('finds words with the Turkish capital İ, which gets a separate dot in lower case', async () => {
+    await executeMemoryStore({ text: 'İstanbul ofisi salı günü kapalı.' });
+
+    for (const query of ['İstanbul', 'istanbul']) {
+      expect((await executeMemorySearch({ query })).results).toHaveLength(1);
+    }
+  });
+
   it('leaves out memories that only share the searched prefix, even without a threshold', async () => {
     await executeMemoryStore({ text: 'Основной порт базы 5433.' });
     await executeMemoryStore({ text: 'Порошок для посудомойки под раковиной.' });
@@ -154,6 +188,18 @@ describe('language-independent word matching', () => {
     expect(buildFtsQuery('порт').ftsQuery).toContain('"пор"*');
     const { results } = await executeMemorySearch({ query: 'порт', threshold: 0 });
     expect(results.map((r) => r.text)).toEqual(['Основной порт базы 5433.']);
+  });
+
+  it('finds a short word form behind many words that only share the searched prefix', async () => {
+    for (let i = 0; i < 40; i++) {
+      await executeMemoryStore({ text: `Кодекс обсудили на встрече ${i}.` });
+    }
+    await executeMemoryStore({ text: 'Код от подъезда вместе с запасными ключами хранит Марина.' });
+
+    const { results } = await executeMemorySearch({ query: 'коды' });
+    expect(results.map((r) => r.text)).toEqual([
+      'Код от подъезда вместе с запасными ключами хранит Марина.',
+    ]);
   });
 
   it('indexes the text as written, so an older version can search the same database', async () => {
@@ -177,6 +223,12 @@ describe('language-independent word matching', () => {
       const { executeMemorySearch: search } = await import('../src/tools/search.js');
       return { manager, search };
     };
+    const setCodeTokens = (db: Database.Database, id: string, tokens: string) =>
+      db
+        .prepare(
+          'UPDATE fts_memory SET code_tokens = ? WHERE rowid = (SELECT rowid FROM memory WHERE id = ?)'
+        )
+        .run(tokens, id);
     const codeTokens = (db: Database.Database) =>
       db.prepare('SELECT code_tokens FROM fts_memory ORDER BY rowid').pluck().all();
 
@@ -190,17 +242,28 @@ describe('language-independent word matching', () => {
       const insert = older.prepare("INSERT INTO memory (id, text, metadata) VALUES (?, ?, '{}')");
       insert.run('chinese', '数据库每周五做一次备份。');
       insert.run('russian', 'Отчёт собирает Марина.');
-      const { lastInsertRowid } = insert.run('english', 'The API returns valid_until.');
-      older
-        .prepare("UPDATE fts_memory SET code_tokens = 'untouched' WHERE rowid = ?")
-        .run(lastInsertRowid);
+      insert.run('mixed', '使用Node.js部署服务。');
+      setCodeTokens(older, 'mixed', '使用node js部署服务 使用nodejs部署服务');
+      insert.run('dot', 'Release notes・changelog');
+      insert.run('english', 'The API returns valid_until.');
+      setCodeTokens(older, 'english', 'untouched');
       older.close();
 
       const { manager, search } = await open();
       expect((await search({ query: '备份' })).results.map((r) => r.id)).toEqual(['chinese']);
       expect((await search({ query: 'отчет' })).results.map((r) => r.id)).toEqual(['russian']);
-      expect(codeTokens(manager.getInstance())[2]).toBe('untouched');
+      expect((await search({ query: '部署' })).results.map((r) => r.id)).toEqual(['mixed']);
+      expect(codeTokens(manager.getInstance()).at(-1)).toBe('untouched');
       manager.close();
+
+      // Later starts have nothing left to write
+      const observer = new Database(dbPath);
+      const versionBefore = observer.pragma('data_version', { simple: true });
+      const reopened = await open();
+      reopened.manager.getInstance();
+      expect(observer.pragma('data_version', { simple: true })).toBe(versionBefore);
+      reopened.manager.close();
+      observer.close();
     } finally {
       if (previousPath === undefined) delete process.env.MEMORY_DB_PATH;
       else process.env.MEMORY_DB_PATH = previousPath;

@@ -3,6 +3,7 @@ import {
   foldWord,
   isHiraganaPair,
   splitCjkRuns,
+  WORD_RE,
   wordFormMatcher,
 } from './wordforms.js';
 
@@ -460,12 +461,15 @@ export function isEmbeddingDimensionError(error: unknown): boolean {
 // Query Tokenization, FTS5 Query Building, IDF Coverage & Confidence Gating
 // ============================================================================
 
+/** One word as in `WORD_RE`, or several that are joined as in `tsconfig.tsbuildinfo`. */
+const QUERY_WORD_RE = /[\u0300-\u036f\p{L}\p{N}]+(?:[._-][\u0300-\u036f\p{L}\p{N}]+)*/gu;
+
 /**
  * Extracts normalized Unicode & code-aware tokens from a search query, preserving exact
  * identifiers alongside split `camelCase`/`PascalCase`/`snake_case`/`kebab-case` parts.
  */
 export function tokenizeQuery(query: string): string[] {
-  const rawWords = splitCjkRuns(query).match(/[\p{L}\p{N}]+(?:[._-][\p{L}\p{N}]+)*/gu) ?? [];
+  const rawWords = splitCjkRuns(query).match(QUERY_WORD_RE) ?? [];
   const expanded: string[] = [];
 
   for (const raw of rawWords) {
@@ -553,7 +557,7 @@ function buildStemmedDocTokens(
   const combined = [docText, extractCodeTokens(docText), metadataText ?? '']
     .filter(Boolean)
     .join(' ');
-  const rawTokens = combined.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  const rawTokens = combined.toLowerCase().match(WORD_RE) ?? [];
   const exact = new Set<string>(rawTokens);
   const stemSet = new Set<string>();
   for (const t of rawTokens) {
@@ -681,7 +685,7 @@ export function computePhraseProximityBoost(
 
   // 2. Contiguous stemmed bigram matches (preserving term proximity order)
   if (queryTerms.length >= 2) {
-    const docStems = (lowerDoc.match(/[\p{L}\p{N}]+/gu) ?? []).map(porterStem);
+    const docStems = (lowerDoc.match(WORD_RE) ?? []).map(porterStem);
     const docBigrams = new Set<string>();
     for (let i = 0; i < docStems.length - 1; i++) {
       docBigrams.add(`${docStems[i]} ${docStems[i + 1]}`);

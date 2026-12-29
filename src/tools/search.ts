@@ -85,6 +85,12 @@ interface CandidateRow {
 
 type WordCandidate = CandidateRow & { words: WordMatch };
 
+/**
+ * The FTS5 prefix of a word form is looser than the rule in `wordFormMatcher`, so the best ranked
+ * rows may all be lookalikes. This limits how many of them a search reads past.
+ */
+const ROWS_READ_PER_CANDIDATE = 40;
+
 export interface SubgraphEdge {
   source_id: string;
   target_id: string;
@@ -197,21 +203,23 @@ export async function executeMemorySearch(args: SearchArgs) {
           m.valid_from,
           m.valid_until,
           m.superseded_by,
-          bm25(fts_memory, 1.0, 0.8, 0.5) AS raw_bm25
+          rank AS raw_bm25
         FROM ${schema}.fts_memory
         JOIN ${schema}.memory m ON ${schema}.fts_memory.rowid = m.rowid
         WHERE fts_memory MATCH ?
+          AND rank MATCH 'bm25(1.0, 0.8, 0.5)'
           AND ${activeCondition}
           AND (
             ? = 'all' OR
             (? = 'user' AND (json_extract(m.metadata, '$.profile') = 'user' OR json_extract(m.metadata, '$.profile') IS NULL)) OR
             (json_extract(m.metadata, '$.profile') = ?)
           )
-        ORDER BY raw_bm25 ASC
+        ORDER BY rank
         LIMIT ?
       `);
-      const rows = stmt.all(ftsQuery, profile, profile, profile, candidatePoolSize) as any[];
-      for (const r of rows) {
+      const maxRows = candidatePoolSize * ROWS_READ_PER_CANDIDATE;
+      let found = 0;
+      for (const r of stmt.iterate(ftsQuery, profile, profile, profile, maxRows) as Iterable<any>) {
         const metaSearchText = extractMetadataSearchText(r.metadata);
         const idfCov = computeIdfWeightedCoverage(
           terms,
@@ -220,8 +228,8 @@ export async function executeMemorySearch(args: SearchArgs) {
           Math.max(1, totalActiveDocs),
           metaSearchText
         );
-        // The FTS5 prefix is looser than the word-form rule, so some rows match no word after all
         if (idfCov.matchedCount === 0) continue;
+        if (++found > candidatePoolSize) break;
         const phraseBoost = computePhraseProximityBoost(terms, r.text, query);
         const bm25Score = Math.min(
           1.0,
