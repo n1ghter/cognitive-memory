@@ -152,27 +152,28 @@ export async function executeMemoryStore(args: StoreArgs) {
   // Deduplicate exact content match within the same schema + profile (bypassed during consolidation)
   const isConsolidation = Boolean(normalizedMetadata.consolidated_from);
   if (!isConsolidation) {
-    const existing = db
-      .prepare(`
-        SELECT id, rowid, importance, metadata
-        FROM ${schema}.memory
-        WHERE text = ? AND is_active = 1
-          AND (
-            json_extract(metadata, '$.profile') = ? OR
-            (? = 'user' AND json_extract(metadata, '$.profile') IS NULL)
-          )
-        LIMIT 1
-      `)
-      .get(cleanText, resolvedProfile, resolvedProfile) as
-      | {
-          id: string;
-          rowid: number | bigint;
-          importance: number;
-          metadata: string;
-        }
-      | undefined;
+    const findSame = db.prepare(`
+      SELECT id, rowid, importance, metadata
+      FROM ${schema}.memory
+      WHERE text = ? AND is_active = 1
+        AND (
+          json_extract(metadata, '$.profile') = ? OR
+          (? = 'user' AND json_extract(metadata, '$.profile') IS NULL)
+        )
+      LIMIT 1
+    `);
 
-    if (existing) {
+    const updateSame = db.transaction(() => {
+      const existing = findSame.get(cleanText, resolvedProfile, resolvedProfile) as
+        | {
+            id: string;
+            rowid: number | bigint;
+            importance: number;
+            metadata: string;
+          }
+        | undefined;
+      if (!existing) return null;
+
       let mergedMetadata: PointerMetadata = normalizedMetadata;
       try {
         const parsed = JSON.parse(existing.metadata || '{}');
@@ -182,36 +183,41 @@ export async function executeMemoryStore(args: StoreArgs) {
       }
 
       const updatedImportance = Math.max(existing.importance, importance);
-      const mergedMetadataJson = JSON.stringify(mergedMetadata);
       const replacesOther =
         superseded !== null && (superseded.schema !== schema || superseded.id !== existing.id);
 
-      db.transaction(() => {
-        db.prepare(`
-          UPDATE ${schema}.memory
-          SET last_accessed_at = CURRENT_TIMESTAMP,
-              updated_at = CURRENT_TIMESTAMP,
-              accessed_count = accessed_count + 1,
-              importance = ?,
-              metadata = ?
-          WHERE rowid = ?
-        `).run(updatedImportance, mergedMetadataJson, existing.rowid);
-        DatabaseManager.syncFtsRow(schema, existing.rowid, cleanText, mergedMetadata, db);
+      db.prepare(`
+        UPDATE ${schema}.memory
+        SET last_accessed_at = CURRENT_TIMESTAMP,
+            updated_at = CURRENT_TIMESTAMP,
+            accessed_count = accessed_count + 1,
+            importance = ?,
+            metadata = ?
+        WHERE rowid = ?
+      `).run(updatedImportance, JSON.stringify(mergedMetadata), existing.rowid);
+      DatabaseManager.syncFtsRow(schema, existing.rowid, cleanText, mergedMetadata, db);
 
-        if (replacesOther) {
-          markSuperseded(superseded, existing.id, schema);
-        }
-      }).immediate();
+      if (replacesOther) {
+        markSuperseded(superseded, existing.id, schema);
+      }
 
+      return { id: existing.id, mergedMetadata, updatedImportance, replacesOther };
+    });
+
+    // Looked up again under the lock: another server may delete the match in between
+    const updated = findSame.get(cleanText, resolvedProfile, resolvedProfile)
+      ? updateSame.immediate()
+      : null;
+    if (updated) {
       return {
         success: true,
         message: 'Memory updated (idempotent match found)',
-        superseded_id: replacesOther ? superseded.id : null,
+        superseded_id: updated.replacesOther && superseded ? superseded.id : null,
         record: {
-          id: existing.id,
+          id: updated.id,
           text: cleanText,
-          metadata: mergedMetadata,
-          importance: updatedImportance,
+          metadata: updated.mergedMetadata,
+          importance: updated.updatedImportance,
           is_active: true,
           scope: scope,
         },

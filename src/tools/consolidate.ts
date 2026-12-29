@@ -39,37 +39,37 @@ export async function executeMemoryConsolidate(options: { suggest?: boolean } = 
   const hasVectors = DatabaseManager.getVectorDimension('main') !== null;
   const base = { success: true, decayed_or_updated: 0, pruned: 0 };
 
-  const active = (
-    db
-      .prepare(
-        `SELECT m.id, m.rowid, m.text, m.importance, m.metadata, ${hasVectors ? 'v.embedding' : 'NULL AS embedding'}
+  const readActive = () =>
+    (
+      db
+        .prepare(
+          `SELECT m.id, m.rowid, m.text, m.importance, m.metadata, ${hasVectors ? 'v.embedding' : 'NULL AS embedding'}
          FROM main.memory m
          ${hasVectors ? 'LEFT JOIN main.vec_memory v ON m.rowid = v.rowid' : ''}
          WHERE m.is_active = 1 AND m.valid_until IS NULL
          ORDER BY m.rowid`
-      )
-      .all() as any[]
-  ).map((mem): MemoryRecord => {
-    let metadata = {};
-    try {
-      metadata = JSON.parse(mem.metadata) ?? {};
-    } catch (_e) {}
-    return { ...mem, metadata };
-  });
-
-  if (active.length === 0) {
-    return { ...base, status: 'No memories to consolidate' };
-  }
+        )
+        .all() as any[]
+    ).map((mem): MemoryRecord => {
+      let metadata = {};
+      try {
+        metadata = JSON.parse(mem.metadata) ?? {};
+      } catch (_e) {}
+      return { ...mem, metadata };
+    });
 
   let result: ReturnType<typeof mergeIdentical>;
   try {
-    result = mergeIdentical(active);
+    result = mergeIdentical(readActive);
   } catch (err) {
     // The merge is one transaction, so a failure leaves every memory as it was
     console.error('Consolidate err:', err);
     return { ...base, success: false, merged: 0, status: 'Deduplication failed' };
   }
   const { remaining, merged } = result;
+  if (remaining.length === 0) {
+    return { ...base, status: 'No memories to consolidate' };
+  }
   return {
     ...base,
     merged,
@@ -84,13 +84,17 @@ function profileOf(memory: MemoryRecord): string {
 }
 
 /** Keeps the oldest memory of each group with the same text and marks the others as superseded. */
-function mergeIdentical(memories: MemoryRecord[]): { remaining: MemoryRecord[]; merged: number } {
+function mergeIdentical(readActive: () => MemoryRecord[]): {
+  remaining: MemoryRecord[];
+  merged: number;
+} {
   const db = DatabaseManager.getInstance();
   const kept = new Map<string, MemoryRecord>();
   let merged = 0;
 
   db.transaction(() => {
-    for (const mem of memories) {
+    // Read under the lock: another server may delete one of the copies before we get it
+    for (const mem of readActive()) {
       const key = `${profileOf(mem)}\n${mem.text.trim().replace(/\s+/g, ' ')}`;
       const keep = kept.get(key);
       if (!keep) {

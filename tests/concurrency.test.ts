@@ -13,7 +13,7 @@ const OTHER_WRITER = `
   const Database = require(workerData.driver);
   const db = new Database(workerData.file);
   db.exec('BEGIN IMMEDIATE');
-  db.exec("INSERT INTO memory (id, text, metadata) VALUES ('other-writer', 'row of the other server', '{}')");
+  db.exec(workerData.sql ?? "INSERT INTO memory (id, text, metadata) VALUES ('other-writer', 'row of the other server', '{}')");
   parentPort.postMessage('locked');
   setTimeout(() => { db.exec('COMMIT'); db.close(); }, workerData.holdMs);
 `;
@@ -39,7 +39,11 @@ describe('Two servers sharing one database', () => {
   });
 
   /** Runs `action` on a freshly opened connection while another connection holds the write lock. */
-  async function whileLocked<T>(scope: 'local' | 'global', action: () => Promise<T>): Promise<T> {
+  async function whileLocked<T>(
+    scope: 'local' | 'global',
+    action: () => Promise<T>,
+    sql?: string
+  ): Promise<T> {
     const { DatabaseManager } = await import('../src/db.js');
     // Create the files first, then reopen them: only a connection to an existing database is affected
     DatabaseManager.getInstance();
@@ -52,6 +56,7 @@ describe('Two servers sharing one database', () => {
         driver: createRequire(import.meta.url).resolve('better-sqlite3'),
         file: files[scope],
         holdMs: HOLD_MS,
+        sql,
       },
     });
     const exited = new Promise((resolve) => worker.once('exit', resolve));
@@ -108,5 +113,30 @@ describe('Two servers sharing one database', () => {
     );
     expect(result.errors).toEqual([]);
     expect(await texts('local')).toContain('fact from the vault');
+  });
+
+  it('consolidation keeps the last copy when the other server deletes the first one', async () => {
+    const { executeMemoryConsolidate } = await import('../src/tools/consolidate.js');
+    const { DatabaseManager } = await import('../src/db.js');
+    DatabaseManager.getInstance().exec(
+      "INSERT INTO memory (id, text, metadata) VALUES ('first', 'one fact', '{}'), ('second', 'one fact', '{}')"
+    );
+    await whileLocked(
+      'local',
+      () => executeMemoryConsolidate(),
+      "UPDATE memory SET is_active = 0 WHERE id = 'first'"
+    );
+    expect(await texts('local')).toEqual(['one fact']);
+  });
+
+  it('storing a fact again works while the other server deletes its old copy', async () => {
+    const { executeMemoryStore } = await import('../src/tools/store.js');
+    const { record } = await executeMemoryStore({ text: 'one fact' });
+    await whileLocked(
+      'local',
+      () => executeMemoryStore({ text: 'one fact' }),
+      `UPDATE memory SET is_active = 0 WHERE id = '${record.id}'`
+    );
+    expect(await texts('local')).toEqual(['one fact']);
   });
 });
