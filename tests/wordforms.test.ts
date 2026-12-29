@@ -190,6 +190,18 @@ describe('language-independent word matching', () => {
     expect(results.map((r) => r.text)).toEqual(['Основной порт базы 5433.']);
   });
 
+  it('needs more than one word that only begins like a word of the query', async () => {
+    for (let i = 0; i < 12; i++) await executeMemoryStore({ text: `Unrelated note number ${i}.` });
+    await executeMemoryStore({ text: 'Node новее двадцатой.' });
+    await executeMemoryStore({ text: 'Žurnāli tiek dzēsti.' });
+    const search = async (query: string) =>
+      (await executeMemorySearch({ query })).results.map((r) => r.text);
+
+    expect(await search('новый договор аренды')).toEqual([]);
+    // Missing accents do not make it another word
+    expect(await search('zurnali pirms nosūtīšanas')).toEqual(['Žurnāli tiek dzēsti.']);
+  });
+
   it('finds a short word form behind many words that only share the searched prefix', async () => {
     for (let i = 0; i < 40; i++) {
       await executeMemoryStore({ text: `Кодекс обсудили на встрече ${i}.` });

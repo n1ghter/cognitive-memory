@@ -546,42 +546,35 @@ export function computeIdfWeight(df: number, totalDocs: number): number {
   return Math.log(1 + (n - safeDf + 0.5) / (safeDf + 0.5));
 }
 
-function buildStemmedDocTokens(
-  docText: string,
-  metadataText?: string
-): {
-  exact: Set<string>;
-  stems: string[];
+interface DocWords {
+  /** Every distinct word after `foldWord`. */
   folded: string[];
-} {
+  /** Every distinct Porter stem. */
+  stems: string[];
+}
+
+function collectDocWords(docText: string, metadataText?: string): DocWords {
   const combined = [docText, extractCodeTokens(docText), metadataText ?? '']
     .filter(Boolean)
     .join(' ');
-  const rawTokens = combined.toLowerCase().match(WORD_RE) ?? [];
-  const exact = new Set<string>(rawTokens);
-  const stemSet = new Set<string>();
-  for (const t of rawTokens) {
-    stemSet.add(porterStem(t));
-  }
-  return { exact, stems: [...stemSet], folded: [...new Set(rawTokens.map(foldWord))] };
+  const words = combined.toLowerCase().match(WORD_RE) ?? [];
+  return {
+    folded: [...new Set(words.map(foldWord))],
+    stems: [...new Set(words.map(porterStem))],
+  };
 }
 
-function termMatchesDoc(
-  term: string,
-  doc: { exact: Set<string>; stems: string[]; folded: string[] }
-): boolean {
-  if (doc.exact.has(term)) return true;
+/**
+ * Tells how a document contains a query term: `exact` apart from accents and English endings, or
+ * `form` when one of its words only begins like the term.
+ */
+function matchTerm(term: string, { folded, stems }: DocWords): 'exact' | 'form' | null {
+  const stem = porterStem(term);
+  if (folded.includes(foldWord(term)) || stems.includes(stem)) return 'exact';
   const forms = wordFormMatcher(term);
-  if (forms && doc.folded.some(forms.matches)) return true;
-  const stemmedTerm = porterStem(term);
-  const isPrefixEligible = term.length >= 5 && /^[\p{L}]+$/u.test(term);
-  for (const docStem of doc.stems) {
-    if (docStem === stemmedTerm) return true;
-    if (isPrefixEligible && stemmedTerm.length >= 4 && docStem.startsWith(stemmedTerm)) {
-      return true;
-    }
-  }
-  return false;
+  if (forms && folded.some(forms.matches)) return 'form';
+  const isPrefixEligible = term.length >= 5 && stem.length >= 4 && /^[\p{L}]+$/u.test(term);
+  return isPrefixEligible && stems.some((docStem) => docStem.startsWith(stem)) ? 'form' : null;
 }
 
 /**
@@ -594,12 +587,12 @@ export function computeTermCoverage(
   metadataText?: string
 ): number {
   if (queryTerms.length === 0) return 0;
-  const doc = buildStemmedDocTokens(docText, metadataText);
-  if (doc.exact.size === 0) return 0;
+  const doc = collectDocWords(docText, metadataText);
+  if (doc.folded.length === 0) return 0;
 
   let matched = 0;
   for (const term of queryTerms) {
-    if (termMatchesDoc(term, doc)) matched++;
+    if (matchTerm(term, doc)) matched++;
   }
   return matched / queryTerms.length;
 }
@@ -611,8 +604,8 @@ export interface IdfCoverageResult {
   uniformCoverage: number;
   /** Number of distinct query terms matched. */
   matchedCount: number;
-  /** Highest IDF weight among the matched query terms (0 if none matched). */
-  maxMatchedIdf: number;
+  /** Highest IDF weight among the query terms that the document contains as written, or 0. */
+  maxExactIdf: number;
 }
 
 /**
@@ -627,26 +620,27 @@ export function computeIdfWeightedCoverage(
   metadataText?: string
 ): IdfCoverageResult {
   if (queryTerms.length === 0) {
-    return { coverage: 0, uniformCoverage: 0, matchedCount: 0, maxMatchedIdf: 0 };
+    return { coverage: 0, uniformCoverage: 0, matchedCount: 0, maxExactIdf: 0 };
   }
-  const doc = buildStemmedDocTokens(docText, metadataText);
-  if (doc.exact.size === 0) {
-    return { coverage: 0, uniformCoverage: 0, matchedCount: 0, maxMatchedIdf: 0 };
+  const doc = collectDocWords(docText, metadataText);
+  if (doc.folded.length === 0) {
+    return { coverage: 0, uniformCoverage: 0, matchedCount: 0, maxExactIdf: 0 };
   }
 
   let matchedWeight = 0;
   let totalWeight = 0;
   let matchedCount = 0;
-  let maxMatchedIdf = 0;
+  let maxExactIdf = 0;
 
   for (const term of queryTerms) {
     const df = termDocFreqs.get(term) ?? 0;
     const weight = computeIdfWeight(df, totalDocs);
     totalWeight += weight;
-    if (termMatchesDoc(term, doc)) {
+    const match = matchTerm(term, doc);
+    if (match) {
       matchedCount++;
       matchedWeight += weight;
-      if (weight > maxMatchedIdf) maxMatchedIdf = weight;
+      if (match === 'exact') maxExactIdf = Math.max(maxExactIdf, weight);
     }
   }
 
@@ -654,7 +648,7 @@ export function computeIdfWeightedCoverage(
     coverage: totalWeight > 0 ? matchedWeight / totalWeight : 0,
     uniformCoverage: matchedCount / queryTerms.length,
     matchedCount,
-    maxMatchedIdf,
+    maxExactIdf,
   };
 }
 
@@ -734,7 +728,7 @@ function highCoverageGate(threshold: number): number {
  * cleanly while negative queries sharing only generic corpus words still abstain at 100%.
  */
 export function isLexicalConfident(
-  { bm25Score, coverage, matchedCount, maxMatchedIdf }: WordMatch,
+  { bm25Score, coverage, matchedCount, maxExactIdf }: WordMatch,
   { queryTermCount, threshold, totalDocs }: LexicalConfidenceContext
 ): boolean {
   if (threshold <= 0) return true;
@@ -753,12 +747,13 @@ export function isLexicalConfident(
   // Moderate IDF coverage with meaningful BM25 signal
   if (coverage >= midCovGate && bm25Score >= 0.28 * ratio) return true;
 
-  // Rare discriminator rescue: strong BM25 + either >= 2 matched terms OR a genuinely rare corpus term
+  // Rare discriminator rescue: strong BM25 + either >= 2 matched terms OR a genuinely rare corpus
+  // term as written. A word that only begins like the term is too often a different word.
   const rareIdfFloor = totalDocs >= 10 ? Math.log(1 + totalDocs / 4) : 1.4;
   return (
     coverage >= rareCovGate &&
     bm25Score >= 0.45 * ratio &&
-    (matchedCount >= 2 || maxMatchedIdf >= rareIdfFloor)
+    (matchedCount >= 2 || maxExactIdf >= rareIdfFloor)
   );
 }
 
@@ -789,8 +784,11 @@ export function selectConfidentMatches<T extends { words: WordMatch }>(
 /** How much a memory that contains every query word gains over one that contains none. */
 const WORD_MATCH_WEIGHT = 0.2;
 
-/** Converts the caller's `threshold` (default 0.6) into the lowest accepted relevance (0.36). */
-const RELEVANCE_PER_THRESHOLD = 0.6;
+/**
+ * Memories are measured against the best one, but at least against this relevance, so that nothing
+ * is returned when even the best one does not fit.
+ */
+const TYPICAL_ANSWER_RELEVANCE = 0.55;
 
 /** Stands in for the similarity of a memory without a usable vector, per unit of word coverage. */
 const GAIN_WITHOUT_VECTOR = 0.6;
@@ -846,52 +844,65 @@ export function estimateBackground(
   return (sum - answersSum) / (comparable - possibleAnswers);
 }
 
-export interface RelevanceInput {
-  /** Cosine similarity to the query, or undefined for a memory stored without a vector. */
-  similarity: number | undefined;
+export interface RelevanceContext {
   /** Result of `estimateBackground`. */
   background: number | null;
-  /** IDF-weighted share of the query words found in the memory. */
-  coverage: number;
-  /** Whether `selectConfidentMatches` picked the memory. */
-  lexicalConfident: boolean;
   /** Result of `canOverruleWords`. */
   overrulesWords: boolean;
+  threshold: number;
+}
+
+export interface RelevanceCandidate {
+  /** Cosine similarity to the query, or undefined for a memory stored without a vector. */
+  vecSimilarity?: number;
+  words?: WordMatch;
 }
 
 /**
- * Scores a memory for hybrid and vector search and decides whether it is worth returning.
- *
- * The score is the similarity gained over the query's background, as a share of the largest
- * possible gain, plus a bonus for matching words. One threshold therefore fits every model and
- * language, and a word in common no longer lets an unrelated memory through. A memory that
- * contains every query word is accepted unless its meaning is further away than the background,
- * which keeps exact lookups such as `PAY-402` or a port number working. Where the vectors cannot
- * judge, word matches are accepted as in a search without a model.
+ * Scores how well a memory answers the query: the similarity gained over the query's background,
+ * as a share of the largest possible gain, plus a bonus for matching words. This puts every model
+ * and language on the same scale.
  */
-export function scoreRelevance(
-  { similarity, background, coverage, lexicalConfident, overrulesWords }: RelevanceInput,
-  threshold: number
-): { relevance: number; accepted: boolean } {
+function scoreRelevance(
+  { vecSimilarity: similarity = 0, words }: RelevanceCandidate,
+  background: number | null
+): number {
+  const coverage = words?.coverage ?? 0;
   const wordBonus = WORD_MATCH_WEIGHT * coverage;
+  if (background === null) return similarity + wordBonus;
+  if (similarity < MIN_COMPARABLE_SIMILARITY) return GAIN_WITHOUT_VECTOR * coverage + wordBonus;
+  return (similarity - background) / Math.max(1 - background, Number.EPSILON) + wordBonus;
+}
 
-  if (background === null) {
-    const accepted = threshold <= 0 || (similarity ?? 0) >= threshold || lexicalConfident;
-    return { relevance: (similarity ?? 0) + wordBonus, accepted };
-  }
-  if (similarity === undefined || similarity < MIN_COMPARABLE_SIMILARITY) {
-    const relevance = GAIN_WITHOUT_VECTOR * coverage + wordBonus;
-    return { relevance, accepted: threshold <= 0 || lexicalConfident };
-  }
+/**
+ * Picks the memories worth returning from a hybrid or vector search, most relevant first.
+ *
+ * `threshold` is the share of the best relevance that a memory has to reach, so a word in common is
+ * not enough. A memory that contains every query word is accepted unless its meaning is further
+ * away than the background, which keeps exact lookups such as `PAY-402` or a port number working.
+ * Where the vectors cannot judge, `isConfidentMatch` decides as in a search without a model.
+ */
+export function selectRelevant<T extends RelevanceCandidate>(
+  rows: T[],
+  { background, overrulesWords, threshold }: RelevanceContext,
+  isConfidentMatch: (row: T) => boolean
+): (T & { relevance: number })[] {
+  const ranked = rows
+    .map((row) => ({ ...row, relevance: scoreRelevance(row, background) }))
+    .sort((a, b) => b.relevance - a.relevance);
+  if (threshold <= 0 || ranked.length === 0) return ranked;
 
-  const gain = (similarity - background) / Math.max(1 - background, Number.EPSILON);
-  const relevance = gain + wordBonus;
-  const accepted =
-    threshold <= 0 ||
-    relevance >= threshold * RELEVANCE_PER_THRESHOLD ||
-    (coverage > 0.999 && gain >= 0) ||
-    (lexicalConfident && !overrulesWords);
-  return { relevance, accepted };
+  const lowestRelevance = threshold * Math.max(TYPICAL_ANSWER_RELEVANCE, ranked[0].relevance);
+  return ranked.filter((row) => {
+    const similarity = row.vecSimilarity ?? 0;
+    if (background === null) return similarity >= threshold || isConfidentMatch(row);
+    if (similarity < MIN_COMPARABLE_SIMILARITY) return isConfidentMatch(row);
+    return (
+      row.relevance >= lowestRelevance ||
+      ((row.words?.coverage ?? 0) > 0.999 && similarity >= background) ||
+      (!overrulesWords && isConfidentMatch(row))
+    );
+  });
 }
 
 // ============================================================================

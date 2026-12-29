@@ -5,8 +5,9 @@ import { OllamaClient } from '../src/ollama.js';
 import {
   canOverruleWords,
   estimateBackground,
-  scoreRelevance,
+  type RelevanceContext,
   selectConfidentMatches,
+  selectRelevant,
   type WordMatch,
 } from '../src/retrieval.js';
 import { executeMemorySearch } from '../src/tools/search.js';
@@ -40,62 +41,90 @@ describe('relevance above the background of a query', () => {
     });
   });
 
-  describe('scoreRelevance', () => {
-    const score = (input: Partial<Parameters<typeof scoreRelevance>[0]>, threshold = 0.6) =>
-      scoreRelevance(
-        {
-          similarity: 0.5,
-          background: 0.4,
-          coverage: 0,
-          lexicalConfident: false,
-          overrulesWords: true,
-          ...input,
-        },
-        threshold
-      );
+  describe('selectRelevant', () => {
+    interface Memory {
+      similarity?: number;
+      coverage?: number;
+      confident?: boolean;
+    }
+    /** Returns the selected memories, best first. */
+    const select = (memories: Memory[], context: Partial<RelevanceContext> = {}) =>
+      selectRelevant(
+        memories.map((memory) => ({
+          memory,
+          vecSimilarity: memory.similarity,
+          words: {
+            bm25Score: 0,
+            coverage: memory.coverage ?? 0,
+            uniformCoverage: 0,
+            matchedCount: 0,
+            maxExactIdf: 0,
+          },
+        })),
+        { background: 0.4, overrulesWords: true, threshold: DEFAULT_THRESHOLD, ...context },
+        ({ memory }) => memory.confident ?? false
+      ).map(({ memory }) => memory);
+    const accepts = (memory: Memory, context?: Partial<RelevanceContext>) =>
+      select([memory], context).length === 1;
 
     it('judges the same similarity by how far it rises above the background', () => {
-      expect(score({ similarity: 0.6, background: 0.2 }).accepted).toBe(true);
-      expect(score({ similarity: 0.6, background: 0.55 }).accepted).toBe(false);
+      expect(accepts({ similarity: 0.6 }, { background: 0.2 })).toBe(true);
+      expect(accepts({ similarity: 0.6 }, { background: 0.55 })).toBe(false);
+    });
+
+    it('drops memories that fall far behind the best one', () => {
+      const best = { similarity: 0.9 };
+      const close = { similarity: 0.75 };
+      const farBehind = { similarity: 0.65 };
+      expect(select([farBehind, close, best])).toEqual([best, close]);
+      expect(select([farBehind, close, best], { threshold: 0.4 })).toHaveLength(3);
+      expect(select([farBehind])).toEqual([farBehind]);
     });
 
     it('drops a confident word match whose meaning is no closer than the background', () => {
-      const sharedWord = { similarity: 0.42, coverage: 0.5, lexicalConfident: true };
-      expect(score(sharedWord).accepted).toBe(false);
-      expect(score({ ...sharedWord, overrulesWords: false }).accepted).toBe(true);
+      const sharedWord = { similarity: 0.42, coverage: 0.5, confident: true };
+      expect(accepts(sharedWord)).toBe(false);
+      expect(accepts(sharedWord, { overrulesWords: false })).toBe(true);
     });
 
     it('accepts a memory with every query word unless its meaning is further away', () => {
-      expect(score({ similarity: 0.41, coverage: 1 }).accepted).toBe(true);
-      expect(score({ similarity: 0.35, coverage: 1 }).accepted).toBe(false);
+      const everyWord = { similarity: 0.41, coverage: 1 };
+      expect(accepts(everyWord)).toBe(true);
+      expect(select([everyWord, { similarity: 0.9 }])).toContain(everyWord);
+      expect(accepts({ ...everyWord, similarity: 0.35 })).toBe(false);
     });
 
     it('judges by words when a memory has no vector or one of another model', () => {
       for (const similarity of [undefined, 0.01, -0.2]) {
-        expect(score({ similarity, coverage: 0.5, lexicalConfident: true }).accepted).toBe(true);
-        expect(score({ similarity, coverage: 0.5 }).accepted).toBe(false);
+        const oneWord = { similarity, coverage: 0.3, confident: true };
+        expect(select([oneWord, { similarity: 0.9 }])).toContain(oneWord);
+        expect(accepts({ ...oneWord, confident: false })).toBe(false);
       }
     });
 
     it('falls back to the plain threshold without a background', () => {
-      expect(score({ background: null, similarity: 0.61 }).accepted).toBe(true);
-      expect(score({ background: null, similarity: 0.59 }).accepted).toBe(false);
-      expect(score({ background: null, similarity: 0.1, lexicalConfident: true }).accepted).toBe(
-        true
-      );
+      const context = { background: null };
+      expect(accepts({ similarity: 0.61 }, context)).toBe(true);
+      expect(accepts({ similarity: 0.59 }, context)).toBe(false);
+      expect(accepts({ similarity: 0.1, confident: true }, context)).toBe(true);
     });
 
     it('ranks by similarity first and lets words decide between close memories', () => {
-      const clearlyCloser = score({ similarity: 0.8 });
-      const oneMoreWord = score({ similarity: 0.6, coverage: 0.5 });
-      const almostAsClose = score({ similarity: 0.62 });
-      expect(clearlyCloser.relevance).toBeGreaterThan(oneMoreWord.relevance);
-      expect(oneMoreWord.relevance).toBeGreaterThan(almostAsClose.relevance);
+      const clearlyCloser = { similarity: 0.8 };
+      const oneMoreWord = { similarity: 0.65, coverage: 0.5 };
+      const almostAsClose = { similarity: 0.67 };
+      expect(select([almostAsClose, oneMoreWord, clearlyCloser])).toEqual([
+        clearlyCloser,
+        oneMoreWord,
+        almostAsClose,
+      ]);
     });
 
     it('accepts everything when the caller switches the threshold off', () => {
-      expect(score({ similarity: 0 }, 0).accepted).toBe(true);
-      expect(score({ similarity: undefined }, -1).accepted).toBe(true);
+      expect(select([{ similarity: 0 }, {}, { similarity: 0.9 }], { threshold: 0 })).toHaveLength(
+        3
+      );
+      expect(accepts({}, { threshold: -1 })).toBe(true);
     });
   });
 
@@ -116,7 +145,7 @@ describe('relevance above the background of a query', () => {
         coverage: 0.3,
         uniformCoverage: 0.2,
         matchedCount: 1,
-        maxMatchedIdf: 3,
+        maxExactIdf: 3,
         ...words,
       },
     });
@@ -126,6 +155,14 @@ describe('relevance above the background of a query', () => {
       const oneWord = row('one', { coverage: 0.21 });
       const twoWords = row('two', { coverage: 0.21, matchedCount: 2 });
       expect(idsOf(selectConfidentMatches([oneWord, twoWords], context))).toEqual(['two']);
+    });
+
+    it('rescues a rare word only when the memory contains it as written', () => {
+      const asWritten = row('as written', { coverage: 0.25 });
+      const beginsAlike = row('begins alike', { coverage: 0.25, maxExactIdf: 0 });
+      expect(idsOf(selectConfidentMatches([asWritten, beginsAlike], context))).toEqual([
+        'as written',
+      ]);
     });
 
     it('drops the weak tail once a memory matches much of the query', () => {

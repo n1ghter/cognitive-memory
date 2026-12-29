@@ -15,8 +15,8 @@ import {
   normalizeBm25,
   type SearchMode,
   type SimilarityTotals,
-  scoreRelevance,
   selectConfidentMatches,
+  selectRelevant,
   type WordMatch,
 } from '../retrieval.js';
 import type { MemoryProfile } from './store.js';
@@ -111,7 +111,7 @@ export interface SubgraphNeighbor {
 
 /**
  * Execute a memory search by words (SQLite FTS5 BM25), by meaning (sqlite-vec cosine), or by both
- * in one relevance score (see `scoreRelevance`), with temporal filtering and optional 1-2 hop CTE
+ * in one relevance score (see `selectRelevant`), with temporal filtering and optional 1-2 hop CTE
  * subgraph expansion.
  */
 export async function executeMemorySearch(args: SearchArgs) {
@@ -380,24 +380,16 @@ export async function executeMemorySearch(args: SearchArgs) {
   let ranked: CandidateRow[];
 
   if (effectiveMode === 'hybrid' || effectiveMode === 'vector') {
-    const overrulesWords = canOverruleWords(query, getEmbeddingModel());
     const confidentKeys = new Set(confidentMatches.map((row) => row.key));
-    ranked = [...mergedMap.values()]
-      .flatMap((row) => {
-        const { relevance, accepted } = scoreRelevance(
-          {
-            similarity: row.vecSimilarity,
-            background,
-            coverage: row.words?.coverage ?? 0,
-            lexicalConfident: confidentKeys.has(row.key),
-            overrulesWords,
-          },
-          threshold
-        );
-        return accepted ? [{ ...row, relevance }] : [];
-      })
-      .sort((a, b) => b.relevance - a.relevance)
-      .slice(0, limit);
+    ranked = selectRelevant(
+      [...mergedMap.values()],
+      {
+        background,
+        overrulesWords: canOverruleWords(query, getEmbeddingModel()),
+        threshold,
+      },
+      (row) => confidentKeys.has(row.key)
+    ).slice(0, limit);
   } else {
     ranked = confidentMatches.slice(0, limit);
   }
