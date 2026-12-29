@@ -7,10 +7,14 @@ dist
 *.sqlite-shm
 *.sqlite-wal
 
-# GitNexus indexes and auto-generated artifacts
+# GitNexus indexes
 .gitnexus
-.claude
-CLAUDE.md
+
+# Claude Code: only the shared agents and skills are tracked. Settings, worktrees and other state stay local
+.claude/*
+!.claude/agents/
+!.claude/skills/
+CLAUDE.local.md
 
 # Chat dumps and debug artifacts
 *_messages.txt
