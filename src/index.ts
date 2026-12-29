@@ -499,7 +499,11 @@ async function bootstrapHttp() {
     await DatabaseManager.getInstance();
     const handle = createStreamableHttpServer({ authToken, corsOrigin });
 
-    const server = handle.app.listen(port, host, () => {
+    const server = handle.app.listen(port, host, (error?: Error) => {
+      if (error) {
+        console.error(`[MCP Server] The HTTP daemon could not start: ${error.message}`);
+        process.exit(1);
+      }
       console.error(
         `Cognitive Memory MCP Daemon listening on http://${host}:${port} (Streamable HTTP: /mcp, Legacy SSE: /sse, Health: /health)`
       );
@@ -634,10 +638,14 @@ if (process.argv[2] === 'init') {
   process.argv[2] === 'dashboard' ||
   process.argv[2] === 'ui'
 ) {
+  // Both `--port 3001` and `--port=3001` are common
+  const args = process.argv.flatMap((arg) => arg.split('='));
+  const portIdx = args.indexOf('--port');
+  const port = portIdx < 0 ? undefined : Number(args[portIdx + 1] || Number.NaN);
   import('./server/web.js')
-    .then((m) => m.startWebServer())
+    .then((m) => m.startWebServer(port))
     .catch((err) => {
-      console.error('Web server failed:', err);
+      console.error('The dashboard could not start:', err?.message ?? err);
       process.exit(1);
     });
 } else if (

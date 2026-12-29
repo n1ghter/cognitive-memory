@@ -245,7 +245,7 @@ describe('Repository engineering invariants (AGENTS.md / ADR 0002 / ADR 0004)', 
       devDependencies?: Record<string, string>;
     };
 
-    expect(pkg.files).toEqual(['dist']);
+    expect(pkg.files).toEqual(['dist', 'ui/dist']);
     expect(pkg.main).toBe('dist/index.js');
     expect(pkg.bin?.['cognitive-memory']).toBe('./dist/index.js');
     expect(pkg.devDependencies?.tsx).toBeDefined();

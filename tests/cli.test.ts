@@ -1,5 +1,7 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -309,6 +311,69 @@ describe('CLI Scripts', () => {
       }
       delete process.env.EMBEDDING_PROVIDER;
     });
+  });
+
+  const distIndex = path.resolve(import.meta.dirname, '..', 'dist', 'index.js');
+  describe.runIf(process.env.REQUIRE_DIST_E2E === '1' || fs.existsSync(distIndex))('ports', () => {
+    /** Runs the compiled program until it ends by itself. */
+    async function run(args: string[], port = '') {
+      const proc = spawn(process.execPath, [distIndex, ...args], {
+        timeout: 4000,
+        env: {
+          ...process.env,
+          PORT: port,
+          MEMORY_DB_PATH: ':memory:',
+          MEMORY_GLOBAL_DB_PATH: ':memory:',
+        },
+      });
+      let output = '';
+      proc.stderr.on('data', (chunk) => {
+        output += chunk;
+      });
+      const [code] = await once(proc, 'close');
+      return { output, code };
+    }
+
+    it.each([
+      ['dashboard --port', (port: string) => ['dashboard', '--port', port]],
+      ['dashboard --port=', (port: string) => ['dashboard', `--port=${port}`]],
+      ['HTTP daemon', () => ['--http']],
+    ])('%s says so and fails when the port is taken', async (_name, args) => {
+      const blocker = net.createServer().listen(0, '127.0.0.1');
+      await once(blocker, 'listening');
+      const port = String((blocker.address() as net.AddressInfo).port);
+
+      const { output, code } = await run(args(port), port);
+      blocker.close();
+      expect(output).toContain('EADDRINUSE');
+      expect(output).not.toMatch(/listening on|running at/);
+      expect(code).toBe(1);
+    });
+
+    it('explains in one line that the port is not a number', async () => {
+      const { output, code } = await run(['dashboard', '--port', 'abc']);
+      expect(output).toMatch(/^The dashboard could not start: .*port.*\n$/m);
+      expect(output).not.toContain('    at ');
+      expect(code).toBe(1);
+    });
+  });
+
+  it('ships the dashboard page in the npm package', () => {
+    // The UI may not be built yet, so pack a stand-in with the real packaging rules
+    const root = path.resolve(import.meta.dirname, '..');
+    for (const file of ['package.json', '.gitignore', 'ui/.gitignore']) {
+      fs.mkdirSync(path.dirname(path.join(tmpDir, file)), { recursive: true });
+      fs.copyFileSync(path.join(root, file), path.join(tmpDir, file));
+    }
+    fs.mkdirSync(path.join(tmpDir, 'ui', 'dist'));
+    fs.writeFileSync(path.join(tmpDir, 'ui', 'dist', 'index.html'), '');
+
+    const { stdout } = spawnSync('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], {
+      cwd: tmpDir,
+      encoding: 'utf-8',
+      shell: process.platform === 'win32',
+    });
+    expect(stdout).toContain('ui/dist/index.html');
   });
 
   describe('setup.ts (multi-IDE atomic patching including Codex & Cline #134)', () => {

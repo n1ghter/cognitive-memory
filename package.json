@@ -25,7 +25,8 @@
     "rag"
   ],
   "files": [
-    "dist"
+    "dist",
+    "ui/dist"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",

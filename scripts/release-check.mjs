@@ -15,7 +15,13 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
  *   --offline       Skip `git fetch` / `origin/main` behind-check.
  */
 
-const REQUIRED_PACK_FILES = ['dist/index.js', 'package.json', 'README.md', 'LICENSE'];
+const REQUIRED_PACK_FILES = [
+  'dist/index.js',
+  'ui/dist/index.html',
+  'package.json',
+  'README.md',
+  'LICENSE',
+];
 
 /** In-memory databases and no embedder, so a smoke test never touches real memories. */
 const SMOKE_ENV = {

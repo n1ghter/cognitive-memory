@@ -86,13 +86,19 @@ describe('Operational scripts (repo-state, release-check, deploy-local)', () => 
     ).toBe(false);
     expect(hasUnreleasedChangelogEntries('# Changelog\n\n## [2.0.0]\n- Old\n')).toBe(false);
 
-    expect(validateNpmPackFiles(['dist/index.js', 'package.json', 'README.md', 'LICENSE'])).toEqual(
-      {
-        ok: true,
-        missing: [],
-        leaked: [],
-      }
-    );
+    expect(
+      validateNpmPackFiles([
+        'dist/index.js',
+        'ui/dist/index.html',
+        'package.json',
+        'README.md',
+        'LICENSE',
+      ])
+    ).toEqual({
+      ok: true,
+      missing: [],
+      leaked: [],
+    });
 
     const bad = validateNpmPackFiles([
       'dist/index.js',
@@ -102,7 +108,7 @@ describe('Operational scripts (repo-state, release-check, deploy-local)', () => 
       '.env.local',
     ]);
     expect(bad.ok).toBe(false);
-    expect(bad.missing).toEqual(['README.md', 'LICENSE']);
+    expect(bad.missing).toEqual(['ui/dist/index.html', 'README.md', 'LICENSE']);
     expect(bad.leaked).toEqual(['src/index.ts', 'memory.sqlite-wal', '.env.local']);
   });
 

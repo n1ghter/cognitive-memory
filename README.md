@@ -151,7 +151,7 @@ The tests compare this table with the evals. Only 6 of the queries have no answe
 Optional read-only 3D Graph Explorer:
 
 ```bash
-pnpm dashboard                 # launches local Web UI at http://localhost:3000
+npx -y @cemised/cognitive-memory dashboard   # opens http://localhost:3000; --port 3001 uses another port
 ```
 
 ---

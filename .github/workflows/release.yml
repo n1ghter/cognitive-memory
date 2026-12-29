@@ -59,6 +59,7 @@ jobs:
             const entries = fs.readFileSync(0, "utf8").split(/\r?\n/).filter(Boolean);
             const required = [
               "package/dist/index.js",
+              "package/ui/dist/index.html",
               "package/package.json",
               "package/README.md",
               "package/LICENSE",
