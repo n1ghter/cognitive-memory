@@ -222,6 +222,17 @@ describe('CLI Scripts', () => {
       expect(skipped.consolidated).toBe(false);
 
       const vaultDir = path.join(tmpDir, 'vault');
+      const stopRes = await runLifecycleHook('Stop', { vaultPath: vaultDir });
+      expect(stopRes.event).toBe('Stop');
+      expect(stopRes.exported).toBe(true);
+      expect(stopRes.consolidated).toBe(false);
+      expect(stopRes.errors).toEqual([]);
+
+      const preCompactRes = await runLifecycleHook('PreCompact', { vaultPath: vaultDir });
+      expect(preCompactRes.event).toBe('PreCompact');
+      expect(preCompactRes.consolidated).toBe(true);
+      expect(preCompactRes.errors).toEqual([]);
+
       const dreamRes = await runLifecycleHook('AutoDream', { vaultPath: vaultDir });
       expect(dreamRes.event).toBe('AutoDream');
       expect(dreamRes.consolidated).toBe(true);

@@ -1,15 +1,24 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import cors from 'cors';
 import express from 'express';
 import { DatabaseManager } from '../db.js';
+import { isLoopbackHost } from './http.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 export function startWebServer(port: number = 3000) {
   const app = express();
-  app.use(cors());
+
+  // The UI is served from this same origin, so no CORS headers are needed. Checking the Host header
+  // keeps a foreign site from reading memories by pointing its own domain at 127.0.0.1.
+  app.use((req, res, next) => {
+    if (!isLoopbackHost(req.hostname ?? '')) {
+      res.status(403).json({ error: 'The dashboard is only available on localhost' });
+      return;
+    }
+    next();
+  });
 
   // API Endpoint to fetch the graph
   app.get('/api/graph', (_req, res) => {
@@ -68,7 +77,7 @@ export function startWebServer(port: number = 3000) {
   });
   /* v8 ignore stop */
 
-  const server = app.listen(port, () => {
+  const server = app.listen(port, '127.0.0.1', () => {
     const url = `http://localhost:${port}`;
     /* v8 ignore start */
     if (process.env.NODE_ENV !== 'test') {

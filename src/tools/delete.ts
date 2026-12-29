@@ -28,32 +28,36 @@ export async function executeMemoryDelete(args: DeleteArgs): Promise<any> {
   }
 
   const db = DatabaseManager.getInstance();
-  let found = false;
+  const target = DatabaseManager.findMemory(id);
 
-  if (hard) {
-    // Hard delete - physical purge
-    const transaction = db.transaction(() => {
-      // Delete any edges referencing this memory
-      db.prepare('DELETE FROM edges WHERE source_id = ? OR target_id = ?').run(id, id);
-      const stmt = db.prepare('DELETE FROM memory WHERE id = ?');
-      return stmt.run(id);
-    });
+  if (target) {
+    const { schema, id: storedId } = target;
+    db.transaction(() => {
+      // Recorded so that a lingering Markdown note cannot bring the memory back on sync or reindex
+      db.prepare(
+        `INSERT OR REPLACE INTO ${schema}.deleted_memory (id, deleted_at, is_hard) VALUES (?, CURRENT_TIMESTAMP, ?)`
+      ).run(storedId, hard ? 1 : 0);
 
-    const info = transaction();
-    if (info.changes > 0) {
-      found = true;
-    }
-  } else {
-    // Soft delete - update fields to make it inactive and low importance
-    const stmt = db.prepare(`
-      UPDATE memory 
-      SET is_active = 0, importance = 0.0 
-      WHERE id = ?
-    `);
-    const info = stmt.run(id);
-    if (info.changes > 0) {
-      found = true;
-    }
+      if (hard) {
+        // Hard delete - physical purge of the record, its vector and any edges referencing it
+        const { rowid } = db
+          .prepare(`SELECT rowid FROM ${schema}.memory WHERE id = ?`)
+          .get(storedId) as { rowid: number | bigint };
+        DatabaseManager.deleteVector(schema, rowid);
+        db.prepare(`DELETE FROM ${schema}.edges WHERE source_id = ? OR target_id = ?`).run(
+          storedId,
+          storedId
+        );
+        db.prepare(`DELETE FROM ${schema}.memory WHERE id = ?`).run(storedId);
+      } else {
+        // Soft delete - update fields to make it inactive and low importance
+        db.prepare(`
+          UPDATE ${schema}.memory
+          SET is_active = 0, importance = 0.0, updated_at = CURRENT_TIMESTAMP
+          WHERE id = ?
+        `).run(storedId);
+      }
+    }).immediate();
   }
 
   return {
@@ -64,7 +68,7 @@ export async function executeMemoryDelete(args: DeleteArgs): Promise<any> {
     /**
      * A message describing the outcome of the operation.
      */
-    message: found
+    message: target
       ? `Memory record '${id}' was ${hard ? 'physically purged' : 'soft-deleted'} successfully.`
       : `No memory record was found with ID '${id}'.`,
     /**
@@ -74,7 +78,11 @@ export async function executeMemoryDelete(args: DeleteArgs): Promise<any> {
     /**
      * A boolean flag indicating whether the operation resulted in a deletion.
      */
-    deleted: found,
+    deleted: target !== null,
+    /**
+     * The database the record was found in, or null if there was no such record.
+     */
+    scope: target ? (target.schema === 'global' ? 'global' : 'local') : null,
     /**
      * A string indicating the type of delete operation performed (hard or soft).
      */

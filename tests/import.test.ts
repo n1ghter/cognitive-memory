@@ -310,14 +310,14 @@ id: db-error-3
     const dbSpy2 = vi.spyOn(db, 'prepare').mockImplementation((sql: string) => {
       // Throw only when inserting edges
       // console.error('PREPARE SQL:', sql);
-      if (sql.includes('INSERT OR REPLACE INTO edges')) {
+      if (sql.includes('INTO main.edges')) {
         throw new Error('Fake Edge DB error');
       }
       return originalPrepare2(sql);
     });
 
     const res3 = await executeMemoryImport({ vaultPath: tmpDir });
-    expect(res3.errors.some((e) => e.includes('Error inserting edges'))).toBe(true);
+    expect(res3.errors.some((e) => e.includes('Error updating relations'))).toBe(true);
 
     dbSpy2.mockRestore();
   });

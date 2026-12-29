@@ -163,7 +163,7 @@ export async function readStdinJsonSafe(timeoutMs = 200): Promise<AntigravityHoo
  * Executes deterministic, zero-Ollama-safe lifecycle maintenance hooks:
  * - `SessionStart`: refreshes Markdown vault export incrementally.
  * - `PreCompact`: runs zero-LLM Auto-Dream consolidation before context compaction.
- * - `Stop`: exports active memories and runs consolidation (fast-skips canceled/error turns in Antigravity).
+ * - `Stop`: exports active memories incrementally without consolidation (fast-skips canceled/error turns in Antigravity).
  * - `AutoDream`: runs consolidation and refreshes Markdown export (suitable for scheduled passes).
  */
 export async function runLifecycleHook(
@@ -200,9 +200,9 @@ export async function runLifecycleHook(
       result.exported = true;
     }
 
-    if (event === 'PreCompact' || event === 'Stop' || event === 'AutoDream') {
+    if (event === 'PreCompact' || event === 'AutoDream') {
       console.error('[Hooks] Running memory consolidation...');
-      await executeMemoryConsolidate();
+      await executeMemoryConsolidate({ suggest: false });
       result.consolidated = true;
     }
 
