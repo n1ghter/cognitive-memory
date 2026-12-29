@@ -87,6 +87,24 @@ export interface StoreArgs {
 }
 
 /**
+ * Returns the memory that a new fact really replaces: the named one or, if that was replaced before,
+ * the active one at the end of the chain. Two facts that replace the same memory would otherwise both
+ * stay active. Has to run in the transaction that stores the fact.
+ */
+function findCurrentVersion(named: { schema: VectorSchema; id: string }) {
+  const seen = new Set<string>();
+  for (let next: typeof named | null = named; next && !seen.has(next.id); ) {
+    seen.add(next.id);
+    const row = DatabaseManager.getInstance()
+      .prepare(`SELECT is_active, superseded_by FROM ${next.schema}.memory WHERE id = ?`)
+      .get(next.id) as { is_active: number; superseded_by: string | null } | undefined;
+    if (row?.is_active) return next;
+    next = row?.superseded_by ? DatabaseManager.findMemory(row.superseded_by) : null;
+  }
+  return named;
+}
+
+/**
  * Marks an older memory as replaced. The `supersedes` edge is only added when both memories
  * share a database, because edges cannot reference another one.
  */
@@ -143,8 +161,8 @@ export async function executeMemoryStore(args: StoreArgs) {
   const cleanText = text.trim();
   const db = DatabaseManager.getInstance();
 
-  const superseded = supersedes ? DatabaseManager.findMemory(supersedes) : null;
-  if (supersedes && !superseded) {
+  const named = supersedes ? DatabaseManager.findMemory(supersedes) : null;
+  if (supersedes && !named) {
     throw new Error(
       `Cannot supersede '${supersedes}': no memory with this ID exists. Nothing was stored.`
     );
@@ -184,8 +202,11 @@ export async function executeMemoryStore(args: StoreArgs) {
       }
 
       const updatedImportance = Math.max(existing.importance, importance);
-      const replacesOther =
-        superseded !== null && (superseded.schema !== schema || superseded.id !== existing.id);
+      const superseded = named && findCurrentVersion(named);
+      const replaced =
+        superseded && (superseded.schema !== schema || superseded.id !== existing.id)
+          ? superseded
+          : null;
 
       db.prepare(`
         UPDATE ${schema}.memory
@@ -198,11 +219,11 @@ export async function executeMemoryStore(args: StoreArgs) {
       `).run(updatedImportance, JSON.stringify(mergedMetadata), existing.rowid);
       DatabaseManager.syncFtsRow(schema, existing.rowid, cleanText, mergedMetadata, db);
 
-      if (replacesOther) {
-        markSuperseded(superseded, existing.id, schema);
+      if (replaced) {
+        markSuperseded(replaced, existing.id, schema);
       }
 
-      return { id: existing.id, mergedMetadata, updatedImportance, replacesOther };
+      return { id: existing.id, mergedMetadata, updatedImportance, replaced };
     });
 
     // Looked up again under the lock: another server may delete the match in between
@@ -213,7 +234,7 @@ export async function executeMemoryStore(args: StoreArgs) {
       return {
         success: true,
         message: 'Memory updated (idempotent match found)',
-        superseded_id: updated.replacesOther && superseded ? superseded.id : null,
+        superseded_id: updated.replaced?.id ?? null,
         record: {
           id: updated.id,
           text: cleanText,
@@ -262,14 +283,15 @@ export async function executeMemoryStore(args: StoreArgs) {
     DatabaseManager.deleteLegacyVector(schema, info.lastInsertRowid);
     if (embedding) saveVector(db, schema, { id, text: cleanText }, embedding);
 
+    const superseded = named && findCurrentVersion(named);
     if (superseded) {
       markSuperseded(superseded, id, schema);
     }
 
-    return id;
+    return superseded;
   });
 
-  storeTx.immediate();
+  const superseded = storeTx.immediate();
 
   return {
     success: true,
