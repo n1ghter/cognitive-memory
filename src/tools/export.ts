@@ -1,6 +1,16 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseManager, generateId } from '../db.js';
+import {
+  formatRelation,
+  type ListedRelations,
+  noteFileName,
+  readListedRelations,
+  relationKey,
+  sameRelations,
+  saveListedRelations,
+} from '../note_relations.js';
+import { listVaultNotes, readNote } from './import.js';
 
 interface ExportArgs {
   vaultPath?: string;
@@ -25,50 +35,51 @@ interface EdgeRecord {
   source_id: string;
   target_id: string;
   relation_type: string;
-  is_external?: number;
-  created_at?: string | null;
 }
 
 /** True if the note is as the last export wrote it: export sets both frontmatter `updated_at` and mtime to `syncTime`. */
-function isUntouchedNote(filePath: string, mtimeMs: number): boolean {
-  const written = /^updated_at: (.+)$/m.exec(fs.readFileSync(filePath, 'utf-8'))?.[1];
-  return written !== undefined && Math.abs(Date.parse(written) - mtimeMs) < 2000;
+function isUntouchedNote(content: string, mtimeMs: number): boolean {
+  return Math.abs((exportTimeOf(content) ?? 0) - mtimeMs) < 2000;
 }
 
-/** Formats a single relation line exactly as exported Markdown writes it. */
-function formatEdgeLine(memId: string, edge: EdgeRecord): string {
-  if (edge.source_id === memId) {
-    if (
-      edge.is_external === 1 ||
-      edge.target_id.startsWith('obsidian://') ||
-      edge.target_id.startsWith('vault://')
-    ) {
-      return `- **${edge.relation_type}** ➡️ ${edge.target_id}`;
-    }
-    const targetShortId = String(edge.target_id).split(':')[1] || String(edge.target_id);
-    return `- **${edge.relation_type}** ➡️ [[Memory_${targetShortId}]]`;
-  }
-  const sourceShortId = String(edge.source_id).split(':')[1] || String(edge.source_id);
-  return `- ⬅️ **${edge.relation_type}** by [[Memory_${sourceShortId}]]`;
-}
-
-export function noteFileName(id: string): string {
-  return `Memory_${String(id).split(':')[1] || id}.md`;
+function exportTimeOf(content: string): number | null {
+  return Date.parse(/^updated_at: (.+)$/m.exec(content)?.[1] ?? '') || null;
 }
 
 /**
  * Writes a file so that it appears complete and with its final `mtime`: another server syncing the
- * same vault would take a half-written note for a missing one.
+ * same vault would take a half-written note for a missing or an edited one.
+ *
+ * Windows refuses to replace a file while another program has it open. That usually takes a few
+ * milliseconds; a file that stays open is written in place, as long as that program allows it.
+ *
+ * @param patience How often to wait 10 ms for other programs, shared by all files of an export.
  */
-function writeVaultFile(filePath: string, content: string, mtime: Date): void {
+function writeVaultFile(
+  filePath: string,
+  content: string,
+  mtime: Date,
+  patience: { waits: number }
+): void {
   const tmpPath = path.join(path.dirname(filePath), `.${generateId()}.tmp`);
   try {
     fs.writeFileSync(tmpPath, content, 'utf-8');
     fs.utimesSync(tmpPath, mtime, mtime);
-    fs.renameSync(tmpPath, filePath);
-  } catch (err) {
+    for (;;) {
+      try {
+        fs.renameSync(tmpPath, filePath);
+        return;
+      } catch (err: any) {
+        if (!['EPERM', 'EACCES', 'EBUSY'].includes(err.code)) throw err;
+        if (patience.waits <= 0) break;
+        patience.waits--;
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+      }
+    }
+    fs.writeFileSync(filePath, content, 'utf-8');
+    fs.utimesSync(filePath, mtime, mtime);
+  } finally {
     fs.rmSync(tmpPath, { force: true });
-    throw err;
   }
 }
 
@@ -132,19 +143,18 @@ export async function executeMemoryExport(args: ExportArgs = {}): Promise<{
           .all() as (MemoryRecord & { updated_at: string | null })[]
       ).filter((mem) => {
         const filePath = path.join(exportDir, noteFileName(mem.id));
-        if (!fs.existsSync(filePath)) return false;
+        const note = readNote(filePath);
+        if (!note) return false;
         // A note edited after the memory was superseded is the user's; leave it for the next import
         const supersededMs = parseDbTimestampMs(mem.updated_at || mem.valid_until);
-        if (supersededMs > 0 && fs.statSync(filePath).mtimeMs > supersededMs + 2000) return false;
-        return !/^valid_until:/m.test(fs.readFileSync(filePath, 'utf-8'));
+        if (supersededMs > 0 && note.mtimeMs > supersededMs + 2000) return false;
+        return !/^valid_until:/m.test(note.content);
       });
   const refresh = new Set(outdated.map((mem) => mem.id));
 
   // 2. Fetch all edges
   const edges = db
-    .prepare(
-      'SELECT source_id, target_id, relation_type, COALESCE(is_external, 0) AS is_external, created_at FROM edges'
-    )
+    .prepare('SELECT source_id, target_id, relation_type FROM edges')
     .all() as EdgeRecord[];
 
   // Build edge lookup maps
@@ -160,6 +170,12 @@ export async function executeMemoryExport(args: ExportArgs = {}): Promise<{
 
   const exportedFiles: string[] = [];
   const syncTime = new Date().toISOString();
+  const syncDate = new Date(syncTime);
+  const patience = { waits: 100 };
+  const listedBefore = readListedRelations(db);
+  const listedNow = new Map<string, ListedRelations>();
+  // Notes under another name: renamed by the user, or their own
+  const otherNotes = listVaultNotes(exportDir, new Set(memories.map((m) => noteFileName(m.id))));
   let exportedCount = 0;
 
   // 3. Generate a Markdown file for each memory
@@ -167,30 +183,34 @@ export async function executeMemoryExport(args: ExportArgs = {}): Promise<{
     const shortId = String(mem.id).split(':')[1] || String(mem.id);
     const fileName = noteFileName(mem.id);
     const filePath = path.join(exportDir, fileName);
+    // A copy written now would be newer than the user's edit and win over it in the next sync
+    if (otherNotes.get(mem.id)?.hasNewEdit) continue;
+
+    const relations = new Set(
+      [...(outgoingEdges.get(mem.id) ?? []), ...(incomingEdges.get(mem.id) ?? [])].map((edge) =>
+        relationKey(edge.source_id, edge.relation_type, edge.target_id)
+      )
+    );
 
     // Incremental export check
-    if (!refresh.has(mem.id) && fs.existsSync(filePath)) {
-      const stat = fs.statSync(filePath);
+    const stat = fs.statSync(filePath, { throwIfNoEntry: false });
+    if (stat && !refresh.has(mem.id)) {
       const dbUpdatedMs = parseDbTimestampMs(mem.updated_at);
       // If the file on disk is newer or same as the database, skip overwrite
       if (stat.mtimeMs >= dbUpdatedMs - 2000) {
-        // A relation added later (or in the same second as `syncTime`, since SQLite CURRENT_TIMESTAMP
-        // truncates to whole seconds) does not change the memory itself, but the note must list it.
-        // A note edited by the user is left alone; reindex keeps such relations from the database.
-        const noteSecMs = Math.floor(stat.mtimeMs / 1000) * 1000;
-        const rels = [...(outgoingEdges.get(mem.id) ?? []), ...(incomingEdges.get(mem.id) ?? [])];
-        let noteContent: string | null = null;
-        const hasNewRelation = rels.some((e) => {
-          const addedMs = parseDbTimestampMs(e.created_at);
-          if (addedMs <= 0) return false;
-          if (addedMs > stat.mtimeMs) return true;
-          if (addedMs === noteSecMs) {
-            if (noteContent === null) noteContent = fs.readFileSync(filePath, 'utf-8');
-            return !noteContent.includes(formatEdgeLine(mem.id, e));
-          }
-          return false;
-        });
-        if (!hasNewRelation || !isUntouchedNote(filePath, stat.mtimeMs)) continue;
+        // A relation added or removed later does not change the memory itself, but the note must follow.
+        // A note edited by the user is left alone; sync and reindex keep what it does not know.
+        let listed = listedBefore.get(filePath)?.relations;
+        if (listed && sameRelations(listed, relations)) continue;
+        const note = readNote(filePath);
+        if (!note || !isUntouchedNote(note.content, note.mtimeMs)) continue;
+        if (!listed) {
+          // Written by a version that did not remember what its notes list
+          const lines = new Set(note.content.split(/\r?\n/));
+          listed = new Set([...relations].filter((r) => lines.has(formatRelation(mem.id, r))));
+          listedNow.set(filePath, { exportedAt: exportTimeOf(note.content), relations: listed });
+        }
+        if (sameRelations(listed, relations)) continue;
       }
     }
 
@@ -240,30 +260,9 @@ updated_at: ${syncTime}
 ## Graph Relations
 `;
 
-    // Add explicit Obsidian Wikilinks (or raw external URIs) for Obsidian Graph View
-    const outEdges = outgoingEdges.get(mem.id) || [];
-    const inEdges = incomingEdges.get(mem.id) || [];
-
-    if (outEdges.length === 0 && inEdges.length === 0) {
-      md += `*No direct relations to other memories.*\n`;
-    } else {
-      for (const edge of outEdges) {
-        if (
-          edge.is_external === 1 ||
-          edge.target_id.startsWith('obsidian://') ||
-          edge.target_id.startsWith('vault://')
-        ) {
-          md += `- **${edge.relation_type}** ➡️ ${edge.target_id}\n`;
-        } else {
-          const targetShortId = String(edge.target_id).split(':')[1] || String(edge.target_id);
-          md += `- **${edge.relation_type}** ➡️ [[Memory_${targetShortId}]]\n`;
-        }
-      }
-      for (const edge of inEdges) {
-        const sourceShortId = String(edge.source_id).split(':')[1] || String(edge.source_id);
-        md += `- ⬅️ **${edge.relation_type}** by [[Memory_${sourceShortId}]]\n`;
-      }
-    }
+    // Explicit Obsidian Wikilinks (or raw external URIs) for the Obsidian Graph View
+    for (const relation of relations) md += `${formatRelation(mem.id, relation)}\n`;
+    if (relations.size === 0) md += `*No direct relations to other memories.*\n`;
 
     // Add hidden metadata block
     let metaStr = '{}';
@@ -283,11 +282,14 @@ ${metaStr}
 `;
 
     // The mtime matches the syncTime so future imports don't re-import the note
-    writeVaultFile(filePath, md, new Date(syncTime));
+    writeVaultFile(filePath, md, syncDate, patience);
 
+    listedNow.set(filePath, { exportedAt: syncDate.getTime(), relations });
     exportedFiles.push(filePath);
     exportedCount++;
   }
+
+  db.transaction(() => saveListedRelations(db, listedNow)).immediate();
 
   // Write .sync_state.json for deletion tracking
   const exportedIds = memories.map((m) => m.id);
@@ -298,7 +300,8 @@ ${metaStr}
       exported_ids: exportedIds,
       sync_time: syncTime,
     }),
-    new Date(syncTime)
+    syncDate,
+    patience
   );
 
   return {

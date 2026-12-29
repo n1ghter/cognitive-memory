@@ -189,6 +189,12 @@ export class DatabaseManager {
         deleted_at DATETIME DEFAULT CURRENT_TIMESTAMP,
         is_hard INTEGER DEFAULT 0
       );
+
+      CREATE TABLE IF NOT EXISTS ${schemaName}.vault_note (
+        path TEXT PRIMARY KEY,
+        exported_at INTEGER,
+        relations TEXT NOT NULL
+      );
     `);
 
     // Always-on SQLite FTS5 (BM25) lexical index with Porter stemming, code-aware tokens & weighted metadata

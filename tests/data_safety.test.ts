@@ -406,6 +406,80 @@ describe('Data safety regressions', () => {
       );
     });
 
+    describe('while another program has a note open', () => {
+      // What Windows does then; other systems replace the file anyway
+      const refuseRename = (times: number) => {
+        vi.spyOn(Atomics, 'wait').mockReturnValue('timed-out');
+        const rename = fs.renameSync;
+        let calls = 0;
+        return vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+          if (++calls > times) return rename(from, to);
+          throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' });
+        });
+      };
+      afterEach(() => vi.restoreAllMocks());
+
+      it.each([
+        ['for a moment', 3],
+        ['all the time', Number.POSITIVE_INFINITY],
+      ])('exports the note anyway: %s', async (_name, times) => {
+        const id = await store('Before');
+        await executeMemoryExport({ vaultPath: vault });
+        age(id, 1);
+        await store('After', { supersedes: id });
+        const rename = refuseRename(times);
+        await executeMemoryExport({ vaultPath: vault });
+
+        expect(rename.mock.calls.length).toBeLessThan(110);
+        expect(fs.readFileSync(path.join(vault, `Memory_${id}.md`), 'utf-8')).toContain(
+          'status: superseded'
+        );
+        expect(notes()).toHaveLength(2);
+        expect(fs.readdirSync(vault).filter((name) => name.endsWith('.tmp'))).toEqual([]);
+      });
+
+      it('does not take a note it cannot read for a deleted one', async () => {
+        const ids = [await store('One'), await store('Two'), await store('Three')];
+        await executeMemorySync({ vaultPath: vault });
+        const read = fs.readFileSync;
+        vi.spyOn(fs, 'readFileSync').mockImplementation(((...args: Parameters<typeof read>) => {
+          if (String(args[0]).endsWith(`Memory_${ids[1]}.md`)) throw new Error('EBUSY simulated');
+          return read(...args);
+        }) as typeof read);
+        const { errors } = await executeMemoryImport({ vaultPath: vault });
+        vi.restoreAllMocks();
+
+        expect(errors.join()).toContain('EBUSY');
+        expect(ids.map((id) => row(id).is_active)).toEqual([1, 1, 1]);
+      });
+    });
+
+    it('leaves a note that moves away while the vault is read to the next sync', async () => {
+      const ids = [await store('One'), await store('Two'), await store('Three')];
+      await executeMemorySync({ vaultPath: vault });
+      const readdir = fs.readdirSync;
+      vi.spyOn(fs, 'readdirSync').mockImplementationOnce(((...args: Parameters<typeof readdir>) => {
+        const listing = readdir(...args);
+        fs.renameSync(path.join(vault, `Memory_${ids[1]}.md`), path.join(vault, 'Two.md'));
+        return listing;
+      }) as unknown as typeof readdir);
+      expect((await executeMemoryImport({ vaultPath: vault })).errors).toEqual([]);
+      expect(ids.map((id) => row(id).is_active)).toEqual([1, 1, 1]);
+
+      await executeMemorySync({ vaultPath: vault });
+      expect(ids.map((id) => row(id).is_active)).toEqual([1, 1, 1]);
+    });
+
+    it('does not take a note that is being written in place for a deleted one', async () => {
+      const ids = [await store('One'), await store('Two'), await store('Three')];
+      await executeMemorySync({ vaultPath: vault });
+      fs.writeFileSync(path.join(vault, `Memory_${ids[1]}.md`), '');
+      const { errors } = await executeMemoryImport({ vaultPath: vault });
+
+      expect(errors).toEqual([]);
+      expect(ids.map((id) => row(id).is_active)).toEqual([1, 1, 1]);
+    });
+
     it.each([
       ['deleted', (id: string) => executeMemoryDelete({ id })],
       ['purged', (id: string) => executeMemoryDelete({ id, hard: true })],
@@ -456,38 +530,79 @@ describe('Data safety regressions', () => {
   });
 
   describe('reindex', () => {
-    it.each([
-      [
-        'new metadata',
-        (fact: string) =>
-          store('A fact with a note.', { metadata: { reviewed: true } }).then(() => fact),
-        (fact: string) => expect(JSON.parse(row(fact).metadata).reviewed).toBe(true),
-      ],
-      [
-        'its replacement, which is gone by now',
-        async (fact: string) => {
-          const successor = await store('A newer version of the fact.', { supersedes: fact });
-          await executeMemoryDelete({ id: successor });
-          return fact;
-        },
-        (fact: string) => expect(row(fact).is_active).toBe(0),
-      ],
-    ])(
-      'refuses to undo what changed after the notes were written: %s',
-      async (_name, change, check) => {
-        const fact = await store('A fact with a note.');
-        await executeMemoryExport({ vaultPath: vault });
-        age(fact, 1);
-        await change(fact);
+    it('refuses to undo metadata that changed after the notes were written', async () => {
+      const fact = await store('A fact with a note.');
+      await executeMemoryExport({ vaultPath: vault });
+      age(fact, 1);
+      await store('A fact with a note.', { metadata: { reviewed: true } });
 
-        await expect(executeMemoryReindex({ vaultPath: vault })).rejects.toThrow('would undo');
-        check(fact);
+      await expect(executeMemoryReindex({ vaultPath: vault })).rejects.toThrow('would undo');
+      expect(JSON.parse(row(fact).metadata).reviewed).toBe(true);
 
-        await executeMemoryExport({ vaultPath: vault });
+      await executeMemoryExport({ vaultPath: vault });
+      await executeMemoryReindex({ vaultPath: vault });
+      expect(JSON.parse(row(fact).metadata).reviewed).toBe(true);
+    });
+
+    describe('with a note that still shows a replaced fact as active', () => {
+      const ownNote = '---\nid: port\n---\n\n> Port is 9000\n';
+      const setup = async (file: string) => {
+        fs.writeFileSync(path.join(vault, 'My ports.md'), ownNote);
+        await executeMemorySync({ vaultPath: vault });
+        const exported = path.join(vault, 'Memory_port.md');
+        if (file === 'My ports.md') fs.unlinkSync(exported);
+        else {
+          fs.unlinkSync(path.join(vault, 'My ports.md'));
+          fs.renameSync(exported, path.join(vault, file));
+        }
+        const successor = await store('Port is 9001', { supersedes: 'memory:port' });
+        await executeMemoryDelete({ id: successor });
+        return path.join(vault, file);
+      };
+      const cases = [
+        ['exported', 'Memory_port.md'],
+        ['renamed', 'Ports.md'],
+        ["user's own", 'My ports.md'],
+      ];
+
+      it.each(cases)('keeps the fact replaced (%s note)', async (_kind, file) => {
+        await setup(file);
         await executeMemoryReindex({ vaultPath: vault });
-        check(fact);
-      }
-    );
+        expect(row('port')).toMatchObject({ is_active: 0, text: 'Port is 9000' });
+      });
+
+      it.each(cases)(
+        'brings it back after an edit, or with force (%s note)',
+        async (_kind, file) => {
+          const note = await setup(file);
+          await executeMemoryReindex({ vaultPath: vault, force: true });
+          expect(row('port')).toMatchObject({ is_active: 1, text: 'Port is 9000' });
+
+          await store('Port is 9002', { supersedes: 'memory:port' });
+          await executeMemoryExport({ vaultPath: vault });
+          fs.writeFileSync(note, ownNote.replace('9000', '9000 again'));
+          const later = new Date(Date.now() + 10_000);
+          fs.utimesSync(note, later, later);
+          await executeMemoryReindex({ vaultPath: vault });
+          expect(row('port')).toMatchObject({ is_active: 1, text: 'Port is 9000 again' });
+        }
+      );
+    });
+
+    it('believes the newest of several notes of the same memory', async () => {
+      const own = path.join(vault, 'Quote.md');
+      fs.writeFileSync(own, '---\nid: quote\n---\n\n> One quote\n');
+      const past = new Date(Date.now() - HOUR);
+      fs.utimesSync(own, past, past);
+      await executeMemorySync({ vaultPath: vault });
+      age('quote', 1);
+      await store('One quote', { metadata: { reviewed: true } });
+      await executeMemoryExport({ vaultPath: vault });
+      expect(notes()).toEqual(['Memory_quote.md', 'Quote.md']);
+
+      await executeMemoryReindex({ vaultPath: vault });
+      expect(JSON.parse(row('quote').metadata).reviewed).toBe(true);
+    });
 
     it('refuses to wipe memories that have no note in the vault', async () => {
       const exported = await store('Exported fact');
