@@ -2,7 +2,7 @@
   - changed-files:
       - any-glob-to-any-file:
           - "src/retrieval.ts"
-          - "src/russian.ts"
+          - "src/wordforms.ts"
           - "src/cache.ts"
           - "src/ollama.ts"
           - "src/tools/search.ts"

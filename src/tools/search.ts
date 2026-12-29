@@ -2,16 +2,22 @@ import { EmbeddingCache } from '../cache.js';
 import { DatabaseManager, type MemoryScope, scopeToSchemas, type VectorSchema } from '../db.js';
 import {
   buildFtsQuery,
+  canOverruleWords,
   computeIdfWeightedCoverage,
   computePhraseProximityBoost,
+  estimateBackground,
   extractMetadataSearchText,
   formatFtsTermClause,
-  fuseReciprocalRank,
+  getEmbeddingModel,
   getEmbeddingProvider,
   isEmbeddingDimensionError,
-  isLexicalConfident,
+  MIN_COMPARABLE_SIMILARITY,
   normalizeBm25,
   type SearchMode,
+  type SimilarityTotals,
+  scoreRelevance,
+  selectConfidentMatches,
+  type WordMatch,
 } from '../retrieval.js';
 import type { MemoryProfile } from './store.js';
 
@@ -73,13 +79,11 @@ interface CandidateRow {
   valid_until?: string | null;
   superseded_by?: string | null;
   vecSimilarity?: number;
-  bm25Score?: number;
-  termCoverage?: number;
-  matchedTermCount?: number;
-  maxMatchedIdf?: number;
-  phraseBoost?: number;
-  rrfScore?: number;
+  words?: WordMatch;
+  relevance?: number;
 }
+
+type WordCandidate = CandidateRow & { words: WordMatch };
 
 export interface SubgraphEdge {
   source_id: string;
@@ -153,7 +157,7 @@ export async function executeMemorySearch(args: SearchArgs) {
 
   // 2. Run FTS5 BM25 lexical search across requested schemas with weighted columns & IDF-calibrated coverage
   const { ftsQuery, terms } = shouldRunBm25 ? buildFtsQuery(query) : { ftsQuery: '', terms: [] };
-  const bm25Candidates: CandidateRow[] = [];
+  const bm25Candidates: WordCandidate[] = [];
   let totalActiveDocs = 0;
   const termDocFreqs = new Map<string, number>();
 
@@ -215,6 +219,8 @@ export async function executeMemorySearch(args: SearchArgs) {
           Math.max(1, totalActiveDocs),
           metaSearchText
         );
+        // The FTS5 prefix is looser than the word-form rule, so some rows match no word after all
+        if (idfCov.matchedCount === 0) continue;
         const phraseBoost = computePhraseProximityBoost(terms, r.text, query);
         const bm25Score = Math.min(
           1.0,
@@ -234,22 +240,19 @@ export async function executeMemorySearch(args: SearchArgs) {
           valid_from: r.valid_from ?? null,
           valid_until: r.valid_until ?? null,
           superseded_by: r.superseded_by ?? null,
-          bm25Score,
-          termCoverage: idfCov.coverage,
-          matchedTermCount: idfCov.matchedCount,
-          maxMatchedIdf: idfCov.maxMatchedIdf,
-          phraseBoost,
+          words: { ...idfCov, bm25Score },
         });
       }
     }
-    bm25Candidates.sort((a, b) => (b.bm25Score ?? 0) - (a.bm25Score ?? 0));
+    bm25Candidates.sort((a, b) => b.words.bm25Score - a.words.bm25Score);
   }
 
   // 3. Run single-pass CTE vector search across schemas that have a vector table
   const vecCandidates: CandidateRow[] = [];
+  let background: number | null = null;
   if (queryEmbedding) {
     const floatArray = new Float32Array(queryEmbedding);
-    const maxDistance = mode === 'vector' ? 1.0 - threshold : 2.0;
+    const totals: SimilarityTotals = { vectors: 0, comparable: 0, sum: 0 };
 
     for (const schema of schemas) {
       if (DatabaseManager.getVectorDimension(schema) === null) {
@@ -257,20 +260,8 @@ export async function executeMemorySearch(args: SearchArgs) {
       }
       DatabaseManager.ensureVectorTable(queryEmbedding.length, schema);
       const stmt = db.prepare(`
-        WITH scored AS (
-          SELECT
-            m.rowid,
-            m.id,
-            m.text,
-            m.metadata,
-            m.created_at,
-            m.importance,
-            m.last_accessed_at,
-            m.accessed_count,
-            m.valid_from,
-            m.valid_until,
-            m.superseded_by,
-            vec_distance_cosine(v.embedding, ?) AS distance
+        WITH scored AS MATERIALIZED (
+          SELECT m.rowid AS memory_rowid, 1.0 - vec_distance_cosine(v.embedding, ?) AS similarity
           FROM ${schema}.memory m
           JOIN ${schema}.vec_memory v ON m.rowid = v.rowid
           WHERE ${activeCondition}
@@ -279,33 +270,40 @@ export async function executeMemorySearch(args: SearchArgs) {
               (? = 'user' AND (json_extract(m.metadata, '$.profile') = 'user' OR json_extract(m.metadata, '$.profile') IS NULL)) OR
               (json_extract(m.metadata, '$.profile') = ?)
             )
+        ),
+        totals AS (
+          SELECT
+            COUNT(*) AS vectors,
+            COUNT(*) FILTER (WHERE similarity >= ${MIN_COMPARABLE_SIMILARITY}) AS comparable,
+            SUM(similarity) FILTER (WHERE similarity >= ${MIN_COMPARABLE_SIMILARITY}) AS similarity_sum
+          FROM scored
         )
         SELECT
-          rowid,
-          id,
-          text,
-          metadata,
-          created_at,
-          importance,
-          last_accessed_at,
-          accessed_count,
-          valid_from,
-          valid_until,
-          superseded_by,
-          (1.0 - distance) AS similarity
+          m.rowid,
+          m.id,
+          m.text,
+          m.metadata,
+          m.created_at,
+          m.importance,
+          m.last_accessed_at,
+          m.accessed_count,
+          m.valid_from,
+          m.valid_until,
+          m.superseded_by,
+          scored.similarity,
+          totals.vectors,
+          totals.comparable,
+          totals.similarity_sum
         FROM scored
-        WHERE distance <= ?
-        ORDER BY distance ASC
+        JOIN ${schema}.memory m ON m.rowid = scored.memory_rowid
+        CROSS JOIN totals
+        ORDER BY scored.similarity DESC, m.rowid
         LIMIT ?
       `);
-      const rows = stmt.all(
-        floatArray,
-        profile,
-        profile,
-        profile,
-        maxDistance,
-        mode === 'vector' ? limit : candidatePoolSize
-      ) as any[];
+      const rows = stmt.all(floatArray, profile, profile, profile, candidatePoolSize) as any[];
+      totals.vectors += rows[0]?.vectors ?? 0;
+      totals.comparable += rows[0]?.comparable ?? 0;
+      totals.sum += rows[0]?.similarity_sum ?? 0;
       for (const r of rows) {
         vecCandidates.push({
           key: `${schema}:${r.id}`,
@@ -321,25 +319,34 @@ export async function executeMemorySearch(args: SearchArgs) {
           valid_from: r.valid_from ?? null,
           valid_until: r.valid_until ?? null,
           superseded_by: r.superseded_by ?? null,
-          vecSimilarity: r.similarity,
+          vecSimilarity: r.similarity ?? undefined,
         });
+      }
+
+      // Word matches outside the vector top still have a similarity, and it decides whether they stay
+      const inPool = new Set(rows.map((r) => r.rowid));
+      const similarityOf = db.prepare(
+        `SELECT 1.0 - vec_distance_cosine(embedding, ?) AS similarity FROM ${schema}.vec_memory WHERE rowid = ?`
+      );
+      for (const candidate of bm25Candidates) {
+        if (candidate.schema !== schema || inPool.has(candidate.rowid)) continue;
+        const row = similarityOf.get(floatArray, candidate.rowid) as
+          | { similarity: number | null }
+          | undefined;
+        candidate.vecSimilarity = row?.similarity ?? undefined;
       }
     }
     vecCandidates.sort((a, b) => (b.vecSimilarity ?? -1) - (a.vecSimilarity ?? -1));
+    background = estimateBackground(
+      totals,
+      vecCandidates.map((r) => r.vecSimilarity ?? 0)
+    );
   }
 
   // 4. Merge candidates and apply mode-appropriate ranking & thresholding
   const mergedMap = new Map<string, CandidateRow>();
-  for (const row of bm25Candidates) {
-    mergedMap.set(row.key, { ...row });
-  }
-  for (const row of vecCandidates) {
-    const existing = mergedMap.get(row.key);
-    if (existing) {
-      existing.vecSimilarity = row.vecSimilarity;
-    } else {
-      mergedMap.set(row.key, { ...row });
-    }
+  for (const row of [...vecCandidates, ...bm25Candidates]) {
+    mergedMap.set(row.key, { ...mergedMap.get(row.key), ...row });
   }
 
   const effectiveMode: 'hybrid' | 'bm25' | 'vector' | 'bm25_fallback' =
@@ -355,54 +362,35 @@ export async function executeMemorySearch(args: SearchArgs) {
             ? 'vector'
             : 'hybrid';
 
+  const confidentMatches = selectConfidentMatches(bm25Candidates, {
+    queryTermCount: terms.length,
+    threshold,
+    totalDocs: totalActiveDocs,
+  });
+
   let ranked: CandidateRow[];
 
-  if (effectiveMode === 'hybrid') {
-    const rrfMap = fuseReciprocalRank(
-      bm25Candidates.map((r) => r.key),
-      vecCandidates.map((r) => r.key)
-    );
+  if (effectiveMode === 'hybrid' || effectiveMode === 'vector') {
+    const overrulesWords = canOverruleWords(query, getEmbeddingModel());
+    const confidentKeys = new Set(confidentMatches.map((row) => row.key));
     ranked = [...mergedMap.values()]
-      .map((row) => ({
-        ...row,
-        rrfScore: rrfMap.get(row.key)?.rrfScore ?? 0,
-      }))
-      .filter((row) => {
-        if (threshold <= 0) return true;
-        const vecPass = (row.vecSimilarity ?? -1) >= threshold;
-        const bm25Pass =
-          row.bm25Score !== undefined &&
-          isLexicalConfident(row.bm25Score, row.termCoverage ?? 0, terms.length, threshold, {
-            matchedCount: row.matchedTermCount,
-            maxMatchedIdf: row.maxMatchedIdf,
-            totalDocs: totalActiveDocs,
-          });
-        return vecPass || bm25Pass;
+      .flatMap((row) => {
+        const { relevance, accepted } = scoreRelevance(
+          {
+            similarity: row.vecSimilarity,
+            background,
+            coverage: row.words?.coverage ?? 0,
+            lexicalConfident: confidentKeys.has(row.key),
+            overrulesWords,
+          },
+          threshold
+        );
+        return accepted ? [{ ...row, relevance }] : [];
       })
-      .sort((a, b) => {
-        const scoreA = (a.rrfScore ?? 0) + (a.phraseBoost ?? 0) * 0.25;
-        const scoreB = (b.rrfScore ?? 0) + (b.phraseBoost ?? 0) * 0.25;
-        const diff = scoreB - scoreA;
-        if (Math.abs(diff) > 1e-9) return diff;
-        return (b.vecSimilarity ?? b.bm25Score ?? 0) - (a.vecSimilarity ?? a.bm25Score ?? 0);
-      })
-      .slice(0, limit);
-  } else if (effectiveMode === 'vector') {
-    ranked = vecCandidates
-      .filter((row) => threshold <= 0 || (row.vecSimilarity ?? -1) >= threshold)
+      .sort((a, b) => b.relevance - a.relevance)
       .slice(0, limit);
   } else {
-    ranked = bm25Candidates
-      .filter(
-        (row) =>
-          threshold <= 0 ||
-          isLexicalConfident(row.bm25Score ?? 0, row.termCoverage ?? 0, terms.length, threshold, {
-            matchedCount: row.matchedTermCount,
-            maxMatchedIdf: row.maxMatchedIdf,
-            totalDocs: totalActiveDocs,
-          })
-      )
-      .slice(0, limit);
+    ranked = confidentMatches.slice(0, limit);
   }
 
   // 5. Update last_accessed_at and increment accessed_count per schema
@@ -529,10 +517,10 @@ export async function executeMemorySearch(args: SearchArgs) {
       }
       const primaryScore =
         effectiveMode === 'hybrid'
-          ? (r.rrfScore ?? r.vecSimilarity ?? r.bm25Score ?? 0)
+          ? Math.max(0, Math.min(1, r.relevance ?? 0))
           : effectiveMode === 'vector'
             ? (r.vecSimilarity ?? 0)
-            : (r.bm25Score ?? 0);
+            : (r.words?.bm25Score ?? 0);
 
       return {
         id: r.id,
@@ -540,8 +528,8 @@ export async function executeMemorySearch(args: SearchArgs) {
         metadata: parsedMetadata,
         similarity: primaryScore,
         vector_similarity: r.vecSimilarity ?? null,
-        bm25_score: r.bm25Score ?? null,
-        rrf_score: r.rrfScore ?? null,
+        bm25_score: r.words?.bm25Score ?? null,
+        relevance: r.relevance ?? null,
         importance: r.importance,
         created_at: r.created_at,
         last_accessed_at: r.last_accessed_at,

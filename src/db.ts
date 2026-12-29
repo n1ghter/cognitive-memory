@@ -5,17 +5,10 @@ import path from 'node:path';
 import Database from 'better-sqlite3';
 import * as sqliteVec from 'sqlite-vec';
 import { extractCodeTokens, extractMetadataSearchText } from './retrieval.js';
-import { stemRussianText } from './russian.js';
+import { HAS_INDEX_VARIANTS_GLOB, NEEDS_INDEX_VARIANTS_GLOB } from './wordforms.js';
 
 // In-process database file path
 const DB_PATH = process.env.MEMORY_DB_PATH || path.join(process.cwd(), 'memory.sqlite');
-
-/**
- * Version of the text normalization applied before rows enter `fts_memory`, stored in each
- * database's `PRAGMA user_version`. Bump it whenever that normalization changes, so existing
- * databases rebuild their lexical index once on the next start. Version 1 added Russian stemming.
- */
-const FTS_TEXT_VERSION = 1;
 
 // Global database path
 const GLOBAL_DB_PATH =
@@ -237,11 +230,11 @@ export class DatabaseManager {
       END;
     `);
 
-    // Backfill databases that predate FTS5, v2.1 or the current text normalization cleanly on first startup without data loss
-    const ftsTextVersion = Number(db.pragma(`${schemaName}.user_version`, { simple: true }));
-    if (needsFtsUpgrade || ftsTextVersion < FTS_TEXT_VERSION) {
+    // Backfill existing pre-FTS5 or pre-v2.1 databases cleanly on first startup without data loss
+    if (needsFtsUpgrade) {
       DatabaseManager.populateFtsTable(db, schemaName);
-      db.pragma(`${schemaName}.user_version = ${FTS_TEXT_VERSION}`);
+    } else {
+      DatabaseManager.addMissingIndexVariants(db, schemaName);
     }
 
     // Migration for existing databases
@@ -276,7 +269,7 @@ export class DatabaseManager {
     db.prepare(`DELETE FROM ${schema}.fts_memory WHERE rowid = ?`).run(rowid);
     db.prepare(
       `INSERT INTO ${schema}.fts_memory(rowid, text, code_tokens, metadata_text) VALUES (?, ?, ?, ?)`
-    ).run(rowid, stemRussianText(text), codeTokens, stemRussianText(metadataText));
+    ).run(rowid, text, codeTokens, metadataText);
   }
 
   /**
@@ -299,13 +292,47 @@ export class DatabaseManager {
       for (const row of rows) {
         ins.run(
           row.rowid,
-          stemRussianText(row.text),
+          row.text,
           extractCodeTokens(row.text),
-          stemRussianText(extractMetadataSearchText(row.metadata))
+          extractMetadataSearchText(row.metadata)
         );
       }
     });
     tx();
+  }
+
+  /**
+   * Re-indexes rows whose text needs index variants (see `extractIndexVariants`) that their
+   * `code_tokens` lack: rows from before those variants existed, or written by an older server
+   * that shares the database. Other rows and the table layout stay as they are, so both versions
+   * keep working on the same file.
+   */
+  private static addMissingIndexVariants(db: Database.Database, schemaName: string): void {
+    const select = db.prepare(`
+      SELECT m.rowid, m.text, m.metadata
+      FROM ${schemaName}.memory m
+      JOIN ${schemaName}.fts_memory f ON f.rowid = m.rowid
+      WHERE m.text GLOB ? AND f.code_tokens NOT GLOB ?
+    `);
+    const globs = [NEEDS_INDEX_VARIANTS_GLOB, HAS_INDEX_VARIANTS_GLOB];
+    if (select.get(...globs) === undefined) return;
+
+    db.transaction(() => {
+      // Read again under the write lock: another server may have changed the rows meanwhile
+      for (const row of select.all(...globs) as {
+        rowid: number | bigint;
+        text: string;
+        metadata: string | null;
+      }[]) {
+        DatabaseManager.syncFtsRow(
+          schemaName as VectorSchema,
+          row.rowid,
+          row.text,
+          row.metadata,
+          db
+        );
+      }
+    }).immediate();
   }
 
   /**

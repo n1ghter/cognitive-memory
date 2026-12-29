@@ -13,7 +13,6 @@ import {
   computeTermCoverage,
   extractCodeTokens,
   extractMetadataSearchText,
-  fuseReciprocalRank,
   getEmbeddingProvider,
   normalizeBm25,
   porterStem,
@@ -23,7 +22,7 @@ import {
 import { executeMemorySearch } from '../src/tools/search.js';
 import { executeMemoryStore } from '../src/tools/store.js';
 
-describe('Zero-Ollama FTS5 BM25 & Hybrid RRF Retrieval', () => {
+describe('Zero-Ollama FTS5 BM25 & Hybrid Retrieval', () => {
   afterEach(() => {
     delete process.env.EMBEDDING_PROVIDER;
     DatabaseManager.close();
@@ -58,15 +57,11 @@ describe('Zero-Ollama FTS5 BM25 & Hybrid RRF Retrieval', () => {
       expect(tokenizeQuery('the and of').length).toBeGreaterThan(0);
     });
 
-    it('normalizes BM25 and computes term coverage and RRF scores monotonically', () => {
+    it('normalizes BM25 and computes term coverage monotonically', () => {
       expect(normalizeBm25(-5)).toBeGreaterThan(normalizeBm25(-1));
       expect(normalizeBm25(0)).toBe(0);
       expect(computeTermCoverage(['sqlite', 'fts5'], 'SQLite FTS5 BM25 index')).toBe(1);
       expect(computeTermCoverage(['sqlite', 'redis'], 'SQLite FTS5 BM25 index')).toBe(0.5);
-
-      const fused = fuseReciprocalRank(['a', 'b', 'c'], ['b', 'a', 'd']);
-      expect(fused.get('a')?.rrfScore).toBeGreaterThan(fused.get('c')?.rrfScore ?? 0);
-      expect(fused.get('b')?.rrfScore).toBeGreaterThan(fused.get('d')?.rrfScore ?? 0);
     });
   });
 

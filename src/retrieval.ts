@@ -1,4 +1,10 @@
-import { isRussianWord, russianStem } from './russian.js';
+import {
+  extractIndexVariants,
+  foldWord,
+  isHiraganaPair,
+  splitCjkRuns,
+  wordFormMatcher,
+} from './wordforms.js';
 
 export type SearchMode = 'hybrid' | 'bm25' | 'vector';
 export type EmbeddingProvider = 'auto' | 'ollama' | 'none';
@@ -100,18 +106,6 @@ const STOPWORDS = new Set([
   'что',
   'это',
 ]);
-
-// Russian function and question words ignored in search queries only. Deduplication keeps its own
-// list, because words such as "без" or "нет" change what a memory says.
-const RUSSIAN_QUERY_STOPWORDS = new Set(
-  (
-    'а без бы можно надо нужен нужна нужно нужны должен должна должно должны был была были было быть вам вас вот все всё всех вы где да для до его ее её ей ему если есть еще ещё ' +
-    'же за зачем и из или им их к как какая какие каких какого какое какой каком какую ко когда кого кому кто куда ' +
-    'ли либо мне мой моя мы на над нам нас наш наша наше наши не него нее неё нет ни них но ну о об он она они оно ' +
-    'от откуда по под почему при про с сколько со та так также такой там те тем то того тоже той только том тот ты ' +
-    'у уже чего чей чем что чтобы эта эти этих это этого этой этом этот эту я'
-  ).split(' ')
-);
 
 // ============================================================================
 // Deterministic Porter (1980) English Stemmer — aligned with SQLite FTS5 porter
@@ -266,11 +260,6 @@ export function porterStem(input: string): string {
   return w;
 }
 
-/** Stems a lowercase token with the stemmer for its script: Russian for Cyrillic, Porter otherwise. */
-export function stemToken(token: string): string {
-  return isRussianWord(token) ? russianStem(token) : porterStem(token);
-}
-
 // ============================================================================
 // Code-Aware Tokenization & Metadata Text Extraction
 // ============================================================================
@@ -327,12 +316,13 @@ export function splitCodeIdentifier(rawToken: string): string[] {
 /**
  * Extracts expanded code identifier subtokens from a document for the secondary FTS5 `code_tokens` column.
  * Only emits tokens derived from compound identifiers (`camelCase`, `PascalCase`, `snake_case`,
- * `kebab-case`, dotted paths) so normal prose term frequencies are not artificially inflated.
+ * `kebab-case`, dotted paths) so normal prose term frequencies are not artificially inflated,
+ * plus the variants that `unicode61` cannot derive itself (see `extractIndexVariants`).
  */
 export function extractCodeTokens(text: string): string {
   if (!text) return '';
   const matches = text.match(COMPOUND_IDENT_RE) ?? [];
-  const tokens = new Set<string>();
+  const tokens = new Set<string>(extractIndexVariants(text));
 
   for (const raw of matches) {
     const lower = raw.toLowerCase();
@@ -450,6 +440,11 @@ export function getEmbeddingProvider(env: NodeJS.ProcessEnv = process.env): Embe
   return 'auto';
 }
 
+/** Resolves the Ollama model that embeds memories and queries. */
+export function getEmbeddingModel(env: NodeJS.ProcessEnv = process.env): string {
+  return env.EMBEDDING_MODEL || 'qwen3-embedding:8b';
+}
+
 /**
  * Returns true if the error indicates an embedding vector dimension mismatch (must never be swallowed).
  */
@@ -470,7 +465,7 @@ export function isEmbeddingDimensionError(error: unknown): boolean {
  * identifiers alongside split `camelCase`/`PascalCase`/`snake_case`/`kebab-case` parts.
  */
 export function tokenizeQuery(query: string): string[] {
-  const rawWords = query.match(/[\p{L}\p{N}]+(?:[._-][\p{L}\p{N}]+)*/gu) ?? [];
+  const rawWords = splitCjkRuns(query).match(/[\p{L}\p{N}]+(?:[._-][\p{L}\p{N}]+)*/gu) ?? [];
   const expanded: string[] = [];
 
   for (const raw of rawWords) {
@@ -496,9 +491,7 @@ export function tokenizeQuery(query: string): string[] {
   }
 
   const uniqueRaw = [...new Set(expanded)];
-  const filtered = uniqueRaw.filter(
-    (t) => !STOPWORDS.has(t) && !RUSSIAN_QUERY_STOPWORDS.has(t) && t.length > 1
-  );
+  const filtered = uniqueRaw.filter((t) => !STOPWORDS.has(t) && !isHiraganaPair(t) && t.length > 1);
   return filtered.length > 0 ? filtered : uniqueRaw;
 }
 
@@ -506,18 +499,15 @@ export function tokenizeQuery(query: string): string[] {
  * Formats a single normalized token into a syntax-safe SQLite FTS5 MATCH clause.
  * Uses prefix expansion on 5+ char alphabetic tokens so Porter stems also match
  * longer derivational variants (e.g. "formatted"* -> "format"* matches "formatter").
- * Russian words are indexed as stems (see `stemRussianText`), so they are looked up by stem.
+ * Words also match by their shared beginning, which joins word forms in languages other than
+ * English. The prefix finds a few more rows than `termMatchesDoc` accepts; search drops those.
  */
 export function formatFtsTermClause(term: string): string {
-  if (isRussianWord(term)) {
-    const stem = russianStem(term);
-    return stem.length >= 5 ? `"${stem}"*` : `"${stem}"`;
-  }
   const escaped = term.replace(/"/g, '""');
-  if (term.length >= 5 && /^[\p{L}]+$/u.test(term)) {
-    return `"${escaped}"*`;
-  }
-  return `"${escaped}"`;
+  const isLongWord = term.length >= 5 && /^\p{L}+$/u.test(term);
+  const stemClause = isLongWord ? `"${escaped}"*` : `"${escaped}"`;
+  const forms = wordFormMatcher(term);
+  return forms ? `(${stemClause} OR "${forms.prefix}"*)` : stemClause;
 }
 
 /**
@@ -558,6 +548,7 @@ function buildStemmedDocTokens(
 ): {
   exact: Set<string>;
   stems: string[];
+  folded: string[];
 } {
   const combined = [docText, extractCodeTokens(docText), metadataText ?? '']
     .filter(Boolean)
@@ -566,18 +557,20 @@ function buildStemmedDocTokens(
   const exact = new Set<string>(rawTokens);
   const stemSet = new Set<string>();
   for (const t of rawTokens) {
-    stemSet.add(stemToken(t));
+    stemSet.add(porterStem(t));
   }
-  return { exact, stems: [...stemSet] };
+  return { exact, stems: [...stemSet], folded: [...new Set(rawTokens.map(foldWord))] };
 }
 
-function termMatchesDoc(term: string, doc: { exact: Set<string>; stems: string[] }): boolean {
+function termMatchesDoc(
+  term: string,
+  doc: { exact: Set<string>; stems: string[]; folded: string[] }
+): boolean {
   if (doc.exact.has(term)) return true;
-  const stemmedTerm = stemToken(term);
-  // Keep in step with formatFtsTermClause, which decides when FTS5 matches by prefix.
-  const isPrefixEligible = isRussianWord(term)
-    ? stemmedTerm.length >= 5
-    : term.length >= 5 && /^[\p{L}]+$/u.test(term);
+  const forms = wordFormMatcher(term);
+  if (forms && doc.folded.some(forms.matches)) return true;
+  const stemmedTerm = porterStem(term);
+  const isPrefixEligible = term.length >= 5 && /^[\p{L}]+$/u.test(term);
   for (const docStem of doc.stems) {
     if (docStem === stemmedTerm) return true;
     if (isPrefixEligible && stemmedTerm.length >= 4 && docStem.startsWith(stemmedTerm)) {
@@ -688,12 +681,12 @@ export function computePhraseProximityBoost(
 
   // 2. Contiguous stemmed bigram matches (preserving term proximity order)
   if (queryTerms.length >= 2) {
-    const docStems = (lowerDoc.match(/[\p{L}\p{N}]+/gu) ?? []).map(stemToken);
+    const docStems = (lowerDoc.match(/[\p{L}\p{N}]+/gu) ?? []).map(porterStem);
     const docBigrams = new Set<string>();
     for (let i = 0; i < docStems.length - 1; i++) {
       docBigrams.add(`${docStems[i]} ${docStems[i + 1]}`);
     }
-    const queryStems = queryTerms.map(stemToken);
+    const queryStems = queryTerms.map(porterStem);
     let bigramHits = 0;
     const totalBigrams = queryStems.length - 1;
     for (let i = 0; i < totalBigrams; i++) {
@@ -709,10 +702,26 @@ export function computePhraseProximityBoost(
   return Math.min(0.08, boost);
 }
 
+/** How well the words of a query match one memory. */
+export interface WordMatch extends IdfCoverageResult {
+  /** Bounded BM25 score, see `normalizeBm25`. */
+  bm25Score: number;
+}
+
 export interface LexicalConfidenceContext {
-  matchedCount?: number;
-  maxMatchedIdf?: number;
-  totalDocs?: number;
+  queryTermCount: number;
+  threshold: number;
+  totalDocs: number;
+}
+
+/** Scales the gates gently when callers override the default 0.6 threshold. */
+function gateRatio(threshold: number): number {
+  return Math.max(0.5, Math.min(1.5, threshold / 0.6));
+}
+
+/** Coverage that is convincing on its own, whatever the BM25 score says. */
+function highCoverageGate(threshold: number): number {
+  return Math.min(0.95, 0.45 * gateRatio(threshold));
 }
 
 /**
@@ -721,101 +730,164 @@ export interface LexicalConfidenceContext {
  * cleanly while negative queries sharing only generic corpus words still abstain at 100%.
  */
 export function isLexicalConfident(
-  bm25Score: number,
-  coverage: number,
-  queryTermCount: number,
-  threshold: number,
-  context: LexicalConfidenceContext = {}
+  { bm25Score, coverage, matchedCount, maxMatchedIdf }: WordMatch,
+  { queryTermCount, threshold, totalDocs }: LexicalConfidenceContext
 ): boolean {
   if (threshold <= 0) return true;
   if (queryTermCount <= 1) {
     return coverage >= 1;
   }
 
-  // Scale thresholds gently relative to the default 0.6 threshold when callers override it
-  const ratio = Math.max(0.5, Math.min(1.5, threshold / 0.6));
-  const highCovGate = Math.min(0.95, 0.45 * ratio);
+  const ratio = gateRatio(threshold);
   const midCovGate = Math.min(0.85, 0.28 * ratio);
-  const rareCovGate = Math.min(0.75, 0.2 * ratio);
+  // A single word has to carry more of the query than several words together
+  const rareCovGate = Math.min(0.75, (matchedCount >= 2 ? 0.2 : 0.22) * ratio);
 
   // High IDF coverage passes even on tiny (1-3 row) corpora where Okapi BM25 IDF is near zero
-  if (coverage >= highCovGate) return true;
+  if (coverage >= highCoverageGate(threshold)) return true;
 
   // Moderate IDF coverage with meaningful BM25 signal
   if (coverage >= midCovGate && bm25Score >= 0.28 * ratio) return true;
 
   // Rare discriminator rescue: strong BM25 + either >= 2 matched terms OR a genuinely rare corpus term
-  const matchedCount = context.matchedCount ?? 0;
-  const maxMatchedIdf = context.maxMatchedIdf ?? 0;
-  const totalDocs = context.totalDocs ?? 0;
   const rareIdfFloor = totalDocs >= 10 ? Math.log(1 + totalDocs / 4) : 1.4;
-
-  if (
+  return (
     coverage >= rareCovGate &&
     bm25Score >= 0.45 * ratio &&
     (matchedCount >= 2 || maxMatchedIdf >= rareIdfFloor)
-  ) {
-    return true;
-  }
-
-  return false;
-}
-
-// ============================================================================
-// Reciprocal Rank Fusion (RRF)
-// ============================================================================
-
-export interface RrfRankEntry {
-  rrfScore: number;
-  bm25Rank?: number;
-  vecRank?: number;
+  );
 }
 
 /**
- * Combines two ranked candidate lists using Reciprocal Rank Fusion (RRF),
- * normalized to [0, 1] relative to the maximum possible rank-1 score.
+ * Picks the word matches worth returning when no embedding can judge them. Once a memory contains
+ * several words that make up much of the query, memories that share just one minor word with the
+ * query are noise, so they are dropped.
  */
-export function fuseReciprocalRank(
-  bm25Keys: string[],
-  vecKeys: string[],
-  k: number = 60,
-  weights: { bm25?: number; vec?: number } = {}
-): Map<string, RrfRankEntry> {
-  const wBm25 = weights.bm25 ?? 1.0;
-  const wVec = weights.vec ?? 1.0;
+export function selectConfidentMatches<T extends { words: WordMatch }>(
+  rows: T[],
+  context: LexicalConfidenceContext
+): T[] {
+  const confident = rows.filter((row) => isLexicalConfident(row.words, context));
+  if (context.threshold <= 0) return confident;
 
-  const hasBm25 = bm25Keys.length > 0;
-  const hasVec = vecKeys.length > 0;
-  const maxTheoretical = ((hasBm25 ? wBm25 : 0) + (hasVec ? wVec : 0)) / (k + 1);
+  const highCoverage = highCoverageGate(context.threshold);
+  const hasBroadMatch = confident.some(
+    ({ words }) => words.matchedCount >= 2 && words.coverage >= highCoverage
+  );
+  if (!hasBroadMatch) return confident;
+  return confident.filter(({ words }) => words.matchedCount >= 2 || words.coverage >= highCoverage);
+}
 
-  const scores = new Map<string, RrfRankEntry>();
+// ============================================================================
+// Relevance: Embedding Similarity Above The Query's Background + Word Coverage
+// ============================================================================
 
-  bm25Keys.forEach((key, idx) => {
-    const rank = idx + 1;
-    const raw = wBm25 / (k + rank);
-    scores.set(key, {
-      rrfScore: maxTheoretical > 0 ? raw / maxTheoretical : 0,
-      bm25Rank: rank,
-    });
-  });
+/** How much a memory that contains every query word gains over one that contains none. */
+const WORD_MATCH_WEIGHT = 0.2;
 
-  vecKeys.forEach((key, idx) => {
-    const rank = idx + 1;
-    const raw = wVec / (k + rank);
-    const normalizedAdd = maxTheoretical > 0 ? raw / maxTheoretical : 0;
-    const existing = scores.get(key);
-    if (existing) {
-      existing.rrfScore += normalizedAdd;
-      existing.vecRank = rank;
-    } else {
-      scores.set(key, {
-        rrfScore: normalizedAdd,
-        vecRank: rank,
-      });
-    }
-  });
+/** Converts the caller's `threshold` (default 0.6) into the lowest accepted relevance (0.36). */
+const RELEVANCE_PER_THRESHOLD = 0.6;
 
-  return scores;
+/** Stands in for the similarity of a memory without a usable vector, per unit of word coverage. */
+const GAIN_WITHOUT_VECTOR = 0.6;
+
+/** The most similar memories may be answers, so at least this many stay out of the background. */
+const MIN_POSSIBLE_ANSWERS = 3;
+
+/**
+ * Two real texts score at least this much in every embedding model we measured. Anything lower
+ * means that the vector does not describe the text: it is random, or comes from another model.
+ */
+export const MIN_COMPARABLE_SIMILARITY = 0.05;
+
+/** Multilingual models whose similarity was reliable in every language of the evals. */
+const MEASURED_MULTILINGUAL_MODELS = /qwen3-embedding|embeddinggemma|granite-embedding:278m/i;
+const LATIN_ONLY_RE = /^[\p{Script=Latin}\P{L}]*$/u;
+
+/**
+ * Tells whether a low similarity may overrule a word match. English models such as
+ * `nomic-embed-text` place all Russian or Chinese texts close together, so for queries in other
+ * scripts only the measured multilingual models may.
+ */
+export function canOverruleWords(query: string, embeddingModel: string): boolean {
+  return LATIN_ONLY_RE.test(query) || MEASURED_MULTILINGUAL_MODELS.test(embeddingModel);
+}
+
+export interface SimilarityTotals {
+  /** Number of searched memories that have a vector. */
+  vectors: number;
+  /** How many of them reach `MIN_COMPARABLE_SIMILARITY`. */
+  comparable: number;
+  /** Sum of the comparable similarities. */
+  sum: number;
+}
+
+/**
+ * Estimates how similar a query is to memories that do not answer it: the mean similarity over all
+ * searched memories except the top ones. Embedding models and languages differ widely here (from
+ * about 0.2 to 0.7), so the same raw similarity can mean a direct hit or nothing at all.
+ *
+ * @param topSimilarities The highest similarities in descending order.
+ * @returns The background, or null when too few memories are left to estimate it, or when most
+ * vectors are not comparable with the query, for example after switching the embedding model.
+ */
+export function estimateBackground(
+  { vectors, comparable, sum }: SimilarityTotals,
+  topSimilarities: number[]
+): number | null {
+  const tenth = Math.min(Math.floor(comparable / 10), topSimilarities.length);
+  const possibleAnswers = Math.max(MIN_POSSIBLE_ANSWERS, tenth);
+  if (comparable <= possibleAnswers || comparable < vectors / 2) return null;
+  const answersSum = topSimilarities.slice(0, possibleAnswers).reduce((total, s) => total + s, 0);
+  return (sum - answersSum) / (comparable - possibleAnswers);
+}
+
+export interface RelevanceInput {
+  /** Cosine similarity to the query, or undefined for a memory stored without a vector. */
+  similarity: number | undefined;
+  /** Result of `estimateBackground`. */
+  background: number | null;
+  /** IDF-weighted share of the query words found in the memory. */
+  coverage: number;
+  /** Whether `selectConfidentMatches` picked the memory. */
+  lexicalConfident: boolean;
+  /** Result of `canOverruleWords`. */
+  overrulesWords: boolean;
+}
+
+/**
+ * Scores a memory for hybrid and vector search and decides whether it is worth returning.
+ *
+ * The score is the similarity gained over the query's background, as a share of the largest
+ * possible gain, plus a bonus for matching words. One threshold therefore fits every model and
+ * language, and a word in common no longer lets an unrelated memory through. A memory that
+ * contains every query word is accepted unless its meaning is further away than the background,
+ * which keeps exact lookups such as `PAY-402` or a port number working. Where the vectors cannot
+ * judge, word matches are accepted as in a search without a model.
+ */
+export function scoreRelevance(
+  { similarity, background, coverage, lexicalConfident, overrulesWords }: RelevanceInput,
+  threshold: number
+): { relevance: number; accepted: boolean } {
+  const wordBonus = WORD_MATCH_WEIGHT * coverage;
+
+  if (background === null) {
+    const accepted = threshold <= 0 || (similarity ?? 0) >= threshold || lexicalConfident;
+    return { relevance: (similarity ?? 0) + wordBonus, accepted };
+  }
+  if (similarity === undefined || similarity < MIN_COMPARABLE_SIMILARITY) {
+    const relevance = GAIN_WITHOUT_VECTOR * coverage + wordBonus;
+    return { relevance, accepted: threshold <= 0 || lexicalConfident };
+  }
+
+  const gain = (similarity - background) / Math.max(1 - background, Number.EPSILON);
+  const relevance = gain + wordBonus;
+  const accepted =
+    threshold <= 0 ||
+    relevance >= threshold * RELEVANCE_PER_THRESHOLD ||
+    (coverage > 0.999 && gain >= 0) ||
+    (lexicalConfident && !overrulesWords);
+  return { relevance, accepted };
 }
 
 // ============================================================================

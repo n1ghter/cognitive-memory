@@ -1,5 +1,7 @@
+import { getEmbeddingModel } from './retrieval.js';
+
 const OLLAMA_URL = process.env.OLLAMA_URL || 'http://127.0.0.1:11434';
-const EMBEDDING_MODEL = process.env.EMBEDDING_MODEL || 'qwen3-embedding:8b';
+const EMBEDDING_MODEL = getEmbeddingModel();
 const OLLAMA_TIMEOUT_MS = Number(process.env.OLLAMA_TIMEOUT_MS) || 10_000;
 
 /**
