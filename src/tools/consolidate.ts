@@ -1,253 +1,154 @@
 import { DatabaseManager, generateId } from '../db.js';
-import { OllamaClient } from '../ollama.js';
-import { areLexicallyDuplicate, getEmbeddingProvider } from '../retrieval.js';
-import { executeMemoryStore } from './store.js';
+import { areLexicallyDuplicate, hasFactConflict } from '../retrieval.js';
+
+const MAX_SUGGESTIONS = 10;
 
 interface MemoryRecord {
   id: string;
   rowid: number;
   text: string;
   importance: number;
-  last_accessed_at: string;
   metadata: any;
-  embedding: number[] | null;
+  embedding: Buffer | null;
+}
+
+export interface MergeSuggestion {
+  a: { id: string; text: string };
+  b: { id: string; text: string };
 }
 
 /**
- * Execute memory consolidation ("Auto Dream") on the database.
+ * Execute memory consolidation ("Auto Dream") on the project database.
  *
- * Performs time-decay pruning and near-duplicate merging across active memories.
- * Works with zero external dependencies (lexical Jaccard + conflict-guarded merge)
- * and optionally upgrades synthesis via Ollama LLM when reachable.
+ * Only memories with the same text (ignoring white space) and the same profile are merged. Similar
+ * wording does not prove the same meaning ("cache on" / "cache off"), so other near-duplicates are
+ * returned as suggestions for the caller to decide, and nothing is changed about them.
+ * `decayed_or_updated` and `pruned` are always 0 and remain only for compatibility.
+ *
+ * @param options.suggest Set to false to skip the pairwise similarity scan (used by hooks).
  */
-export async function executeMemoryConsolidate(): Promise<{
+export async function executeMemoryConsolidate(options: { suggest?: boolean } = {}): Promise<{
   success: boolean;
   decayed_or_updated: number;
   pruned: number;
   merged?: number;
+  suggestions?: MergeSuggestion[];
   status: string;
 }> {
   const db = DatabaseManager.getInstance();
   const hasVectors = DatabaseManager.getVectorDimension('main') !== null;
+  const base = { success: true, decayed_or_updated: 0, pruned: 0 };
 
-  const activeRecords = (
-    hasVectors
-      ? db
-          .prepare(
-            `SELECT m.id, m.rowid, m.text, m.importance, m.last_accessed_at, m.metadata, v.embedding
-             FROM memory m
-             LEFT JOIN main.vec_memory v ON m.rowid = v.rowid
-             WHERE m.is_active = 1 AND m.valid_until IS NULL`
-          )
-          .all()
-      : db
-          .prepare(
-            `SELECT m.id, m.rowid, m.text, m.importance, m.last_accessed_at, m.metadata, NULL AS embedding
-             FROM memory m
-             WHERE m.is_active = 1 AND m.valid_until IS NULL`
-          )
-          .all()
-  ) as any[];
+  const readActive = () =>
+    (
+      db
+        .prepare(
+          `SELECT m.id, m.rowid, m.text, m.importance, m.metadata, ${hasVectors ? 'v.embedding' : 'NULL AS embedding'}
+         FROM main.memory m
+         ${hasVectors ? 'LEFT JOIN main.vec_memory v ON m.rowid = v.rowid' : ''}
+         WHERE m.is_active = 1 AND m.valid_until IS NULL
+         ORDER BY m.rowid`
+        )
+        .all() as any[]
+    ).map((mem): MemoryRecord => {
+      let metadata = {};
+      try {
+        metadata = JSON.parse(mem.metadata) ?? {};
+      } catch (_e) {}
+      return { ...mem, metadata };
+    });
 
-  if (activeRecords.length === 0) {
-    return {
-      success: true,
-      decayed_or_updated: 0,
-      pruned: 0,
-      status: 'No memories to consolidate',
-    };
+  let result: ReturnType<typeof mergeIdentical>;
+  try {
+    result = mergeIdentical(readActive);
+  } catch (err) {
+    // The merge is one transaction, so a failure leaves every memory as it was
+    console.error('Consolidate err:', err);
+    return { ...base, success: false, merged: 0, status: 'Deduplication failed' };
   }
-
-  console.error('activeRecords length:', activeRecords.length);
-
-  let prunedCount = 0;
-  let updatedCount = 0;
-  const remainingMemories: MemoryRecord[] = [];
-  const lambda = 0.004;
-  const now = Date.now();
-
-  db.transaction(() => {
-    for (const mem of activeRecords) {
-      const elapsedHours = Math.max(0, (now - new Date(mem.last_accessed_at).getTime()) / 3600000);
-      const newImportance = mem.importance * Math.exp(-lambda * elapsedHours);
-      if (newImportance < 0.25) {
-        db.prepare('UPDATE memory SET is_active = 0, importance = 0.0 WHERE id = ?').run(mem.id);
-        prunedCount++;
-      } else {
-        db.prepare('UPDATE memory SET importance = ? WHERE id = ?').run(newImportance, mem.id);
-        updatedCount++;
-        let parsedMetadata = {};
-        try {
-          parsedMetadata = JSON.parse(mem.metadata);
-        } catch (_e) {}
-
-        let embedding: number[] | null = null;
-        if (mem.embedding) {
-          const floatArray = new Float32Array(
-            mem.embedding.buffer,
-            mem.embedding.byteOffset,
-            mem.embedding.byteLength / Float32Array.BYTES_PER_ELEMENT
-          );
-          embedding = Array.from(floatArray);
-        }
-
-        remainingMemories.push({
-          ...mem,
-          metadata: parsedMetadata,
-          importance: newImportance,
-          embedding,
-        });
-      }
-    }
-  })();
-
-  const mergedCount = await runBackgroundDeduplication(remainingMemories, hasVectors).catch(
-    (err) => {
-      console.error(err);
-      return 0;
-    }
-  );
-
+  const { remaining, merged } = result;
+  if (remaining.length === 0) {
+    return { ...base, status: 'No memories to consolidate' };
+  }
   return {
-    success: true,
-    decayed_or_updated: updatedCount,
-    pruned: prunedCount,
-    merged: mergedCount,
-    status: 'Deduplication running in background',
+    ...base,
+    merged,
+    ...(options.suggest === false ? {} : { suggestions: findSuggestions(remaining, hasVectors) }),
+    status: 'Deduplication complete',
   };
 }
 
-/**
- * Deterministic zero-LLM synthesis fallback: retains the richer/longer factual statement.
- */
-function deterministicMergeText(a: string, b: string): string {
-  const cleanA = a.trim();
-  const cleanB = b.trim();
-  return cleanB.length > cleanA.length ? cleanB : cleanA;
+/** Profiles are isolated from each other in search, so memories of different ones never match. */
+function profileOf(memory: MemoryRecord): string {
+  return memory.metadata.profile ?? 'user';
 }
 
-async function runBackgroundDeduplication(
-  memories: MemoryRecord[],
-  hasVectors: boolean
-): Promise<number> {
+/** Keeps the oldest memory of each group with the same text and marks the others as superseded. */
+function mergeIdentical(readActive: () => MemoryRecord[]): {
+  remaining: MemoryRecord[];
+  merged: number;
+} {
   const db = DatabaseManager.getInstance();
-  const provider = getEmbeddingProvider();
+  const kept = new Map<string, MemoryRecord>();
+  let merged = 0;
 
-  let mergedCount = 0;
-  const processedIds = new Set<string>();
+  db.transaction(() => {
+    // Read under the lock: another server may delete one of the copies before we get it
+    for (const mem of readActive()) {
+      const key = `${profileOf(mem)}\n${mem.text.trim().replace(/\s+/g, ' ')}`;
+      const keep = kept.get(key);
+      if (!keep) {
+        kept.set(key, mem);
+        continue;
+      }
 
-  for (let i = 0; i < memories.length; i++) {
-    if (mergedCount >= 3) break;
-    const memA = memories[i];
-    if (processedIds.has(memA.id)) continue;
+      // Newer values win, as when the same text is stored again
+      keep.metadata = { ...keep.metadata, ...mem.metadata };
+      keep.importance = Math.max(keep.importance, mem.importance);
+      db.prepare(
+        `UPDATE main.memory SET metadata = ?, importance = ?, updated_at = CURRENT_TIMESTAMP
+         WHERE id = ?`
+      ).run(JSON.stringify(keep.metadata), keep.importance, keep.id);
+      DatabaseManager.syncFtsRow('main', keep.rowid, keep.text, keep.metadata, db);
+      db.prepare(
+        `UPDATE main.memory
+         SET is_active = 0, valid_until = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP,
+             superseded_by = ?
+         WHERE id = ?`
+      ).run(keep.id, mem.id);
+      db.prepare(
+        'INSERT INTO main.edges (id, source_id, target_id, relation_type) VALUES (?, ?, ?, ?)'
+      ).run(generateId(), keep.id, mem.id, 'consolidated_from');
+      merged++;
+    }
+  }).immediate();
 
-    // 1. Gather candidate duplicates via vector cosine distance (if available) + zero-LLM lexical detector
-    const candidateMap = new Map<
-      string,
-      { id: string; text: string; importance: number; metadata: any }
-    >();
+  return { remaining: [...kept.values()], merged };
+}
 
-    if (hasVectors && memA.embedding) {
-      const floatArray = new Float32Array(memA.embedding);
-      const vectorMatches = db
+/** Lists pairs that look alike by wording or embedding, without changing them. */
+function findSuggestions(memories: MemoryRecord[], hasVectors: boolean): MergeSuggestion[] {
+  const db = DatabaseManager.getInstance();
+  const closeTo = hasVectors
+    ? db
         .prepare(
-          `SELECT m.id, m.text, m.importance, m.metadata,
-                  (1.0 - vec_distance_cosine(v.embedding, ?)) AS similarity
-           FROM memory m
-           JOIN main.vec_memory v ON m.rowid = v.rowid
-           WHERE m.is_active = 1 AND m.valid_until IS NULL AND m.id != ?
-             AND vec_distance_cosine(v.embedding, ?) <= 0.08
-           ORDER BY similarity DESC`
+          'SELECT rowid FROM main.vec_memory WHERE rowid > ? AND vec_distance_cosine(embedding, ?) <= 0.08'
         )
-        .all(floatArray, memA.id, floatArray) as any[];
-      for (const m of vectorMatches) {
-        let bMeta = {};
-        try {
-          bMeta = JSON.parse(m.metadata);
-        } catch (_e) {}
-        candidateMap.set(m.id, {
-          id: m.id,
-          text: m.text,
-          importance: m.importance,
-          metadata: bMeta,
-        });
-      }
-    }
+        .pluck()
+    : null;
+  const suggestions: MergeSuggestion[] = [];
 
-    // Zero-LLM lexical near-duplicate scan across remaining memories
-    for (let j = i + 1; j < memories.length; j++) {
-      const memB = memories[j];
-      if (processedIds.has(memB.id) || candidateMap.has(memB.id)) continue;
-      if (areLexicallyDuplicate(memA.text, memB.text)) {
-        candidateMap.set(memB.id, {
-          id: memB.id,
-          text: memB.text,
-          importance: memB.importance,
-          metadata: memB.metadata,
-        });
-      }
-    }
-
-    for (const memB of candidateMap.values()) {
-      if (processedIds.has(memB.id)) continue;
-      let mergedText: string | null = null;
-      let synthesisMode: 'llm' | 'deterministic' = 'deterministic';
-
-      if (provider !== 'none') {
-        try {
-          mergedText = await OllamaClient.generateText(
-            `Memory 1: "${memA.text}"\nMemory 2: "${memB.text}"`,
-            'You are a memory consolidation assistant. Merge the memories into one clear factual statement.'
-          );
-          synthesisMode = 'llm';
-        } catch (err) {
-          console.error('Consolidate err:', err);
-          if (provider === 'ollama') {
-            continue;
-          }
-          // Auto-Dream fallback: merge deterministically without requiring Ollama
-          mergedText = deterministicMergeText(memA.text, memB.text);
-        }
-      } else {
-        mergedText = deterministicMergeText(memA.text, memB.text);
-      }
-
-      if (!mergedText) continue;
-
-      try {
-        const storeResult = await executeMemoryStore({
-          text: mergedText,
-          metadata: {
-            ...memA.metadata,
-            ...memB.metadata,
-            consolidated_from: [memA.id, memB.id],
-            consolidation_mode: synthesisMode,
-          },
-          importance: Math.min(1.0, Math.max(memA.importance, memB.importance) + 0.1),
-        });
-
-        db.transaction(() => {
-          db.prepare(
-            `UPDATE memory
-             SET is_active = 0, importance = 0.0, valid_until = CURRENT_TIMESTAMP, superseded_by = ?
-             WHERE id IN (?, ?)`
-          ).run(storeResult.record.id, memA.id, memB.id);
-          db.prepare(
-            'INSERT INTO edges (id, source_id, target_id, relation_type) VALUES (?, ?, ?, ?)'
-          ).run(generateId(), storeResult.record.id, memA.id, 'consolidated_from');
-          db.prepare(
-            'INSERT INTO edges (id, source_id, target_id, relation_type) VALUES (?, ?, ?, ?)'
-          ).run(generateId(), storeResult.record.id, memB.id, 'consolidated_from');
-        })();
-
-        processedIds.add(memA.id).add(memB.id);
-        mergedCount++;
-        break;
-      } catch (err) {
-        console.error('Consolidate err:', err);
-      }
+  for (const [i, a] of memories.entries()) {
+    const close = new Set(closeTo && a.embedding ? closeTo.all(a.rowid, a.embedding) : []);
+    for (const b of memories.slice(i + 1)) {
+      if (profileOf(a) !== profileOf(b)) continue;
+      const similar =
+        (close.has(b.rowid) && !hasFactConflict(a.text, b.text)) ||
+        areLexicallyDuplicate(a.text, b.text);
+      if (!similar) continue;
+      suggestions.push({ a: { id: a.id, text: a.text }, b: { id: b.id, text: b.text } });
+      if (suggestions.length === MAX_SUGGESTIONS) return suggestions;
     }
   }
-
-  return mergedCount;
+  return suggestions;
 }

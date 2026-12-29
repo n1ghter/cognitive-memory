@@ -30,11 +30,21 @@ export interface HttpMcpAppHandle {
 }
 
 /**
- * Returns true if the given bind host is a loopback address.
+ * Returns true if the given bind host or HTTP Hostname is a loopback address.
+ * Handles bracketed IPv6 (`[::1]`), FQDN trailing dot (`localhost.`), and IPv4-mapped IPv6 (`::ffff:127.0.0.1`).
  */
 export function isLoopbackHost(host: string): boolean {
-  const normalized = host.trim().toLowerCase();
-  return normalized === '127.0.0.1' || normalized === 'localhost' || normalized === '::1';
+  let normalized = host.trim().toLowerCase();
+  if (normalized.startsWith('[') && normalized.endsWith(']')) {
+    normalized = normalized.slice(1, -1);
+  }
+  normalized = normalized.replace(/\.$/, '');
+  return (
+    normalized === '127.0.0.1' ||
+    normalized === 'localhost' ||
+    normalized === '::1' ||
+    normalized === '::ffff:127.0.0.1'
+  );
 }
 
 /**

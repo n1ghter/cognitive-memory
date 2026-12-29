@@ -27,7 +27,7 @@ Native auto-memory in Claude Code, Cursor, Antigravity, and Windsurf locks your 
 - **Temporal Supersession & Bounded 1–2 Hop Graph:** Pass `supersedes` on `memory_store` so updated facts cleanly replace outdated ones (`100%` contradiction resolution, `0%` stale leaks) while preserving history (`includeSuperseded: true`). Enable `includeGraph: true` (`graphDepth: 1 | 2`) to fetch directly linked context and external `grounded_in` pointers in a single call.
 - **Cross-Tool Portability:** One memory store usable simultaneously from Antigravity, Claude Code, Claude Desktop, Cursor, Windsurf, Copilot, and OpenCode (`npx -y @cemised/cognitive-memory setup`).
 - **Federated Scopes (`local` | `global` | `all`) & 3-Tier Profiles (`user` | `working` | `agent_core`):** Isolate project context while sharing user-wide conventions globally.
-- **Zero-LLM "Auto Dream" Consolidation:** Time-decay pruning and conflict-guarded lexical deduplication that run with zero LLM required (optionally upgrading to Ollama synthesis when online).
+- **Zero-LLM "Auto Dream" Consolidation:** Conflict-guarded lexical deduplication that never discards memories because of age and runs without any LLM.
 - **Hardened Transports & Continuous Eval Harness:** Stdio default + loopback-first SSE mode (localhost CORS, timing-safe Bearer auth required for remote bind), plus `pnpm verify` and `evals/` benchmarking BM25 vs. Vector vs. Hybrid RRF, distractor noise, and temporal contradictions.
 
 ---
@@ -38,7 +38,7 @@ Native auto-memory in Claude Code, Cursor, Antigravity, and Windsurf locks your 
 
 - Node.js **v24+**
 - `pnpm` **v9+** (for building from source)
-- **Optional** [Ollama](https://ollama.com/) on port `11434` to enable dense hybrid embeddings & LLM consolidation synthesis (completely optional — set `EMBEDDING_PROVIDER=none` for explicit lexical-only mode, or leave default `auto` for automatic fallback):
+- **Optional** [Ollama](https://ollama.com/) on port `11434` to enable dense hybrid embeddings (completely optional — set `EMBEDDING_PROVIDER=none` for explicit lexical-only mode, or leave default `auto` for automatic fallback):
 
   ```bash
   ollama pull qwen3-embedding:8b
@@ -91,9 +91,9 @@ By default `--sse` binds strictly to `127.0.0.1:3000`. Binding to a non-loopback
 | `memory_relate`      | Create a typed graph edge between two memory nodes or link a memory to an external `obsidian://` / `vault://` URI (`grounded_in`, `references`).                                                                    |
 | `memory_sync`        | Bidirectional sync between local Markdown/Obsidian notes and SQLite.                                                                                                                                                |
 | `memory_export`      | Export memories (active or `includeSuperseded: true`) and graph relations to Markdown files.                                                                                                                        |
-| `memory_reindex`     | Wipe and rebuild the local SQLite FTS5 + optional vector index losslessly from canonical Markdown files (`cognitive-memory reindex`).                                                                               |
-| `memory_consolidate` | "Auto Dream" time-decay pruning and near-duplicate merging (zero-LLM fallback or optional Ollama synthesis).                                                                                                        |
-| `memory_delete`      | Soft-delete (default) or hard-purge a specific memory record.                                                                                                                                                       |
+| `memory_reindex`     | Wipe and rebuild the local SQLite FTS5 + optional vector index from canonical Markdown files (`cognitive-memory reindex`). Refuses to run if an active memory has no note or an outdated one, unless `force` is set.                                                            |
+| `memory_consolidate` | "Auto Dream" merging of identical memories, never age-based removal; similar pairs are only suggested.                                                                                                        |
+| `memory_delete`      | Soft-delete (default) or hard-purge a specific memory record, local or global.                                                                                                                                                       |
 | `memory_clear_all`   | Wipe all local memories, vectors, and edges (`confirm: true` required).                                                                                                                                             |
 
 ---

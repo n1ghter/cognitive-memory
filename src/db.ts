@@ -183,6 +183,18 @@ export class DatabaseManager {
         embedding BLOB NOT NULL,
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP
       );
+
+      CREATE TABLE IF NOT EXISTS ${schemaName}.deleted_memory (
+        id TEXT PRIMARY KEY,
+        deleted_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        is_hard INTEGER DEFAULT 0
+      );
+
+      CREATE TABLE IF NOT EXISTS ${schemaName}.vault_note (
+        path TEXT PRIMARY KEY,
+        exported_at INTEGER,
+        relations TEXT NOT NULL
+      );
     `);
 
     // Always-on SQLite FTS5 (BM25) lexical index with Porter stemming, code-aware tokens & weighted metadata
@@ -241,12 +253,44 @@ export class DatabaseManager {
       `ALTER TABLE ${schemaName}.memory ADD COLUMN valid_until DATETIME`,
       `ALTER TABLE ${schemaName}.memory ADD COLUMN superseded_by TEXT`,
       `ALTER TABLE ${schemaName}.edges ADD COLUMN is_external INTEGER DEFAULT 0`,
+      `ALTER TABLE ${schemaName}.deleted_memory ADD COLUMN is_hard INTEGER DEFAULT 0`,
     ]) {
       try {
         db.exec(ddl);
       } catch (_e) {
         // Column already exists or table doesn't exist yet
       }
+    }
+  }
+
+  /**
+   * Finds which database holds a memory, accepting ids with or without the `memory:` prefix.
+   *
+   * @param id The memory id as given by the caller.
+   * @returns The schema and the stored id, or null if neither database has it. Local wins over global.
+   */
+  public static findMemory(id: string): { schema: VectorSchema; id: string } | null {
+    const db = DatabaseManager.getInstance();
+    for (const schema of scopeToSchemas('all')) {
+      const row = db
+        .prepare(`SELECT id FROM ${schema}.memory WHERE id IN (?, ?, ?) LIMIT 1`)
+        .get(id, normalizeRecordId(id), `memory:${id}`) as { id: string } | undefined;
+      if (row) {
+        return { schema, id: row.id };
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Removes the vector stored under a rowid. SQLite reuses the rowid of a deleted newest row,
+   * so a vector left behind would block the next insert or be attached to an unrelated memory.
+   */
+  public static deleteVector(schema: VectorSchema, rowid: number | bigint): void {
+    if (DatabaseManager.getVectorDimension(schema) !== null) {
+      DatabaseManager.getInstance()
+        .prepare(`DELETE FROM ${schema}.vec_memory WHERE rowid = ?`)
+        .run(BigInt(rowid));
     }
   }
 
@@ -273,12 +317,7 @@ export class DatabaseManager {
    * Populates all rows in `fts_memory` from `memory` for the given schema with code-aware and metadata tokens.
    */
   private static populateFtsTable(db: Database.Database, schemaName: string): void {
-    const rows = db.prepare(`SELECT rowid, text, metadata FROM ${schemaName}.memory`).all() as {
-      rowid: number | bigint;
-      text: string;
-      metadata: string | null;
-    }[];
-
+    const selectRows = db.prepare(`SELECT rowid, text, metadata FROM ${schemaName}.memory`);
     const delAll = db.prepare(`DELETE FROM ${schemaName}.fts_memory`);
     const ins = db.prepare(
       `INSERT INTO ${schemaName}.fts_memory(rowid, text, code_tokens, metadata_text) VALUES (?, ?, ?, ?)`
@@ -286,7 +325,12 @@ export class DatabaseManager {
 
     const tx = db.transaction(() => {
       delAll.run();
-      for (const row of rows) {
+      // Read inside the transaction: another server may write between a read and the lock
+      for (const row of selectRows.all() as {
+        rowid: number | bigint;
+        text: string;
+        metadata: string | null;
+      }[]) {
         ins.run(
           row.rowid,
           row.text,
@@ -295,7 +339,7 @@ export class DatabaseManager {
         );
       }
     });
-    tx();
+    tx.immediate();
   }
 
   /**
@@ -355,8 +399,10 @@ export class DatabaseManager {
       throw new Error(
         `Embedding dimension mismatch: ${database} stores ${existing}-dimensional vectors, ` +
           `but the embedding model (EMBEDDING_MODEL) returned ${dimension} dimensions. ` +
-          'Switch EMBEDDING_MODEL back to the model this database was built with, or re-embed your memories: ' +
-          'run memory_export, then memory_clear_all, then memory_sync with the new model.'
+          'Switch EMBEDDING_MODEL back to the model this database was built with' +
+          (schema === 'global'
+            ? '.'
+            : ', or re-embed your memories: run memory_export, then memory_reindex with the new model.')
       );
     }
     DatabaseManager.verifiedDimensions.set(schema, dimension);
@@ -369,6 +415,11 @@ export class DatabaseManager {
    */
   public static dropVectorTable(schema: VectorSchema = 'main'): void {
     DatabaseManager.getInstance().exec(`DROP TABLE IF EXISTS ${schema}.vec_memory`);
+    DatabaseManager.forgetVectorDimension(schema);
+  }
+
+  /** Makes the next vector write check the table again, e.g. after a rollback restored it. */
+  public static forgetVectorDimension(schema: VectorSchema = 'main'): void {
     DatabaseManager.verifiedDimensions.delete(schema);
   }
 

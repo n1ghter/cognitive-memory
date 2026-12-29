@@ -28,64 +28,45 @@ describe('Memory Consolidate', () => {
     await executeMemoryStore({ text: 'Not enough 1' });
     const res = await executeMemoryConsolidate();
     expect(res.success).toBe(true);
-    expect(res.status).toBe('Deduplication running in background');
+    expect(res.status).toBe('Deduplication complete');
   });
 
-  it('should consolidate active memories', async () => {
-    await executeMemoryStore({ text: 'Memory A about cats' });
-    await executeMemoryStore({ text: 'Memory B about cats' });
-    await executeMemoryStore({ text: 'Memory C about cats' });
+  /** Adds a second row with the same text, as an import from another vault can. */
+  const insertCopy = (id: string, text: string, metadata = '{}', importance = 0.9) =>
+    DatabaseManager.getInstance()
+      .prepare('INSERT INTO memory (id, text, metadata, importance) VALUES (?, ?, ?, ?)')
+      .run(id, text, metadata, importance);
 
-    const res = await executeMemoryConsolidate();
-    expect(res.success).toBe(true);
+  it('merges only memories with the same text and profile', async () => {
+    const { record } = await executeMemoryStore({ text: 'Two cats', metadata: { a: 1 } });
+    insertCopy('copy', ' Two  cats ', '{"b":2}');
+    insertCopy('other-profile', 'Two cats', '{"profile":"agent_core"}');
 
-    const db = DatabaseManager.getInstance();
-    const rows = db
-      .prepare('SELECT id, is_active FROM memory WHERE text LIKE ?')
-      .all('%Consolidated memory%') as any[];
-    // At least one memory was consolidated
-    expect(rows.length).toBeGreaterThanOrEqual(1);
-    expect(rows.some((r) => r.is_active === 1)).toBe(true);
+    expect(await executeMemoryConsolidate()).toMatchObject({ success: true, merged: 1 });
+    const rows = DatabaseManager.getInstance()
+      .prepare(
+        'SELECT id, is_active, superseded_by, importance, metadata FROM memory ORDER BY rowid'
+      )
+      .all() as any[];
+    expect(rows.map((r) => [r.id, r.is_active, r.superseded_by])).toEqual([
+      [record.id, 1, null],
+      ['copy', 0, record.id],
+      ['other-profile', 1, null],
+    ]);
+    expect(rows[0].importance).toBe(0.9);
+    expect(JSON.parse(rows[0].metadata)).toMatchObject({ a: 1, b: 2 });
   });
 
-  it('should prune old memories whose importance decays below 0.25', async () => {
-    // Manually insert an old memory with importance 1.0 but accessed 400 hours ago
-    const db = DatabaseManager.getInstance();
-    DatabaseManager.ensureVectorTable(4096);
-    const oldTime = new Date(Date.now() - 400 * 3600000).toISOString();
-    db.prepare(`
-      INSERT INTO memory (id, text, metadata, importance, is_active, created_at, last_accessed_at, accessed_count)
-      VALUES ('mem-old-1', 'Very old memory', '{}', 1.0, 1, ?, ?, 1)
-    `).run(oldTime, oldTime);
-    db.prepare(`
-      INSERT INTO vec_memory (rowid, embedding)
-      VALUES (last_insert_rowid(), ?)
-    `).run(new Float32Array(4096).fill(0.1));
+  it('lists similar memories as suggestions, and skips the scan for hooks', async () => {
+    await executeMemoryStore({ text: 'The user keeps two cats' });
+    await executeMemoryStore({ text: 'The user keeps two cats in Riga' });
 
     const res = await executeMemoryConsolidate();
-    expect(res.success).toBe(true);
-    expect(res.pruned).toBeGreaterThanOrEqual(1);
-
-    const check = db.prepare('SELECT is_active FROM memory WHERE id = ?').get('mem-old-1') as any;
-    expect(check.is_active).toBe(0);
-  });
-
-  it('should handle errors gracefully during generation', async () => {
-    const { OllamaClient } = await import('../src/ollama.js');
-    vi.mocked(OllamaClient.generateText).mockRejectedValueOnce(new Error('LLM error'));
-
-    // We need memories that will trigger deduplication
-    await executeMemoryStore({ text: 'Error memory A' });
-    await executeMemoryStore({ text: 'Error memory B' });
-
-    // Spy on console.error
-    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-    const res = await executeMemoryConsolidate();
-    expect(res.success).toBe(true); // Should not crash
-    expect(consoleSpy).toHaveBeenCalledWith('Consolidate err:', expect.any(Error));
-
-    consoleSpy.mockRestore();
+    expect(res.merged).toBe(0);
+    expect(res.suggestions?.map((s) => [s.a.text, s.b.text])).toEqual([
+      ['The user keeps two cats', 'The user keeps two cats in Riga'],
+    ]);
+    expect(await executeMemoryConsolidate({ suggest: false })).not.toHaveProperty('suggestions');
   });
 
   it('should skip already processed memories to hit line 157 and 170', async () => {

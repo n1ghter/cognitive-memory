@@ -167,15 +167,17 @@ describe('Temporal Supersession, Bounded CTE Subgraph, Auto-Dream & Markdown Rei
 
     const cons = await executeMemoryConsolidate();
     expect(cons.success).toBe(true);
-    expect(cons.merged).toBe(1);
+    expect(cons.merged).toBe(0);
+    expect(cons.suggestions).toHaveLength(1);
+    expect(cons.suggestions?.[0].a.text).toContain('Apache 2.0');
     expect(llmSpy).not.toHaveBeenCalled();
 
-    // Both PostgreSQL 15 and 16 remain distinct and active; Apache pair merged into 1 active record
+    // Both PostgreSQL 15 and 16 remain distinct; the Apache pair is only suggested, so nothing is lost
     const pgSearch = await executeMemorySearch({ query: 'PostgreSQL database', limit: 5 });
     expect(pgSearch.results).toHaveLength(2);
 
     const licenseSearch = await executeMemorySearch({ query: 'Apache 2.0 license', limit: 5 });
-    expect(licenseSearch.results).toHaveLength(1);
+    expect(licenseSearch.results).toHaveLength(2);
   });
 
   it('rebuilds the SQLite index losslessly from canonical Markdown files with zero Ollama', async () => {
