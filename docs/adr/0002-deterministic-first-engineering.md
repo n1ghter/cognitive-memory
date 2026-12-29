@@ -25,7 +25,7 @@ Non-deterministic LLM calls are reserved strictly for optional, additive semanti
 | **Retrieval**                    | SQLite `FTS5` BM25 + RRF rank fusion + deterministic `hash` embedder for CI                      | Local Ollama / pluggable dense embedder |
 | **Storage & Sync**               | Exact SHA-256 / content dedup, YAML frontmatter parsing, lossless `memory_reindex`               | None                                    |
 | **Temporal Truth**               | Explicit `valid_from` / `valid_until` / `superseded_by` columns & `supersedes` edge              | None                                    |
-| **Consolidation ("Auto Dream")** | Lexical Jaccard similarity + version/polarity/entity conflict guards         | Optional Ollama LLM summary merge       |
+| **Consolidation ("Auto Dream")** | Merge of identical texts; similar pairs are suggested, with conflict guards | None                                    |
 | **Verification & Release**       | `pnpm verify`, Biome CI, `tsc -b`, offline `evals`, tag-vs-`package.json` parity check           | Live Ollama `pnpm eval` scorecard       |
 | **GitHub Governance**            | Declarative `.github/labels.json`, path-based PR auto-labeler, YAML Issue Forms, branch rulesets | Human/agent PR design review            |
 
