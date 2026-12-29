@@ -10,6 +10,7 @@ import {
   sameRelations,
   saveListedRelations,
 } from '../note_relations.js';
+import { projectDir } from '../paths.js';
 import { listVaultNotes, readNote } from './import.js';
 
 interface ExportArgs {
@@ -108,7 +109,7 @@ export async function executeMemoryExport(args: ExportArgs = {}): Promise<{
 }> {
   const exportDir = args.vaultPath
     ? path.resolve(args.vaultPath)
-    : path.join(process.cwd(), 'memories_export');
+    : path.join(projectDir(), 'memories_export');
 
   if (!fs.existsSync(exportDir)) {
     fs.mkdirSync(exportDir, { recursive: true });
