@@ -50,13 +50,13 @@ Native auto-memory in Claude Code, Cursor, Antigravity, and Windsurf locks your 
 
 ### 1. Connect Your AI Editors (Once Per Machine)
 
-Auto-detects installed editors (Antigravity, Cursor, Claude Desktop, Claude Code, Copilot, Windsurf, OpenCode) and adds the MCP server config:
+Auto-detects installed editors (Antigravity, Cursor, Claude Desktop, Claude Code, Copilot, Windsurf, OpenCode, Codex, Cline) and adds the MCP server config:
 
 ```bash
 npx -y @cemised/cognitive-memory setup
 ```
 
-Restart the editor afterwards.
+Restart the editor afterwards. The editors then start the installed version, also without a network. To update it, run `setup` again.
 
 ### 2. Initialize a Project (Optional)
 
@@ -74,7 +74,7 @@ With the hooks that `init` adds for Claude Code, every new session starts with t
   "mcpServers": {
     "cognitive-memory": {
       "command": "npx",
-      "args": ["-y", "@cemised/cognitive-memory"]
+      "args": ["-y", "--prefer-offline", "@cemised/cognitive-memory"]
     }
   }
 }

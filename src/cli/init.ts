@@ -23,7 +23,10 @@ export interface InitResult {
 export const MANAGED_BLOCK_START = '<!-- cognitive-memory:start -->';
 export const MANAGED_BLOCK_END = '<!-- cognitive-memory:end -->';
 
-const CLAUDE_HOOK_COMMAND_PREFIX = 'npx -y @cemised/cognitive-memory hook';
+/** `--prefer-offline`: a hook must not wait for the network (see `setup`). */
+const CLAUDE_HOOK_COMMAND_PREFIX = 'npx -y --prefer-offline @cemised/cognitive-memory hook';
+/** Part of every command that this and earlier versions wrote. */
+const CLAUDE_HOOK_MARKER = '@cemised/cognitive-memory hook';
 const ANTIGRAVITY_HOOK_NAME = 'cognitive-memory';
 
 /**
@@ -73,6 +76,8 @@ alwaysApply: false
 interface ClaudeHookEntry {
   type: 'command';
   command: string;
+  /** Runs the hook in the background. */
+  async?: true;
 }
 
 interface ClaudeHookMatcherGroup {
@@ -80,10 +85,11 @@ interface ClaudeHookMatcherGroup {
   hooks: ClaudeHookEntry[];
 }
 
-const CLAUDE_HOOK_SPEC: Record<'SessionStart' | 'PreCompact' | 'Stop', string> = {
-  SessionStart: `${CLAUDE_HOOK_COMMAND_PREFIX} SessionStart`,
-  PreCompact: `${CLAUDE_HOOK_COMMAND_PREFIX} PreCompact`,
-  Stop: `${CLAUDE_HOOK_COMMAND_PREFIX} Stop`,
+const CLAUDE_HOOK_SPEC: Record<'SessionStart' | 'PreCompact' | 'Stop', ClaudeHookEntry> = {
+  SessionStart: { type: 'command', command: `${CLAUDE_HOOK_COMMAND_PREFIX} SessionStart` },
+  PreCompact: { type: 'command', command: `${CLAUDE_HOOK_COMMAND_PREFIX} PreCompact` },
+  // Runs after every answer, and nothing waits for the notes that it writes
+  Stop: { type: 'command', command: `${CLAUDE_HOOK_COMMAND_PREFIX} Stop`, async: true },
 };
 
 /**
@@ -129,7 +135,7 @@ export function mergeClaudeSettingsHooks(existingJsonText: string): string {
     settings.hooks = {};
   }
 
-  for (const [event, command] of Object.entries(CLAUDE_HOOK_SPEC)) {
+  for (const [event, hook] of Object.entries(CLAUDE_HOOK_SPEC)) {
     const currentGroups: ClaudeHookMatcherGroup[] = Array.isArray(settings.hooks[event])
       ? settings.hooks[event]
       : [];
@@ -138,7 +144,7 @@ export function mergeClaudeSettingsHooks(existingJsonText: string): string {
       (group) =>
         Array.isArray(group?.hooks) &&
         group.hooks.some(
-          (h) => typeof h?.command === 'string' && h.command.includes(CLAUDE_HOOK_COMMAND_PREFIX)
+          (h) => typeof h?.command === 'string' && h.command.includes(CLAUDE_HOOK_MARKER)
         )
     );
 
@@ -149,9 +155,7 @@ export function mergeClaudeSettingsHooks(existingJsonText: string): string {
         return {
           ...group,
           hooks: group.hooks.map((h) =>
-            typeof h?.command === 'string' && h.command.includes(CLAUDE_HOOK_COMMAND_PREFIX)
-              ? { type: 'command', command }
-              : h
+            typeof h?.command === 'string' && h.command.includes(CLAUDE_HOOK_MARKER) ? hook : h
           ),
         };
       });
@@ -159,7 +163,7 @@ export function mergeClaudeSettingsHooks(existingJsonText: string): string {
       settings.hooks[event] = [
         ...currentGroups,
         {
-          hooks: [{ type: 'command', command }],
+          hooks: [hook],
         },
       ];
     }
