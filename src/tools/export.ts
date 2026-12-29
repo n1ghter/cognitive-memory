@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { DatabaseManager, generateId } from '../db.js';
+import { DatabaseManager, generateId, normalizeRecordId } from '../db.js';
 import {
   formatRelation,
   type ListedRelations,
@@ -46,6 +46,20 @@ function exportTimeOf(content: string): number | null {
   return Date.parse(/^updated_at: (.+)$/m.exec(content)?.[1] ?? '') || null;
 }
 
+/** Refuses a symbolic link, which could lead to a file outside the vault. */
+function statFileOfVault(filePath: string): fs.Stats | undefined {
+  const stat = fs.lstatSync(filePath, { throwIfNoEntry: false });
+  if (stat?.isSymbolicLink()) throw new Error(`${path.basename(filePath)} is a symbolic link`);
+  return stat;
+}
+
+/** Agents choose metadata freely, but a frontmatter value must not start a new line and key. */
+function oneLine(value: unknown): string {
+  return String(value)
+    .replace(/\s*[\r\n]\s*/g, ' ')
+    .trim();
+}
+
 /**
  * Writes a file so that it appears complete and with its final `mtime`: another server syncing the
  * same vault would take a half-written note for a missing or an edited one.
@@ -76,6 +90,7 @@ function writeVaultFile(
         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
       }
     }
+    statFileOfVault(filePath);
     fs.writeFileSync(filePath, content, 'utf-8');
     fs.utimesSync(filePath, mtime, mtime);
   } finally {
@@ -105,6 +120,7 @@ export async function executeMemoryExport(args: ExportArgs = {}): Promise<{
   exported_files: string[];
   total_exported: number;
   sync_time: string;
+  errors: string[];
 }> {
   const exportDir = args.vaultPath
     ? path.resolve(args.vaultPath)
@@ -179,12 +195,11 @@ export async function executeMemoryExport(args: ExportArgs = {}): Promise<{
   let exportedCount = 0;
 
   // 3. Generate a Markdown file for each memory
-  for (const mem of [...memories, ...outdated]) {
-    const shortId = String(mem.id).split(':')[1] || String(mem.id);
-    const fileName = noteFileName(mem.id);
-    const filePath = path.join(exportDir, fileName);
+  const writeNote = (mem: (typeof memories)[number]): void => {
+    const shortId = normalizeRecordId(mem.id);
+    const filePath = path.join(exportDir, noteFileName(mem.id));
     // A copy written now would be newer than the user's edit and win over it in the next sync
-    if (otherNotes.get(mem.id)?.hasNewEdit) continue;
+    if (otherNotes.get(mem.id)?.hasNewEdit) return;
 
     const relations = new Set(
       [...(outgoingEdges.get(mem.id) ?? []), ...(incomingEdges.get(mem.id) ?? [])].map((edge) =>
@@ -193,7 +208,7 @@ export async function executeMemoryExport(args: ExportArgs = {}): Promise<{
     );
 
     // Incremental export check
-    const stat = fs.statSync(filePath, { throwIfNoEntry: false });
+    const stat = statFileOfVault(filePath);
     if (stat && !refresh.has(mem.id)) {
       const dbUpdatedMs = parseDbTimestampMs(mem.updated_at);
       // If the file on disk is newer or same as the database, skip overwrite
@@ -201,16 +216,16 @@ export async function executeMemoryExport(args: ExportArgs = {}): Promise<{
         // A relation added or removed later does not change the memory itself, but the note must follow.
         // A note edited by the user is left alone; sync and reindex keep what it does not know.
         let listed = listedBefore.get(filePath)?.relations;
-        if (listed && sameRelations(listed, relations)) continue;
+        if (listed && sameRelations(listed, relations)) return;
         const note = readNote(filePath);
-        if (!note || !isUntouchedNote(note.content, note.mtimeMs)) continue;
+        if (!note || !isUntouchedNote(note.content, note.mtimeMs)) return;
         if (!listed) {
           // Written by a version that did not remember what its notes list
           const lines = new Set(note.content.split(/\r?\n/));
           listed = new Set([...relations].filter((r) => lines.has(formatRelation(mem.id, r))));
           listedNow.set(filePath, { exportedAt: exportTimeOf(note.content), relations: listed });
         }
-        if (sameRelations(listed, relations)) continue;
+        if (sameRelations(listed, relations)) return;
       }
     }
 
@@ -219,7 +234,7 @@ export async function executeMemoryExport(args: ExportArgs = {}): Promise<{
       meta = typeof mem.metadata === 'string' ? JSON.parse(mem.metadata) : mem.metadata;
     } catch (_e) {}
 
-    const category = meta?.type || 'semantic';
+    const category = oneLine(meta?.type || 'semantic');
     const profile = meta?.profile || 'user';
     const status = mem.valid_until ? 'superseded' : 'active';
     const temporalLines = [
@@ -237,7 +252,8 @@ export async function executeMemoryExport(args: ExportArgs = {}): Promise<{
       meta?.ref?.section ? `ref_section: "${String(meta.ref.section).replace(/"/g, '\\"')}"` : null,
       meta?.ref?.source_hash ? `ref_source_hash: ${meta.ref.source_hash}` : null,
     ]
-      .filter(Boolean)
+      .filter((line) => line !== null)
+      .map(oneLine)
       .join('\n');
 
     // Frontmatter
@@ -287,12 +303,25 @@ ${metaStr}
     listedNow.set(filePath, { exportedAt: syncDate.getTime(), relations });
     exportedFiles.push(filePath);
     exportedCount++;
+  };
+
+  // One memory that cannot be written must not keep the others out of the vault
+  const errors: string[] = [];
+  const failed = new Set<string>();
+  for (const mem of [...memories, ...outdated]) {
+    try {
+      writeNote(mem);
+    } catch (err: any) {
+      failed.add(mem.id);
+      errors.push(`Error exporting memory ${mem.id}: ${err.message}`);
+    }
   }
 
   db.transaction(() => saveListedRelations(db, listedNow)).immediate();
 
-  // Write .sync_state.json for deletion tracking
-  const exportedIds = memories.map((m) => m.id);
+  // Write .sync_state.json for deletion tracking. A memory without a note is not in it, or the next
+  // sync would take the missing note for a deletion by the user.
+  const exportedIds = memories.map((m) => m.id).filter((id) => !failed.has(id));
   const syncStatePath = path.join(exportDir, '.sync_state.json');
   writeVaultFile(
     syncStatePath,
@@ -310,5 +339,6 @@ ${metaStr}
     exported_files: exportedFiles,
     total_exported: exportedCount,
     sync_time: syncTime,
+    errors,
   };
 }

@@ -27,11 +27,14 @@ All notable changes to this project will be documented in this file.
 - **A note that cannot be read is not a deleted note:** While a note is locked, not downloaded or being moved, sync deactivates no memory, removes no relation and leaves the decision to the next run.
 - **An interrupted first sync loses no relations:** If a sync stops after it stored new notes but before it got to their relations, the next one takes them over.
 - **Export no longer wins over an edit in a renamed note:** It used to write a second, newer copy of the memory before the edit was synced. It now waits for the next sync.
+- **Ids in notes are validated:** A note can bring its own `id`. Characters that file names cannot hold, such as slashes or the colons of a time, are now encoded in the name of its exported note, so every note stays inside the vault and keeps its id and relations. Such an id used to stop the export of all memories.
+- **One bad memory no longer stops an export:** `memory_export`, `memory_sync` and the lifecycle hooks report a memory they cannot write in `errors` and go on with the others. A `type` in the metadata that is not a single line of text no longer breaks the note.
 - **Sync refuses to deactivate most of a vault:** If more than half of the exported notes are missing, sync reports it and changes nothing, instead of only when all of them are gone.
 
 ### Security
 
 - **Dashboard is local only:** It listened on all interfaces with open CORS and no authentication, exposing all memories to the network and to any website. It now binds to `127.0.0.1`, sends no CORS headers and rejects non-loopback `Host` headers.
+- **Dashboard shows memory text as plain text:** The tooltip of a node no longer interprets markup in it.
 
 ### Added
 
