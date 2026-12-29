@@ -110,11 +110,13 @@ describe('Repository engineering invariants (AGENTS.md / ADR 0002 / ADR 0004)', 
     const scopedPrefixes = ['src/', 'tests/', 'scripts/', 'evals/', '.github/', 'docs/'];
     const cyrillicAllowlist = new Set([
       'evals/dataset.json',
-      'evals/dataset.ru.json',
+      'evals/multilingual/heldout.json',
+      'evals/multilingual/tuning.json',
       'src/retrieval.ts',
-      'src/russian.ts',
+      'src/wordforms.ts',
       'tests/hybrid.test.ts',
-      'tests/russian.test.ts',
+      'tests/relevance.test.ts',
+      'tests/wordforms.test.ts',
     ]);
 
     const personalPathRe =

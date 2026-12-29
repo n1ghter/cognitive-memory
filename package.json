@@ -39,6 +39,7 @@
     "eval": "pnpm exec tsx evals/run.ts",
     "eval:ci": "pnpm exec tsx evals/run.ts --embedder hash",
     "eval:check": "pnpm exec tsx evals/run.ts --embedder hash --mode compare --check-baseline",
+    "eval:languages": "pnpm exec tsx evals/run-multilingual.ts",
     "verify": "node scripts/verify.mjs",
     "verify:fast": "node scripts/verify.mjs --fast",
     "test": "vitest run",

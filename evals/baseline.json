@@ -8,16 +8,16 @@
       "overallHitAt1": 0.708,
       "overallMrr": 0.75,
       "overallNdcgAtK": 0.767,
-      "lexicalRecallAtK": 1.0,
-      "lexicalHitAt1": 1.0,
+      "lexicalRecallAtK": 1,
+      "lexicalHitAt1": 1,
       "defaultThresholdRecall": 0.75,
-      "negativeAbstention": 1.0,
-      "contradictionsResolvedRate": 1.0,
-      "contradictionsMaxStaleLeakRate": 0.0,
-      "lexicalDedupPrecision": 1.0,
+      "negativeAbstention": 1,
+      "contradictionsResolvedRate": 1,
+      "contradictionsMaxStaleLeakRate": 0,
+      "lexicalDedupPrecision": 1,
       "lexicalDedupRecall": 0.9,
       "lexicalDedupAccuracy": 0.95,
-      "roundTripPassRate": 1.0
+      "roundTripPassRate": 1
     },
     "hash-vector": {
       "overallRecallAtK": 0.8125,
@@ -25,63 +25,215 @@
       "overallMrr": 0.747,
       "overallNdcgAtK": 0.752,
       "lexicalRecallAtK": 0.958,
-      "lexicalHitAt1": 1.0,
+      "lexicalHitAt1": 1,
       "defaultThresholdRecall": 0.145,
-      "negativeAbstention": 1.0,
-      "contradictionsResolvedRate": 1.0,
-      "contradictionsMaxStaleLeakRate": 0.0,
-      "lexicalDedupPrecision": 1.0,
+      "negativeAbstention": 1,
+      "contradictionsResolvedRate": 1,
+      "contradictionsMaxStaleLeakRate": 0,
+      "lexicalDedupPrecision": 1,
       "lexicalDedupRecall": 0.9,
       "lexicalDedupAccuracy": 0.95,
-      "roundTripPassRate": 1.0
+      "roundTripPassRate": 1
     },
     "hash-hybrid": {
       "overallRecallAtK": 0.875,
       "overallHitAt1": 0.791,
       "overallMrr": 0.809,
       "overallNdcgAtK": 0.825,
-      "lexicalRecallAtK": 1.0,
-      "lexicalHitAt1": 1.0,
+      "lexicalRecallAtK": 1,
+      "lexicalHitAt1": 1,
       "defaultThresholdRecall": 0.75,
-      "negativeAbstention": 1.0,
-      "contradictionsResolvedRate": 1.0,
-      "contradictionsMaxStaleLeakRate": 0.0,
-      "lexicalDedupPrecision": 1.0,
+      "negativeAbstention": 1,
+      "contradictionsResolvedRate": 1,
+      "contradictionsMaxStaleLeakRate": 0,
+      "lexicalDedupPrecision": 1,
       "lexicalDedupRecall": 0.9,
       "lexicalDedupAccuracy": 0.95,
-      "roundTripPassRate": 1.0
+      "roundTripPassRate": 1
     },
     "hash-hybrid-noise60": {
       "overallRecallAtK": 0.875,
       "overallHitAt1": 0.75,
       "overallMrr": 0.789,
       "overallNdcgAtK": 0.809,
-      "lexicalRecallAtK": 1.0,
-      "lexicalHitAt1": 1.0,
+      "lexicalRecallAtK": 1,
+      "lexicalHitAt1": 1,
       "defaultThresholdRecall": 0.75,
-      "negativeAbstention": 1.0,
-      "contradictionsResolvedRate": 1.0,
-      "contradictionsMaxStaleLeakRate": 0.0,
-      "lexicalDedupPrecision": 1.0,
+      "negativeAbstention": 1,
+      "contradictionsResolvedRate": 1,
+      "contradictionsMaxStaleLeakRate": 0,
+      "lexicalDedupPrecision": 1,
       "lexicalDedupRecall": 0.9,
       "lexicalDedupAccuracy": 0.95,
-      "roundTripPassRate": 1.0
+      "roundTripPassRate": 1
     },
-    "ru-offline-bm25": {
-      "overallRecallAtK": 1.0,
-      "overallHitAt1": 1.0,
-      "overallMrr": 1.0,
-      "overallNdcgAtK": 1.0,
-      "lexicalRecallAtK": 1.0,
-      "lexicalHitAt1": 1.0,
-      "defaultThresholdRecall": 1.0,
-      "negativeAbstention": 0.625,
-      "contradictionsResolvedRate": 1.0,
-      "contradictionsMaxStaleLeakRate": 0.0,
-      "lexicalDedupPrecision": 0.0,
-      "lexicalDedupRecall": 0.0,
-      "lexicalDedupAccuracy": 0.0,
-      "roundTripPassRate": 1.0
+    "multilingual, tuning, words only, russian": {
+      "defaultThresholdRecall": 0.7,
+      "defaultThresholdPrecision": 0.65,
+      "defaultThresholdHitAt1": 0.65,
+      "negativeAbstention": 0.55
+    },
+    "multilingual, tuning, words only, english": {
+      "defaultThresholdRecall": 0.8,
+      "defaultThresholdPrecision": 0.55,
+      "defaultThresholdHitAt1": 0.7,
+      "negativeAbstention": 0.45
+    },
+    "multilingual, tuning, words only, other languages": {
+      "defaultThresholdRecall": 0.7,
+      "defaultThresholdPrecision": 0.7,
+      "defaultThresholdHitAt1": 0.7,
+      "negativeAbstention": 0.65
+    },
+    "multilingual, tuning, words only, russian with english tags, english queries": {
+      "defaultThresholdRecall": 0.75,
+      "defaultThresholdPrecision": 0.65,
+      "defaultThresholdHitAt1": 0.65,
+      "negativeAbstention": 0.5
+    },
+    "multilingual, tuning, qwen3-embedding:0.6b, russian": {
+      "defaultThresholdRecall": 0.75,
+      "defaultThresholdPrecision": 0.7,
+      "defaultThresholdHitAt1": 0.75,
+      "negativeAbstention": 0.75
+    },
+    "multilingual, tuning, qwen3-embedding:0.6b, english": {
+      "defaultThresholdRecall": 0.9,
+      "defaultThresholdPrecision": 0.65,
+      "defaultThresholdHitAt1": 0.9,
+      "negativeAbstention": 0.7
+    },
+    "multilingual, tuning, qwen3-embedding:0.6b, other languages": {
+      "defaultThresholdRecall": 0.85,
+      "defaultThresholdPrecision": 0.8,
+      "defaultThresholdHitAt1": 0.85,
+      "negativeAbstention": 0.75
+    },
+    "multilingual, tuning, qwen3-embedding:0.6b, across languages": {
+      "defaultThresholdRecall": 0.55,
+      "defaultThresholdPrecision": 0.65,
+      "defaultThresholdHitAt1": 0.55,
+      "negativeAbstention": 0.85
+    },
+    "multilingual, tuning, qwen3-embedding:0.6b, russian with english tags, english queries": {
+      "defaultThresholdRecall": 0.75,
+      "defaultThresholdPrecision": 0.6,
+      "defaultThresholdHitAt1": 0.7,
+      "negativeAbstention": 0.75
+    },
+    "multilingual, tuning, qwen3-embedding:8b, russian": {
+      "defaultThresholdRecall": 0.85,
+      "defaultThresholdPrecision": 0.75,
+      "defaultThresholdHitAt1": 0.85,
+      "negativeAbstention": 0.75
+    },
+    "multilingual, tuning, qwen3-embedding:8b, english": {
+      "defaultThresholdRecall": 0.9,
+      "defaultThresholdPrecision": 0.65,
+      "defaultThresholdHitAt1": 0.9,
+      "negativeAbstention": 0.7
+    },
+    "multilingual, tuning, qwen3-embedding:8b, other languages": {
+      "defaultThresholdRecall": 0.9,
+      "defaultThresholdPrecision": 0.8,
+      "defaultThresholdHitAt1": 0.9,
+      "negativeAbstention": 0.75
+    },
+    "multilingual, tuning, qwen3-embedding:8b, across languages": {
+      "defaultThresholdRecall": 0.8,
+      "defaultThresholdPrecision": 0.8,
+      "defaultThresholdHitAt1": 0.75,
+      "negativeAbstention": 0.85
+    },
+    "multilingual, tuning, qwen3-embedding:8b, russian with english tags, english queries": {
+      "defaultThresholdRecall": 0.85,
+      "defaultThresholdPrecision": 0.75,
+      "defaultThresholdHitAt1": 0.85,
+      "negativeAbstention": 0.75
+    },
+    "multilingual, heldout, words only, russian": {
+      "defaultThresholdRecall": 0.75,
+      "defaultThresholdPrecision": 0.85,
+      "defaultThresholdHitAt1": 0.75,
+      "negativeAbstention": 0.55
+    },
+    "multilingual, heldout, words only, english": {
+      "defaultThresholdRecall": 0.8,
+      "defaultThresholdPrecision": 0.7,
+      "defaultThresholdHitAt1": 0.8,
+      "negativeAbstention": 0.45
+    },
+    "multilingual, heldout, words only, other languages": {
+      "defaultThresholdRecall": 0.75,
+      "defaultThresholdPrecision": 0.7,
+      "defaultThresholdHitAt1": 0.7,
+      "negativeAbstention": 0.55
+    },
+    "multilingual, heldout, words only, russian with english tags, english queries": {
+      "defaultThresholdRecall": 0.65,
+      "defaultThresholdPrecision": 0.75,
+      "defaultThresholdHitAt1": 0.6,
+      "negativeAbstention": 0.65
+    },
+    "multilingual, heldout, qwen3-embedding:0.6b, russian": {
+      "defaultThresholdRecall": 0.75,
+      "defaultThresholdPrecision": 0.85,
+      "defaultThresholdHitAt1": 0.8,
+      "negativeAbstention": 0.65
+    },
+    "multilingual, heldout, qwen3-embedding:0.6b, english": {
+      "defaultThresholdRecall": 0.9,
+      "defaultThresholdPrecision": 0.7,
+      "defaultThresholdHitAt1": 0.9,
+      "negativeAbstention": 0.5
+    },
+    "multilingual, heldout, qwen3-embedding:0.6b, other languages": {
+      "defaultThresholdRecall": 0.85,
+      "defaultThresholdPrecision": 0.75,
+      "defaultThresholdHitAt1": 0.8,
+      "negativeAbstention": 0.6
+    },
+    "multilingual, heldout, qwen3-embedding:0.6b, across languages": {
+      "defaultThresholdRecall": 0.6,
+      "defaultThresholdPrecision": 0.85,
+      "defaultThresholdHitAt1": 0.6,
+      "negativeAbstention": 0.95
+    },
+    "multilingual, heldout, qwen3-embedding:0.6b, russian with english tags, english queries": {
+      "defaultThresholdRecall": 0.75,
+      "defaultThresholdPrecision": 0.85,
+      "defaultThresholdHitAt1": 0.75,
+      "negativeAbstention": 0.85
+    },
+    "multilingual, heldout, qwen3-embedding:8b, russian": {
+      "defaultThresholdRecall": 0.85,
+      "defaultThresholdPrecision": 0.8,
+      "defaultThresholdHitAt1": 0.9,
+      "negativeAbstention": 0.8
+    },
+    "multilingual, heldout, qwen3-embedding:8b, english": {
+      "defaultThresholdRecall": 0.9,
+      "defaultThresholdPrecision": 0.75,
+      "defaultThresholdHitAt1": 0.95,
+      "negativeAbstention": 0.55
+    },
+    "multilingual, heldout, qwen3-embedding:8b, other languages": {
+      "defaultThresholdRecall": 0.85,
+      "defaultThresholdPrecision": 0.75,
+      "defaultThresholdHitAt1": 0.85,
+      "negativeAbstention": 0.7
+    },
+    "multilingual, heldout, qwen3-embedding:8b, across languages": {
+      "defaultThresholdRecall": 0.75,
+      "defaultThresholdPrecision": 0.85,
+      "defaultThresholdHitAt1": 0.8,
+      "negativeAbstention": 0.9
+    },
+    "multilingual, heldout, qwen3-embedding:8b, russian with english tags, english queries": {
+      "defaultThresholdRecall": 0.85,
+      "defaultThresholdPrecision": 0.85,
+      "defaultThresholdHitAt1": 0.85,
+      "negativeAbstention": 0.85
     }
   }
 }

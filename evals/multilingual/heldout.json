@@ -1,0 +1,1334 @@
+{
+  "memories": [
+    {
+      "key": "stack-app",
+      "tags": ["Flutter", "native", "map"],
+      "ru": "Мобильное приложение написано на Flutter, нативный код держим только для карты.",
+      "en": "The mobile app is written in Flutter; native code is kept only for the map."
+    },
+    {
+      "key": "min-ios",
+      "tags": ["iOS", "minimum version"],
+      "ru": "Минимальная поддерживаемая версия — iOS 16, более старые телефоны не обслуживаем.",
+      "en": "The minimum supported version is iOS 16; we do not serve older phones."
+    },
+    {
+      "key": "min-android",
+      "tags": ["Android", "minimum version"],
+      "ru": "На Android приложение запускается начиная с десятой версии.",
+      "en": "On Android the app runs from version ten onwards."
+    },
+    {
+      "key": "map-provider",
+      "tags": ["MapLibre", "map provider"],
+      "ru": "Карты берём у MapLibre, потому что Google Maps вышел слишком дорогим.",
+      "en": "Maps come from MapLibre because Google Maps turned out too expensive."
+    },
+    {
+      "key": "push",
+      "tags": ["RabbitMQ", "notifications", "retries"],
+      "ru": "Уведомления отправляет очередь RabbitMQ, повторных попыток максимум три.",
+      "en": "Notifications are sent by a RabbitMQ queue, with at most three retries."
+    },
+    {
+      "key": "api-timeout",
+      "tags": ["timeout", "request"],
+      "ru": "Запрос к серверу обрывается через восемь секунд.",
+      "en": "A request to the server times out after eight seconds."
+    },
+    {
+      "key": "feature-flags",
+      "tags": ["feature flags", "rollout"],
+      "ru": "Новые функции прячем за флагами и включаем сначала для сотрудников.",
+      "en": "New features are hidden behind flags and switched on for employees first."
+    },
+    {
+      "key": "crash",
+      "tags": ["Sentry", "crash reports"],
+      "ru": "Сбои собирает Sentry, отчёты приходят в канал mobile-crash.",
+      "en": "Crashes are collected by Sentry; reports arrive in the mobile-crash channel."
+    },
+    {
+      "key": "release-app",
+      "tags": ["app store", "release day"],
+      "ru": "Сборку в магазины приложений отправляем по понедельникам.",
+      "en": "We submit the build to the app stores on Mondays."
+    },
+    {
+      "key": "branch",
+      "tags": ["branch naming"],
+      "ru": "Ветки называем по номеру задачи, например VLO-118.",
+      "en": "Branches are named after the task number, for example VLO-118."
+    },
+    {
+      "key": "commit-lang",
+      "tags": ["commit language", "docs"],
+      "ru": "Сообщения коммитов пишем по-английски, а документацию ведём на русском.",
+      "en": "Commit messages are written in English, while the documentation is kept in Russian."
+    },
+    {
+      "key": "lint",
+      "tags": ["linter"],
+      "ru": "Код без прохождения линтера не принимаем.",
+      "en": "Code that does not pass the linter is not accepted."
+    },
+    {
+      "key": "rent-price",
+      "tags": ["rental price", "city bike"],
+      "ru": "Час проката городского велосипеда стоит четыре евро.",
+      "en": "An hour of city bike rental costs four euros.",
+      "lv": "Pilsētas velosipēda noma maksā četrus eiro stundā.",
+      "de": "Eine Stunde mit dem Stadtrad kostet vier Euro.",
+      "zh": "城市自行车每小时租金四欧元。",
+      "ja": "シティサイクルのレンタルは一時間四ユーロです。"
+    },
+    {
+      "key": "rent-ebike",
+      "tags": ["e-bike price"],
+      "ru": "Электровелосипед обходится в девять евро за час.",
+      "en": "An electric bike costs nine euros per hour.",
+      "lv": "Elektrovelosipēds izmaksā deviņus eiro stundā.",
+      "de": "Ein Elektrofahrrad kostet neun Euro pro Stunde.",
+      "zh": "电动自行车每小时九欧元。",
+      "ja": "電動自転車は一時間九ユーロです。"
+    },
+    {
+      "key": "deposit",
+      "tags": ["deposit"],
+      "ru": "Залог берём только за электровелосипеды, за обычные он не нужен.",
+      "en": "We take a deposit only for electric bikes; ordinary ones need none.",
+      "lv": "Drošības naudu ņemam tikai par elektrovelosipēdiem, parastajiem tā nav vajadzīga.",
+      "de": "Eine Kaution nehmen wir nur für Elektrofahrräder, für normale Räder ist sie nicht nötig.",
+      "zh": "只有电动自行车需要押金，普通自行车不需要。",
+      "ja": "保証金が必要なのは電動自転車だけで、普通の自転車には不要です。"
+    },
+    {
+      "key": "helmet",
+      "tags": ["helmet"],
+      "ru": "Шлем выдаётся бесплатно, детям до двенадцати лет он обязателен.",
+      "en": "A helmet is provided free of charge; for children under twelve it is mandatory.",
+      "lv": "Ķiveri izsniedzam bez maksas, bērniem līdz divpadsmit gadiem tā ir obligāta.",
+      "de": "Der Helm ist kostenlos, für Kinder unter zwölf Jahren ist er Pflicht.",
+      "zh": "头盔免费提供，十二岁以下的儿童必须佩戴。",
+      "ja": "ヘルメットは無料で貸し出し、十二歳未満の子どもは着用が必須です。"
+    },
+    {
+      "key": "late-fee",
+      "tags": ["late fee"],
+      "ru": "За опоздание с возвратом начисляется евро за каждые десять минут.",
+      "en": "Returning late costs one euro for every ten minutes.",
+      "lv": "Par kavētu atgriešanu jāmaksā viens eiro par katrām desmit minūtēm.",
+      "de": "Eine verspätete Rückgabe kostet einen Euro je zehn Minuten.",
+      "zh": "逾期归还每十分钟收一欧元。",
+      "ja": "返却が遅れると十分ごとに一ユーロかかります。"
+    },
+    {
+      "key": "winter",
+      "tags": ["winter", "season"],
+      "ru": "С ноября по март прокат закрыт, работает только мастерская.",
+      "en": "From November to March the rental is closed; only the workshop is open.",
+      "lv": "No novembra līdz martam noma ir slēgta, strādā tikai darbnīca.",
+      "de": "Von November bis März ist der Verleih geschlossen, nur die Werkstatt hat offen.",
+      "zh": "十一月到三月停止出租，只有维修间营业。",
+      "ja": "十一月から三月まで貸し出しは休みで、修理工房だけ営業します。"
+    },
+    {
+      "key": "lock-code",
+      "tags": ["locks"],
+      "ru": "Кодовые замки перенастраиваем раз в квартал.",
+      "en": "Combination locks are reset once a quarter."
+    },
+    {
+      "key": "battery",
+      "tags": ["battery", "charging"],
+      "ru": "Аккумуляторы заряжаем до восьмидесяти процентов, чтобы они дольше служили.",
+      "en": "Batteries are charged to eighty percent so that they last longer.",
+      "lv": "Akumulatorus uzlādējam līdz astoņdesmit procentiem, lai tie kalpotu ilgāk.",
+      "de": "Akkus laden wir bis achtzig Prozent, damit sie länger halten.",
+      "zh": "电池充到百分之八十，这样寿命更长。",
+      "ja": "バッテリーは長持ちするように八十パーセントまで充電します。"
+    },
+    {
+      "key": "tyre",
+      "tags": ["tyres"],
+      "ru": "Давление в шинах проверяем каждое утро перед открытием.",
+      "en": "Tyre pressure is checked every morning before opening."
+    },
+    {
+      "key": "brake",
+      "tags": ["brakes"],
+      "ru": "Тормозные колодки меняем после двух тысяч километров.",
+      "en": "Brake pads are replaced after two thousand kilometres.",
+      "lv": "Bremžu klučus mainām pēc diviem tūkstošiem kilometru.",
+      "de": "Bremsbeläge tauschen wir nach zweitausend Kilometern.",
+      "zh": "刹车片每两千公里更换一次。",
+      "ja": "ブレーキパッドは二千キロ走ったら交換します。"
+    },
+    {
+      "key": "chain",
+      "tags": ["chain"],
+      "ru": "Цепь смазываем после каждого дождя.",
+      "en": "The chain is lubricated after every rain.",
+      "lv": "Ķēdi ieeļļojam pēc katra lietus.",
+      "de": "Die Kette ölen wir nach jedem Regen.",
+      "zh": "每次下雨后都要给链条上油。",
+      "ja": "チェーンには雨のたびに油をさします。"
+    },
+    {
+      "key": "insurance",
+      "tags": ["insurance", "theft"],
+      "ru": "Велосипеды застрахованы от угона, но не от поломки по вине клиента.",
+      "en": "The bikes are insured against theft but not against damage caused by the customer.",
+      "lv": "Velosipēdi ir apdrošināti pret zādzību, bet ne pret klienta radītiem bojājumiem.",
+      "de": "Die Fahrräder sind gegen Diebstahl versichert, aber nicht gegen Schäden durch den Kunden.",
+      "zh": "自行车投保了盗窃险，但不包括顾客造成的损坏。",
+      "ja": "自転車は盗難保険に入っていますが、お客様による破損は対象外です。"
+    },
+    {
+      "key": "supplier",
+      "tags": ["spare parts", "supplier"],
+      "ru": "Запчасти заказываем у немецкого поставщика, посылка идёт пять рабочих дней.",
+      "en": "Spare parts are ordered from a German supplier; a parcel takes five working days."
+    },
+    {
+      "key": "boss",
+      "tags": ["workshop manager", "shifts"],
+      "ru": "Мастерской заведует Игнат, график смен составляет тоже он.",
+      "en": "The workshop is run by Ignat; he also draws up the shift schedule.",
+      "lv": "Darbnīcu vada Ignats, viņš arī sastāda maiņu grafiku.",
+      "de": "Die Werkstatt leitet Ignat, er erstellt auch den Schichtplan.",
+      "zh": "维修间由伊格纳特负责，排班表也是他做。",
+      "ja": "修理工房の責任者はイグナートで、シフト表も彼が作ります。"
+    },
+    {
+      "key": "designer",
+      "tags": ["design", "Figma"],
+      "ru": "Макеты рисует Соня, файлы лежат в Figma.",
+      "en": "Mock-ups are drawn by Sonya; the files are in Figma."
+    },
+    {
+      "key": "tester",
+      "tags": ["QA"],
+      "ru": "Проверкой приложения перед выпуском занимается Рустам.",
+      "en": "Rustam checks the app before a release."
+    },
+    {
+      "key": "ignat-mail",
+      "tags": ["contact", "Telegram"],
+      "ru": "Игнат не читает почту, писать ему надо в Telegram.",
+      "en": "Ignat does not read email; write to him in Telegram.",
+      "lv": "Ignats nelasa e-pastu, viņam jāraksta Telegram.",
+      "de": "Ignat liest keine E-Mails, man muss ihm auf Telegram schreiben.",
+      "zh": "伊格纳特不看邮件，要在 Telegram 上给他写信。",
+      "ja": "イグナートはメールを読まないので、Telegram で連絡してください。"
+    },
+    {
+      "key": "sonya-hours",
+      "tags": ["working hours"],
+      "ru": "Соня работает до обеда, после двух её лучше не беспокоить.",
+      "en": "Sonya works until lunch; it is better not to disturb her after two."
+    },
+    {
+      "key": "podcast-day",
+      "tags": ["podcast", "recording"],
+      "ru": "Выпуск подкаста записываем по средам вечером.",
+      "en": "The podcast episode is recorded on Wednesday evenings.",
+      "lv": "Podkāsta epizodi ierakstām trešdienu vakaros.",
+      "de": "Die Podcastfolge nehmen wir mittwochabends auf.",
+      "zh": "播客节目在周三晚上录制。",
+      "ja": "ポッドキャストは水曜日の夜に収録します。"
+    },
+    {
+      "key": "podcast-len",
+      "tags": ["podcast", "length"],
+      "ru": "Длина выпуска не больше сорока минут.",
+      "en": "An episode is no longer than forty minutes.",
+      "lv": "Epizode nav garāka par četrdesmit minūtēm.",
+      "de": "Eine Folge dauert höchstens vierzig Minuten.",
+      "zh": "每期节目不超过四十分钟。",
+      "ja": "一回の放送は四十分以内です。"
+    },
+    {
+      "key": "mic",
+      "tags": ["microphone", "Focusrite"],
+      "ru": "Микрофон подключён через звуковую карту Focusrite, частота 48 кГц.",
+      "en": "The microphone is connected through a Focusrite audio interface at 48 kHz."
+    },
+    {
+      "key": "podcast-edit",
+      "tags": ["Reaper", "editing"],
+      "ru": "Монтируем в Reaper, шум убираем до сведения.",
+      "en": "We edit in Reaper and remove noise before mixing."
+    },
+    {
+      "key": "podcast-guest",
+      "tags": ["guests"],
+      "ru": "Гостям вопросы отправляем за три дня до записи.",
+      "en": "Guests get the questions three days before the recording."
+    },
+    {
+      "key": "intro-music",
+      "tags": ["music", "licence"],
+      "ru": "Музыку для заставки брать только с лицензией CC0.",
+      "en": "Intro music may only be taken under a CC0 licence."
+    },
+    {
+      "key": "err-bat",
+      "tags": ["error code", "battery"],
+      "ru": "Ошибка BAT-17 на экране означает перегрев аккумулятора.",
+      "en": "Error BAT-17 on the display means the battery is overheating.",
+      "lv": "Kļūda BAT-17 uz ekrāna nozīmē, ka akumulators ir pārkarsis.",
+      "de": "Der Fehler BAT-17 auf dem Display bedeutet, dass der Akku überhitzt ist.",
+      "zh": "屏幕上的错误 BAT-17 表示电池过热。",
+      "ja": "画面のエラー BAT-17 はバッテリーの過熱を意味します。"
+    },
+    {
+      "key": "err-gps",
+      "tags": ["error code", "GPS"],
+      "ru": "Код GPS-3 появляется, когда велосипед потерял спутниковый сигнал.",
+      "en": "Code GPS-3 appears when the bike has lost the satellite signal."
+    },
+    {
+      "key": "tracker",
+      "tags": ["tracker", "GPS"],
+      "ru": "Трекер передаёт положение велосипеда каждые тридцать секунд.",
+      "en": "The tracker reports the bike's position every thirty seconds."
+    },
+    {
+      "key": "db-mongo",
+      "tags": ["MongoDB", "rides"],
+      "ru": "Данные поездок храним в MongoDB на порту 27018.",
+      "en": "Ride data is stored in MongoDB on port 27018."
+    },
+    {
+      "key": "redis",
+      "tags": ["Redis", "sessions"],
+      "ru": "Сеансы пользователей лежат в Redis, живут они сутки.",
+      "en": "User sessions live in Redis and last one day."
+    },
+    {
+      "key": "gdpr",
+      "tags": ["GDPR", "deletion"],
+      "ru": "Персональные данные удаляем через тридцать дней после закрытия учётной записи.",
+      "en": "Personal data is deleted thirty days after the account is closed.",
+      "lv": "Personas datus dzēšam trīsdesmit dienas pēc konta slēgšanas.",
+      "de": "Personenbezogene Daten löschen wir dreißig Tage nach der Kontoschließung.",
+      "zh": "账户关闭三十天后删除个人数据。",
+      "ja": "個人データはアカウント閉鎖の三十日後に削除します。"
+    },
+    {
+      "key": "answer-style",
+      "tags": ["answer style"],
+      "ru": "Отвечать коротко: сначала вывод, потом подробности.",
+      "en": "Answer briefly: the conclusion first, then the details.",
+      "lv": "Atbildēt īsi: vispirms secinājums, pēc tam sīkāka informācija.",
+      "de": "Kurz antworten: zuerst das Ergebnis, dann die Einzelheiten.",
+      "zh": "回答要简短：先说结论，再说细节。",
+      "ja": "回答は短く、結論を先に、詳細は後に書きます。"
+    },
+    {
+      "key": "no-emoji",
+      "tags": ["emoji"],
+      "ru": "Не использовать смайлики в рабочих письмах.",
+      "en": "Do not use emoji in work emails."
+    },
+    {
+      "key": "ask-install",
+      "tags": ["install"],
+      "ru": "Новые программы не ставить без согласования.",
+      "en": "Do not install new software without agreement.",
+      "lv": "Jaunas programmas bez saskaņošanas neinstalēt.",
+      "de": "Neue Programme nicht ohne Absprache installieren.",
+      "zh": "未经商量不要安装新软件。",
+      "ja": "新しいソフトは相談なしにインストールしないでください。"
+    },
+    {
+      "key": "timezone",
+      "tags": ["time zone"],
+      "ru": "Время в расписаниях указываем по Лиссабону.",
+      "en": "Times in schedules are given in Lisbon time."
+    },
+    {
+      "key": "tomato",
+      "tags": ["greenhouse"],
+      "ru": "Помидоры в теплице поливаем через день, огурцы каждый вечер.",
+      "en": "Tomatoes in the greenhouse are watered every other day, cucumbers every evening."
+    },
+    {
+      "key": "bread",
+      "tags": ["sourdough"],
+      "ru": "Закваску для хлеба подкармливаем по субботам.",
+      "en": "The sourdough starter for bread is fed on Saturdays."
+    }
+  ],
+  "queries": [
+    {
+      "category": "inflection",
+      "relevant": ["stack-app"],
+      "ru": "На чём написаны мобильные приложения?",
+      "en": "What are the mobile apps written in?"
+    },
+    {
+      "category": "inflection",
+      "relevant": ["rent-price"],
+      "ru": "Сколько стоит прокат городских велосипедов на час?",
+      "en": "How much is renting city bikes for an hour?"
+    },
+    {
+      "category": "inflection",
+      "relevant": ["brake"],
+      "ru": "Когда меняют тормозную колодку?",
+      "en": "When is a brake pad replaced?"
+    },
+    {
+      "category": "inflection",
+      "relevant": ["supplier"],
+      "ru": "Сколько идут посылки от поставщиков?",
+      "en": "How long do parcels from suppliers take?"
+    },
+    {
+      "category": "inflection",
+      "relevant": ["designer"],
+      "ru": "Кто рисует макет?",
+      "en": "Who draws the mock-up?"
+    },
+    {
+      "category": "inflection",
+      "relevant": ["lock-code"],
+      "ru": "Как часто перенастраивают кодовый замок?",
+      "en": "How often is a combination lock reset?"
+    },
+    {
+      "category": "inflection",
+      "relevant": ["chain"],
+      "ru": "После чего смазывать цепи?",
+      "en": "After what should chains be lubricated?"
+    },
+    {
+      "category": "inflection",
+      "relevant": ["podcast-len"],
+      "ru": "Какой длины выпуски подкаста?",
+      "en": "How long are podcast episodes?"
+    },
+    {
+      "category": "inflection",
+      "relevant": ["release-app"],
+      "ru": "Когда отправляют сборки в магазин приложений?",
+      "en": "When are builds submitted to the app store?"
+    },
+    {
+      "category": "inflection",
+      "relevant": ["redis"],
+      "ru": "Сколько живёт сеанс пользователя?",
+      "en": "How long does a user session last?"
+    },
+    {
+      "category": "inflection",
+      "relevant": ["battery"],
+      "ru": "До скольких процентов заряжать аккумулятор?",
+      "en": "To what percentage should a battery be charged?"
+    },
+    {
+      "category": "inflection",
+      "relevant": ["branch"],
+      "ru": "Как называть ветку?",
+      "en": "How should a branch be named?"
+    },
+    {
+      "category": "inflection",
+      "relevant": ["podcast-guest"],
+      "ru": "За сколько дней гость получает вопросы?",
+      "en": "How many days ahead does a guest get the questions?"
+    },
+    {
+      "category": "inflection",
+      "relevant": ["tomato"],
+      "ru": "Как часто поливают помидоры в теплицах?",
+      "en": "How often are tomatoes watered in greenhouses?"
+    },
+    {
+      "category": "inflection",
+      "relevant": ["crash"],
+      "ru": "Куда приходят отчёты о сбое?",
+      "en": "Where do reports about a crash arrive?"
+    },
+    {
+      "category": "inflection",
+      "relevant": ["tyre"],
+      "ru": "Когда проверяют давление в шине?",
+      "en": "When is the pressure in a tyre checked?"
+    },
+    {
+      "category": "paraphrase",
+      "relevant": ["deposit"],
+      "ru": "Нужно ли оставлять деньги в обеспечение?",
+      "en": "Do I have to leave money as security?"
+    },
+    {
+      "category": "paraphrase",
+      "relevant": ["helmet"],
+      "ru": "Что надеть на голову ребёнку?",
+      "en": "What should a child wear on the head?"
+    },
+    {
+      "category": "paraphrase",
+      "relevant": ["winter"],
+      "ru": "Можно ли кататься в декабре?",
+      "en": "Can I go riding in December?"
+    },
+    {
+      "category": "paraphrase",
+      "relevant": ["insurance"],
+      "ru": "Что будет, если украдут велик?",
+      "en": "What happens if a bike gets stolen?"
+    },
+    {
+      "category": "paraphrase",
+      "relevant": ["boss"],
+      "ru": "Кто решает, в какие дни работают механики?",
+      "en": "Who decides on which days the mechanics work?"
+    },
+    {
+      "category": "paraphrase",
+      "relevant": ["ignat-mail", "boss"],
+      "ru": "Каким способом связаться с заведующим мастерской?",
+      "en": "How do I get in touch with the head of the workshop?"
+    },
+    {
+      "category": "paraphrase",
+      "relevant": ["map-provider"],
+      "ru": "Почему отказались от карт Гугла?",
+      "en": "Why did we give up on Google's maps?"
+    },
+    {
+      "category": "paraphrase",
+      "relevant": ["gdpr"],
+      "ru": "Через какое время стирают сведения об ушедшем пользователе?",
+      "en": "After what time is information about a departed user erased?"
+    },
+    {
+      "category": "paraphrase",
+      "relevant": ["crash"],
+      "ru": "Где узнать, что программа упала у пользователя?",
+      "en": "Where can I see that the program crashed for a user?"
+    },
+    {
+      "category": "paraphrase",
+      "relevant": ["podcast-edit"],
+      "ru": "В каком редакторе обрабатываем звук?",
+      "en": "In which editor do we process sound?"
+    },
+    {
+      "category": "paraphrase",
+      "relevant": ["intro-music"],
+      "ru": "Какие мелодии можно ставить в начало выпуска?",
+      "en": "Which tunes may be used at the start of an episode?"
+    },
+    {
+      "category": "paraphrase",
+      "relevant": ["answer-style"],
+      "ru": "Как оформлять ответ?",
+      "en": "How should an answer be laid out?"
+    },
+    {
+      "category": "sibling",
+      "relevant": ["rent-ebike"],
+      "ru": "Сколько стоит электровелосипед?",
+      "en": "How much is an electric bike?"
+    },
+    {
+      "category": "sibling",
+      "relevant": ["min-android"],
+      "ru": "На какой версии Android работает приложение?",
+      "en": "Which Android version does the app need?"
+    },
+    {
+      "category": "sibling",
+      "relevant": ["min-ios"],
+      "ru": "Какая версия iOS нужна?",
+      "en": "Which iOS version is needed?"
+    },
+    {
+      "category": "sibling",
+      "relevant": ["err-gps"],
+      "ru": "Что значит GPS-3?",
+      "en": "What does GPS-3 mean?"
+    },
+    {
+      "category": "sibling",
+      "relevant": ["err-bat"],
+      "ru": "Что значит BAT-17?",
+      "en": "What does BAT-17 mean?"
+    },
+    {
+      "category": "sibling",
+      "relevant": ["tomato"],
+      "ru": "Как часто поливать огурцы?",
+      "en": "How often should cucumbers be watered?"
+    },
+    {
+      "category": "sibling",
+      "relevant": ["podcast-day"],
+      "ru": "По каким дням записываем подкаст?",
+      "en": "On which days do we record the podcast?"
+    },
+    {
+      "category": "sibling",
+      "relevant": ["sonya-hours"],
+      "ru": "До какого часа работает Соня?",
+      "en": "Until what hour does Sonya work?"
+    },
+    {
+      "category": "sibling",
+      "relevant": ["commit-lang"],
+      "ru": "На каком языке пишем документацию?",
+      "en": "In which language do we write the documentation?"
+    },
+    {
+      "category": "sibling",
+      "relevant": ["tracker"],
+      "ru": "Как часто трекер передаёт положение?",
+      "en": "How often does the tracker report the position?"
+    },
+    {
+      "category": "sibling",
+      "relevant": ["redis"],
+      "ru": "Что хранится в Redis?",
+      "en": "What is stored in Redis?"
+    },
+    {
+      "category": "sibling",
+      "relevant": ["db-mongo"],
+      "ru": "Что хранится в MongoDB?",
+      "en": "What is stored in MongoDB?"
+    },
+    {
+      "category": "negation",
+      "relevant": ["deposit"],
+      "ru": "За какие велосипеды залог не берут?",
+      "en": "For which bikes is no deposit taken?"
+    },
+    {
+      "category": "negation",
+      "relevant": ["insurance"],
+      "ru": "От чего велосипеды не застрахованы?",
+      "en": "What are the bikes not insured against?"
+    },
+    {
+      "category": "negation",
+      "relevant": ["ignat-mail"],
+      "ru": "Кто не читает почту?",
+      "en": "Who does not read email?"
+    },
+    {
+      "category": "negation",
+      "relevant": ["winter"],
+      "ru": "Когда прокат не работает?",
+      "en": "When is the rental not open?"
+    },
+    {
+      "category": "negation",
+      "relevant": ["ask-install"],
+      "ru": "Что нельзя ставить без согласования?",
+      "en": "What must not be installed without agreement?"
+    },
+    {
+      "category": "negation",
+      "relevant": ["no-emoji"],
+      "ru": "Чего не должно быть в рабочих письмах?",
+      "en": "What must not appear in work emails?"
+    },
+    {
+      "category": "negation",
+      "relevant": ["lint"],
+      "ru": "Какой код не принимаем?",
+      "en": "What code do we not accept?"
+    },
+    {
+      "category": "negation",
+      "relevant": ["min-ios", "min-android"],
+      "ru": "Какие телефоны не поддерживаются?",
+      "en": "Which phones are not supported?"
+    },
+    {
+      "category": "negation",
+      "relevant": ["sonya-hours"],
+      "ru": "Когда Соню не стоит беспокоить?",
+      "en": "When should Sonya not be disturbed?"
+    },
+    {
+      "category": "negation",
+      "relevant": ["map-provider"],
+      "ru": "Почему не используем Google Maps?",
+      "en": "Why do we not use Google Maps?"
+    },
+    {
+      "category": "identifier",
+      "relevant": ["branch"],
+      "ru": "VLO-118",
+      "en": "VLO-118"
+    },
+    {
+      "category": "identifier",
+      "relevant": ["db-mongo"],
+      "ru": "27018",
+      "en": "27018"
+    },
+    {
+      "category": "identifier",
+      "relevant": ["err-bat"],
+      "ru": "BAT-17",
+      "en": "BAT-17"
+    },
+    {
+      "category": "identifier",
+      "relevant": ["crash"],
+      "ru": "mobile-crash",
+      "en": "mobile-crash"
+    },
+    {
+      "category": "identifier",
+      "relevant": ["mic"],
+      "ru": "Focusrite",
+      "en": "Focusrite"
+    },
+    {
+      "category": "identifier",
+      "relevant": ["intro-music"],
+      "ru": "CC0",
+      "en": "CC0"
+    },
+    {
+      "category": "identifier",
+      "relevant": ["push"],
+      "ru": "RabbitMQ",
+      "en": "RabbitMQ"
+    },
+    {
+      "category": "identifier",
+      "relevant": ["mic"],
+      "ru": "48 кГц",
+      "en": "48 kHz"
+    },
+    {
+      "category": "keywords",
+      "relevant": ["deposit"],
+      "ru": "залог электровелосипед",
+      "en": "deposit electric bike"
+    },
+    {
+      "category": "keywords",
+      "relevant": ["api-timeout"],
+      "ru": "таймаут запроса",
+      "en": "request timeout"
+    },
+    {
+      "category": "keywords",
+      "relevant": ["podcast-edit"],
+      "ru": "монтаж подкаста",
+      "en": "podcast editing"
+    },
+    {
+      "category": "keywords",
+      "relevant": ["boss"],
+      "ru": "график смен",
+      "en": "shift schedule"
+    },
+    {
+      "category": "keywords",
+      "relevant": ["intro-music"],
+      "ru": "лицензия музыка",
+      "en": "music licence"
+    },
+    {
+      "category": "keywords",
+      "relevant": ["insurance"],
+      "ru": "страховка угон",
+      "en": "insurance theft"
+    },
+    {
+      "category": "keywords",
+      "relevant": ["feature-flags"],
+      "ru": "флаги функций",
+      "en": "feature flags"
+    },
+    {
+      "category": "keywords",
+      "relevant": ["tyre"],
+      "ru": "давление шины",
+      "en": "tyre pressure"
+    },
+    {
+      "category": "mixed",
+      "relevant": ["designer"],
+      "ru": "где лежат файлы Figma",
+      "en": "where are the Figma files"
+    },
+    {
+      "category": "mixed",
+      "relevant": ["api-timeout"],
+      "ru": "какой timeout у request к серверу",
+      "en": "what is the timeout of a request to the server"
+    },
+    {
+      "category": "mixed",
+      "relevant": ["push"],
+      "ru": "сколько retry у push уведомлений",
+      "en": "how many retries do push notifications have"
+    },
+    {
+      "category": "mixed",
+      "relevant": ["branch"],
+      "ru": "как называть branch",
+      "en": "how to name a branch"
+    },
+    {
+      "category": "mixed",
+      "relevant": ["db-mongo"],
+      "ru": "какой порт у MongoDB",
+      "en": "which port does MongoDB use"
+    },
+    {
+      "category": "mixed",
+      "relevant": ["crash"],
+      "ru": "куда Sentry шлёт crash reports",
+      "en": "where does Sentry send crash reports"
+    },
+    {
+      "category": "mixed",
+      "relevant": ["feature-flags"],
+      "ru": "как включаем feature flags",
+      "en": "how do we switch on feature flags"
+    },
+    {
+      "category": "mixed",
+      "relevant": ["mic"],
+      "ru": "какой sample rate у микрофона",
+      "en": "what sample rate does the microphone use"
+    },
+    {
+      "category": "mixed",
+      "relevant": ["release-app"],
+      "ru": "когда делаем release в App Store",
+      "en": "when do we release to the App Store"
+    },
+    {
+      "category": "mixed",
+      "relevant": ["commit-lang"],
+      "ru": "на каком языке писать commit message",
+      "en": "in which language are commit messages written"
+    },
+    {
+      "category": "multi",
+      "relevant": ["tyre", "brake", "chain", "battery"],
+      "ru": "Что надо делать с велосипедами регулярно?",
+      "en": "What has to be done with the bikes regularly?"
+    },
+    {
+      "category": "multi",
+      "relevant": ["podcast-day", "podcast-len", "podcast-edit", "podcast-guest"],
+      "ru": "Всё про подкаст",
+      "en": "Everything about the podcast"
+    },
+    {
+      "category": "multi",
+      "relevant": ["rent-price", "rent-ebike"],
+      "ru": "Сколько стоит прокат?",
+      "en": "How much does rental cost?"
+    },
+    {
+      "category": "multi",
+      "relevant": ["err-bat", "err-gps"],
+      "ru": "Какие коды ошибок бывают?",
+      "en": "Which error codes are there?"
+    },
+    {
+      "category": "multi",
+      "relevant": ["min-ios", "min-android"],
+      "ru": "Какие версии телефонов поддерживаем?",
+      "en": "Which phone versions do we support?"
+    },
+    {
+      "category": "multi",
+      "relevant": ["boss", "ignat-mail"],
+      "ru": "Чем занимается Игнат и как с ним связаться?",
+      "en": "What does Ignat do and how do I contact him?"
+    },
+    {
+      "category": "none-unrelated",
+      "relevant": [],
+      "ru": "Какая столица у Монголии?",
+      "en": "What is the capital of Mongolia?"
+    },
+    {
+      "category": "none-unrelated",
+      "relevant": [],
+      "ru": "Как решить квадратное уравнение?",
+      "en": "How do you solve a quadratic equation?"
+    },
+    {
+      "category": "none-unrelated",
+      "relevant": [],
+      "ru": "Сколько костей в теле человека?",
+      "en": "How many bones are in the human body?"
+    },
+    {
+      "category": "none-unrelated",
+      "relevant": [],
+      "ru": "Кто написал «Мастера и Маргариту»?",
+      "en": "Who wrote The Master and Margarita?"
+    },
+    {
+      "category": "none-unrelated",
+      "relevant": [],
+      "ru": "Чем кормить хомяка?",
+      "en": "What do you feed a hamster?"
+    },
+    {
+      "category": "none-unrelated",
+      "relevant": [],
+      "ru": "Как завязать галстук?",
+      "en": "How do you tie a tie?"
+    },
+    {
+      "category": "none-unrelated",
+      "relevant": [],
+      "ru": "Когда приняли первую конституцию?",
+      "en": "When was the first constitution adopted?"
+    },
+    {
+      "category": "none-unrelated",
+      "relevant": [],
+      "ru": "Из чего делают стекло?",
+      "en": "What is glass made of?"
+    },
+    {
+      "category": "none-unrelated",
+      "relevant": [],
+      "ru": "Как лечить ожог?",
+      "en": "How do you treat a burn?"
+    },
+    {
+      "category": "none-unrelated",
+      "relevant": [],
+      "ru": "Сколько лететь до Токио?",
+      "en": "How long is the flight to Tokyo?"
+    },
+    {
+      "category": "none-unrelated",
+      "relevant": [],
+      "ru": "Почему вымерли динозавры?",
+      "en": "Why did the dinosaurs die out?"
+    },
+    {
+      "category": "none-unrelated",
+      "relevant": [],
+      "ru": "Как правильно дышать при беге?",
+      "en": "How should you breathe while running?"
+    },
+    {
+      "category": "none-shared-word",
+      "relevant": [],
+      "ru": "Сколько часов спит кошка?",
+      "en": "How many hours does a cat sleep?"
+    },
+    {
+      "category": "none-shared-word",
+      "relevant": [],
+      "ru": "Как поменять замок на входной двери?",
+      "en": "How do I replace the lock on the front door?"
+    },
+    {
+      "category": "none-shared-word",
+      "relevant": [],
+      "ru": "Где купить помидоры зимой?",
+      "en": "Where can I buy tomatoes in winter?"
+    },
+    {
+      "category": "none-shared-word",
+      "relevant": [],
+      "ru": "Какая цепь питания у волка?",
+      "en": "What food chain is a wolf part of?"
+    },
+    {
+      "category": "none-shared-word",
+      "relevant": [],
+      "ru": "Когда выпуск из школы?",
+      "en": "When is the school graduation?"
+    },
+    {
+      "category": "none-shared-word",
+      "relevant": [],
+      "ru": "Сколько евро в долларе?",
+      "en": "How many euros are in a dollar?"
+    },
+    {
+      "category": "none-shared-word",
+      "relevant": [],
+      "ru": "Какое давление считается нормальным?",
+      "en": "What blood pressure is considered normal?"
+    },
+    {
+      "category": "none-shared-word",
+      "relevant": [],
+      "ru": "Кто изобрёл микрофон?",
+      "en": "Who invented the microphone?"
+    },
+    {
+      "category": "none-shared-word",
+      "relevant": [],
+      "ru": "Что посадить рядом с огурцами?",
+      "en": "What should be planted next to cucumbers?"
+    },
+    {
+      "category": "none-shared-word",
+      "relevant": [],
+      "ru": "Сколько стоит шлем для хоккея?",
+      "en": "How much is a hockey helmet?"
+    },
+    {
+      "category": "none-shared-word",
+      "relevant": [],
+      "ru": "Как звучит музыка Баха?",
+      "en": "What does Bach's music sound like?"
+    },
+    {
+      "category": "none-shared-word",
+      "relevant": [],
+      "ru": "Сколько градусов в духовке нужно для хлеба?",
+      "en": "What oven temperature does bread need?"
+    },
+    {
+      "category": "none-shared-word",
+      "relevant": [],
+      "ru": "Кто нарисовал «Подсолнухи»?",
+      "en": "Who painted Sunflowers?"
+    },
+    {
+      "category": "none-shared-word",
+      "relevant": [],
+      "ru": "Как долго заряжается телефон?",
+      "en": "How long does a phone take to charge?"
+    },
+    {
+      "category": "none-near-miss",
+      "relevant": [],
+      "ru": "Сколько стоит прокат самоката?",
+      "en": "How much is renting a scooter?"
+    },
+    {
+      "category": "none-near-miss",
+      "relevant": [],
+      "ru": "Что значит ошибка BAT-21?",
+      "en": "What does error BAT-21 mean?"
+    },
+    {
+      "category": "none-near-miss",
+      "relevant": [],
+      "ru": "Когда у Игната отпуск?",
+      "en": "When is Ignat on holiday?"
+    },
+    {
+      "category": "none-near-miss",
+      "relevant": [],
+      "ru": "Кто ведёт бухгалтерию проката?",
+      "en": "Who does the accounts for the rental?"
+    },
+    {
+      "category": "none-near-miss",
+      "relevant": [],
+      "ru": "Какая версия Windows поддерживается?",
+      "en": "Which version of Windows is supported?"
+    },
+    {
+      "category": "none-near-miss",
+      "relevant": [],
+      "ru": "Где хранятся фотографии велосипедов?",
+      "en": "Where are the photos of the bikes stored?"
+    },
+    {
+      "category": "none-near-miss",
+      "relevant": [],
+      "ru": "Сколько человек слушает подкаст?",
+      "en": "How many people listen to the podcast?"
+    },
+    {
+      "category": "none-near-miss",
+      "relevant": [],
+      "ru": "Какой номер телефона у мастерской?",
+      "en": "What is the workshop's phone number?"
+    },
+    {
+      "category": "none-near-miss",
+      "relevant": [],
+      "ru": "Есть ли скидка для студентов?",
+      "en": "Is there a discount for students?"
+    },
+    {
+      "category": "none-near-miss",
+      "relevant": [],
+      "ru": "На каком порту работает Redis?",
+      "en": "Which port does Redis use?"
+    },
+    {
+      "category": "none-near-miss",
+      "relevant": [],
+      "ru": "Сколько лет Соне?",
+      "en": "How old is Sonya?"
+    },
+    {
+      "category": "none-near-miss",
+      "relevant": [],
+      "ru": "Кто озвучивает заставку?",
+      "en": "Who voices the intro?"
+    },
+    {
+      "category": "none-near-miss",
+      "relevant": [],
+      "ru": "Какой размер рамы у городского велосипеда?",
+      "en": "What frame size does the city bike have?"
+    },
+    {
+      "category": "none-near-miss",
+      "relevant": [],
+      "ru": "Сколько стоит детское кресло?",
+      "en": "How much is a child seat?"
+    },
+    {
+      "category": "none-near-miss",
+      "relevant": [],
+      "ru": "Где проходит обучение сотрудников?",
+      "en": "Where does employee training take place?"
+    },
+    {
+      "category": "none-near-miss",
+      "relevant": [],
+      "ru": "Какую марку шин мы покупаем?",
+      "en": "Which brand of tyres do we buy?"
+    },
+    {
+      "category": "inflection",
+      "relevant": ["rent-price"],
+      "lv": "Cik maksā pilsētas velosipēdu noma?",
+      "de": "Was kosten Stadträder pro Stunde?",
+      "zh": "租城市自行车一小时多少钱？",
+      "ja": "シティサイクルを一時間借りるといくらですか？"
+    },
+    {
+      "category": "inflection",
+      "relevant": ["brake"],
+      "lv": "Kad jāmaina bremžu klucis?",
+      "de": "Wann wird ein Bremsbelag getauscht?",
+      "zh": "刹车片什么时候换？",
+      "ja": "ブレーキパッドはいつ交換しますか？"
+    },
+    {
+      "category": "inflection",
+      "relevant": ["chain"],
+      "lv": "Kad ieeļļo ķēdes?",
+      "de": "Wann müssen die Ketten geölt werden?",
+      "zh": "链条什么时候上油？",
+      "ja": "チェーンに油をさすのはいつですか？"
+    },
+    {
+      "category": "inflection",
+      "relevant": ["podcast-len"],
+      "lv": "Cik garas ir podkāsta epizodes?",
+      "de": "Wie lange dauern die Folgen des Podcasts?",
+      "zh": "播客一期节目多长？",
+      "ja": "一回の放送は何分ですか？"
+    },
+    {
+      "category": "inflection",
+      "relevant": ["battery"],
+      "lv": "Līdz cik procentiem uzlādēt akumulatoru?",
+      "de": "Bis zu wie viel Prozent lädt man einen Akku?",
+      "zh": "电池要充到多少？",
+      "ja": "バッテリーは何パーセントまで充電しますか？"
+    },
+    {
+      "category": "inflection",
+      "relevant": ["boss"],
+      "lv": "Kurš sastāda maiņu grafikus?",
+      "de": "Wer erstellt die Schichtpläne?",
+      "zh": "谁做排班表？",
+      "ja": "シフト表を作るのは誰ですか？"
+    },
+    {
+      "category": "paraphrase",
+      "relevant": ["winter"],
+      "lv": "Vai decembrī var paņemt riteni?",
+      "de": "Kann man im Dezember ein Rad ausleihen?",
+      "zh": "十二月能骑车吗？",
+      "ja": "十二月に自転車に乗れますか？"
+    },
+    {
+      "category": "paraphrase",
+      "relevant": ["insurance"],
+      "lv": "Kas notiks, ja braucamo nozags?",
+      "de": "Was passiert, wenn das Rad gestohlen wird?",
+      "zh": "车被偷了怎么办？",
+      "ja": "借りた車体が盗まれたらどうなりますか？"
+    },
+    {
+      "category": "paraphrase",
+      "relevant": ["helmet"],
+      "lv": "Kas bērnam jāliek galvā?",
+      "de": "Was muss ein Kind auf dem Kopf tragen?",
+      "zh": "小孩头上要戴什么？",
+      "ja": "子どもは頭に何をかぶりますか？"
+    },
+    {
+      "category": "sibling",
+      "relevant": ["rent-ebike"],
+      "lv": "Cik maksā elektrovelosipēds?",
+      "de": "Was kostet ein Elektrofahrrad?",
+      "zh": "电动自行车多少钱？",
+      "ja": "電動自転車はいくらですか？"
+    },
+    {
+      "category": "sibling",
+      "relevant": ["podcast-day"],
+      "lv": "Kurās dienās ierakstām podkāstu?",
+      "de": "An welchem Tag nehmen wir den Podcast auf?",
+      "zh": "播客哪天录制？",
+      "ja": "ポッドキャストの収録は何曜日ですか？"
+    },
+    {
+      "category": "sibling",
+      "relevant": ["late-fee"],
+      "lv": "Cik jāmaksā par kavēšanos?",
+      "de": "Was kostet es, zu spät zurückzukommen?",
+      "zh": "迟到归还要付多少？",
+      "ja": "返すのが遅れたらいくら払いますか？"
+    },
+    {
+      "category": "negation",
+      "relevant": ["ignat-mail"],
+      "lv": "Kurš nelasa e-pastu?",
+      "de": "Wer liest keine E-Mails?",
+      "zh": "谁不看邮件？",
+      "ja": "メールを読まないのは誰ですか？"
+    },
+    {
+      "category": "negation",
+      "relevant": ["deposit"],
+      "lv": "Kuriem velosipēdiem drošības nauda nav vajadzīga?",
+      "de": "Für welche Räder braucht man keine Kaution?",
+      "zh": "哪种自行车不需要押金？",
+      "ja": "保証金が不要なのはどの自転車ですか？"
+    },
+    {
+      "category": "negation",
+      "relevant": ["insurance"],
+      "lv": "Pret ko velosipēdi nav apdrošināti?",
+      "de": "Wogegen sind die Fahrräder nicht versichert?",
+      "zh": "自行车的保险不包括什么？",
+      "ja": "保険の対象外になるのは何ですか？"
+    },
+    {
+      "category": "negation",
+      "relevant": ["ask-install"],
+      "lv": "Ko nedrīkst instalēt bez saskaņošanas?",
+      "de": "Was darf man nicht ohne Absprache installieren?",
+      "zh": "什么东西不能未经商量就安装？",
+      "ja": "相談なしにインストールしてはいけないものは何ですか？"
+    },
+    {
+      "category": "identifier",
+      "relevant": ["err-bat"],
+      "lv": "BAT-17",
+      "de": "BAT-17",
+      "zh": "BAT-17",
+      "ja": "BAT-17"
+    },
+    {
+      "category": "none-unrelated",
+      "relevant": [],
+      "lv": "Kāda ir Mongolijas galvaspilsēta?",
+      "de": "Was ist die Hauptstadt der Mongolei?",
+      "zh": "蒙古的首都是哪里？",
+      "ja": "モンゴルの首都はどこですか？"
+    },
+    {
+      "category": "none-unrelated",
+      "relevant": [],
+      "lv": "Kāpēc izmira dinozauri?",
+      "de": "Warum sind die Dinosaurier ausgestorben?",
+      "zh": "恐龙为什么灭绝？",
+      "ja": "恐竜はなぜ絶滅しましたか？"
+    },
+    {
+      "category": "none-unrelated",
+      "relevant": [],
+      "lv": "Kā sasiet kaklasaiti?",
+      "de": "Wie bindet man eine Krawatte?",
+      "zh": "领带怎么打？",
+      "ja": "ネクタイはどう結びますか？"
+    },
+    {
+      "category": "none-shared-word",
+      "relevant": [],
+      "lv": "Cik stundu dienā guļ kaķis?",
+      "de": "Wie viele Stunden schläft eine Katze?",
+      "zh": "猫一天睡几个小时？",
+      "ja": "猫は一日に何時間寝ますか？"
+    },
+    {
+      "category": "none-shared-word",
+      "relevant": [],
+      "lv": "Cik eiro ir vienā dolārā?",
+      "de": "Wie viel Euro ist ein Dollar wert?",
+      "zh": "一美元等于多少欧元？",
+      "ja": "一ドルは何ユーロですか？"
+    },
+    {
+      "category": "none-shared-word",
+      "relevant": [],
+      "lv": "Cik maksā hokeja ķivere?",
+      "de": "Was kostet ein Eishockeyhelm?",
+      "zh": "冰球头盔多少钱？",
+      "ja": "アイスホッケーのヘルメットはいくらですか？"
+    },
+    {
+      "category": "none-shared-word",
+      "relevant": [],
+      "lv": "Cik minūtes jācep maize?",
+      "de": "Wie viele Minuten muss Brot backen?",
+      "zh": "面包要烤多少分钟？",
+      "ja": "パンは何分焼きますか？"
+    },
+    {
+      "category": "none-near-miss",
+      "relevant": [],
+      "lv": "Cik maksā skrejriteņa noma?",
+      "de": "Was kostet die Miete eines Rollers?",
+      "zh": "租滑板车多少钱？",
+      "ja": "キックボードのレンタルはいくらですか？"
+    },
+    {
+      "category": "none-near-miss",
+      "relevant": [],
+      "lv": "Kad Ignatam ir atvaļinājums?",
+      "de": "Wann hat Ignat Urlaub?",
+      "zh": "伊格纳特什么时候休假？",
+      "ja": "イグナートの休暇はいつですか？"
+    },
+    {
+      "category": "none-near-miss",
+      "relevant": [],
+      "lv": "Ko nozīmē kļūda BAT-21?",
+      "de": "Was bedeutet der Fehler BAT-21?",
+      "zh": "错误 BAT-21 是什么意思？",
+      "ja": "エラー BAT-21 はどういう意味ですか？"
+    },
+    {
+      "category": "none-near-miss",
+      "relevant": [],
+      "lv": "Cik cilvēku klausās podkāstu?",
+      "de": "Wie viele Leute hören den Podcast?",
+      "zh": "有多少人听播客？",
+      "ja": "ポッドキャストを聞いている人は何人ですか？"
+    }
+  ]
+}

@@ -16,9 +16,6 @@ import { DatabaseManager } from '../src/db.js';
 const dataset = JSON.parse(
   fs.readFileSync(path.join(import.meta.dirname, '../evals/dataset.json'), 'utf8')
 );
-const russianDataset = JSON.parse(
-  fs.readFileSync(path.join(import.meta.dirname, '../evals/dataset.ru.json'), 'utf8')
-);
 const baseline = loadBaseline(path.join(import.meta.dirname, '../evals/baseline.json'));
 
 // Regression gates for deterministic offline eval runs backed by evals/baseline.json.
@@ -41,17 +38,7 @@ describe('Memory evals (Baseline Gate, Tracks A-D)', () => {
     expect(checkReportAgainstBaseline(report, baseline, 'offline-bm25')).toEqual([]);
   });
 
-  it('meets ru-offline-bm25 baseline floors on inflected Russian queries', async () => {
-    useOfflineEmbedder();
-    const report = await runEvals(russianDataset, { embedder: 'offline', k: 5, mode: 'hybrid' });
-    if (process.env.EVAL_VERBOSE === '1') {
-      console.log(formatScorecard(report));
-    }
-
-    expect(checkReportAgainstBaseline(report, baseline, 'ru-offline-bm25')).toEqual([]);
-  });
-
-  it('meets hash-vector and hash-hybrid baseline floors and keeps Hybrid RRF >= pure vector', async () => {
+  it('meets hash-vector and hash-hybrid baseline floors and keeps hybrid >= pure vector', async () => {
     useHashEmbedder();
     const vecReport = await runEvals(dataset, { embedder: 'hash', k: 5, mode: 'vector' });
 

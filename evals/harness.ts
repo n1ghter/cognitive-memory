@@ -57,6 +57,18 @@ export interface RankingScores {
   ndcgAtK: number;
 }
 
+/** Behaviour of memory_search with its default similarity threshold, as agents see it. */
+export interface ThresholdedScores {
+  /** Share of the relevant memories that were returned. */
+  recallAtK: number;
+  /** Share of relevant memories among everything returned for queries that have an answer. */
+  precision: number;
+  /** Share of queries with an answer whose first result is relevant. */
+  hitAt1: number;
+  /** Share of queries without an answer that returned nothing. */
+  negativeAbstention: number;
+}
+
 /** Track D: lossless Markdown <-> SQLite reindex & zero-copy grounding invariants. */
 export interface RoundTripScores {
   totalChecks: number;
@@ -75,8 +87,7 @@ export interface EvalReport {
   noiseCount: number;
   k: number;
   ranking: { overall: RankingScores; byCategory: Record<string, RankingScores> };
-  /** Behaviour of memory_search with its default similarity threshold, as agents see it. */
-  thresholded: { recallAtK: number; precision: number; negativeAbstention: number };
+  thresholded: ThresholdedScores;
   dedup: { threshold: number; precision: number; recall: number; accuracy: number };
   lexicalDedup: { precision: number; recall: number; accuracy: number };
   contradictions: { total: number; resolvedRate: number; staleLeakRate: number };
@@ -92,6 +103,8 @@ export interface BaselineProfileFloors {
   lexicalRecallAtK: number;
   lexicalHitAt1: number;
   defaultThresholdRecall: number;
+  defaultThresholdPrecision: number;
+  defaultThresholdHitAt1: number;
   negativeAbstention: number;
   contradictionsResolvedRate: number;
   contradictionsMaxStaleLeakRate: number;
@@ -105,7 +118,8 @@ export interface EvalBaselineFile {
   version: number;
   updatedAt: string;
   tolerance: number;
-  profiles: Record<string, BaselineProfileFloors>;
+  /** A profile only lists the metrics that its eval measures. */
+  profiles: Record<string, Partial<BaselineProfileFloors>>;
 }
 
 export interface BaselineViolation {
@@ -238,6 +252,23 @@ function scoreRanking(rows: { relevant: string[]; got: string[] }[], k: number):
     hitAt1: mean(perQuery.map((q) => q.hit1)),
     mrr: mean(perQuery.map((q) => q.rr)),
     ndcgAtK: mean(perQuery.map((q) => q.ndcg)),
+  };
+}
+
+/** Grades the results of default searches: what was found and what should not have been returned. */
+export function scoreThresholded(
+  rows: { relevant: string[]; got: string[] }[],
+  k: number
+): ThresholdedScores {
+  const positives = rows.filter((q) => q.relevant.length > 0);
+  const negatives = rows.filter((q) => q.relevant.length === 0);
+  const returned = positives.flatMap((q) => q.got.map((key) => q.relevant.includes(key)));
+  const { recallAtK, hitAt1 } = scoreRanking(positives, k);
+  return {
+    recallAtK,
+    precision: returned.length ? returned.filter(Boolean).length / returned.length : 0,
+    hitAt1,
+    negativeAbstention: mean(negatives.map((q) => (q.got.length === 0 ? 1 : 0))),
   };
 }
 
@@ -604,53 +635,58 @@ export function checkReportAgainstBaseline(
       `No baseline profile found for embedder=${report.embedder}, mode=${report.mode}, noise=${report.noiseCount}`
     );
   }
-  const floors = baseline.profiles[profileKey];
+
+  const { ranking, thresholded, contradictions, lexicalDedup, roundTrip } = report;
+  return checkFloors(baseline, profileKey, {
+    overallRecallAtK: ranking.overall.recallAtK,
+    overallHitAt1: ranking.overall.hitAt1,
+    overallMrr: ranking.overall.mrr,
+    overallNdcgAtK: ranking.overall.ndcgAtK,
+    lexicalRecallAtK: ranking.byCategory.lexical?.recallAtK ?? 0,
+    lexicalHitAt1: ranking.byCategory.lexical?.hitAt1 ?? 0,
+    ...thresholdedFloorMetrics(thresholded),
+    contradictionsResolvedRate: contradictions.resolvedRate,
+    contradictionsMaxStaleLeakRate: contradictions.staleLeakRate,
+    lexicalDedupPrecision: lexicalDedup.precision,
+    lexicalDedupRecall: lexicalDedup.recall,
+    lexicalDedupAccuracy: lexicalDedup.accuracy,
+    roundTripPassRate: roundTrip.passRate,
+  });
+}
+
+/** Names the default-search scores as they appear in evals/baseline.json. */
+export function thresholdedFloorMetrics(scores: ThresholdedScores) {
+  return {
+    defaultThresholdRecall: scores.recallAtK,
+    defaultThresholdPrecision: scores.precision,
+    defaultThresholdHitAt1: scores.hitAt1,
+    negativeAbstention: scores.negativeAbstention,
+  };
+}
+
+/** Compares measured metrics with every floor that one profile of evals/baseline.json sets. */
+export function checkFloors(
+  baseline: EvalBaselineFile,
+  profile: string,
+  measured: Partial<BaselineProfileFloors>
+): BaselineViolation[] {
+  const floors = baseline.profiles[profile];
   if (!floors) {
-    throw new Error(`Baseline profile "${profileKey}" does not exist in baseline.json`);
+    throw new Error(`Baseline profile "${profile}" does not exist in baseline.json`);
   }
 
-  const tol = baseline.tolerance ?? 1e-9;
-  const violations: BaselineViolation[] = [];
-
-  const checkMin = (metric: keyof BaselineProfileFloors, actual: number, expected: number) => {
-    if (actual + tol < expected) {
-      violations.push({ profile: profileKey, metric, actual, expected, direction: 'min' });
+  const tolerance = baseline.tolerance ?? 1e-9;
+  return (Object.entries(floors) as [keyof BaselineProfileFloors, number][]).flatMap(
+    ([metric, expected]) => {
+      const actual = measured[metric];
+      if (actual === undefined) {
+        throw new Error(`Profile "${profile}" has a floor for ${metric}, which is not measured`);
+      }
+      const direction = metric === 'contradictionsMaxStaleLeakRate' ? 'max' : 'min';
+      const shortfall = direction === 'max' ? actual - expected : expected - actual;
+      return shortfall > tolerance ? [{ profile, metric, actual, expected, direction }] : [];
     }
-  };
-  const checkMax = (metric: keyof BaselineProfileFloors, actual: number, expected: number) => {
-    if (actual - tol > expected) {
-      violations.push({ profile: profileKey, metric, actual, expected, direction: 'max' });
-    }
-  };
-
-  checkMin('overallRecallAtK', report.ranking.overall.recallAtK, floors.overallRecallAtK);
-  checkMin('overallHitAt1', report.ranking.overall.hitAt1, floors.overallHitAt1);
-  checkMin('overallMrr', report.ranking.overall.mrr, floors.overallMrr);
-  checkMin('overallNdcgAtK', report.ranking.overall.ndcgAtK, floors.overallNdcgAtK);
-  checkMin(
-    'lexicalRecallAtK',
-    report.ranking.byCategory.lexical?.recallAtK ?? 0,
-    floors.lexicalRecallAtK
   );
-  checkMin('lexicalHitAt1', report.ranking.byCategory.lexical?.hitAt1 ?? 0, floors.lexicalHitAt1);
-  checkMin('defaultThresholdRecall', report.thresholded.recallAtK, floors.defaultThresholdRecall);
-  checkMin('negativeAbstention', report.thresholded.negativeAbstention, floors.negativeAbstention);
-  checkMin(
-    'contradictionsResolvedRate',
-    report.contradictions.resolvedRate,
-    floors.contradictionsResolvedRate
-  );
-  checkMax(
-    'contradictionsMaxStaleLeakRate',
-    report.contradictions.staleLeakRate,
-    floors.contradictionsMaxStaleLeakRate
-  );
-  checkMin('lexicalDedupPrecision', report.lexicalDedup.precision, floors.lexicalDedupPrecision);
-  checkMin('lexicalDedupRecall', report.lexicalDedup.recall, floors.lexicalDedupRecall);
-  checkMin('lexicalDedupAccuracy', report.lexicalDedup.accuracy, floors.lexicalDedupAccuracy);
-  checkMin('roundTripPassRate', report.roundTrip.passRate, floors.roundTripPassRate);
-
-  return violations;
 }
 
 /**
@@ -703,12 +739,6 @@ export async function runEvals(
       k
     );
   }
-
-  const thresholdedPositives = thresholded.filter((q) => q.relevant.length > 0);
-  const returned = thresholdedPositives.flatMap((q) =>
-    q.got.map((key) => q.relevant.includes(key))
-  );
-  const negatives = thresholded.filter((q) => q.relevant.length === 0);
 
   let tp = 0;
   let fp = 0;
@@ -774,11 +804,7 @@ export async function runEvals(
     noiseCount,
     k,
     ranking: { overall: scoreRanking(positives, k), byCategory },
-    thresholded: {
-      recallAtK: scoreRanking(thresholdedPositives, k).recallAtK,
-      precision: returned.length ? returned.filter(Boolean).length / returned.length : 0,
-      negativeAbstention: mean(negatives.map((q) => (q.got.length === 0 ? 1 : 0))),
-    },
+    thresholded: scoreThresholded(thresholded, k),
     dedup: {
       threshold: DEDUP_SIMILARITY,
       precision: tp + fp ? tp / (tp + fp) : 0,
