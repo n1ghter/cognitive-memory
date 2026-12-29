@@ -1,10 +1,9 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import Database from 'better-sqlite3';
 import * as sqliteVec from 'sqlite-vec';
-import { projectDir } from './paths.js';
+import { HOME_DIR, projectDir } from './paths.js';
 import { extractCodeTokens, extractMetadataSearchText } from './retrieval.js';
 import { HAS_INDEX_VARIANTS_GLOB, NEEDS_INDEX_VARIANTS_GLOB } from './wordforms.js';
 
@@ -13,8 +12,17 @@ const DB_PATH = process.env.MEMORY_DB_PATH || path.join(projectDir(), 'memory.sq
 
 // Global database path
 const GLOBAL_DB_PATH =
-  process.env.MEMORY_GLOBAL_DB_PATH ||
-  path.join(os.homedir(), '.cognitive-memory', 'global-memory.sqlite');
+  process.env.MEMORY_GLOBAL_DB_PATH || path.join(HOME_DIR, 'global-memory.sqlite');
+
+/** Holds the project's database and notes if the folder the server was started in is not writable. */
+let fallbackDir: string | undefined;
+
+/** The folder for Markdown notes when a tool is called without `vaultPath`. */
+export function getDefaultVaultPath(): string {
+  // Opening the database decides whether the current folder is writable
+  DatabaseManager.getInstance();
+  return path.join(fallbackDir ?? projectDir(), 'memories_export');
+}
 
 /**
  * Which memory database a tool reads from or writes to:
@@ -100,28 +108,63 @@ export class DatabaseManager {
         fs.mkdirSync(dbDir, { recursive: true });
       }
 
-      const db = new Database(DB_PATH);
+      const db = DatabaseManager.openProjectDb();
+      try {
+        sqliteVec.load(db);
 
-      // Load sqlite-vec extension
-      sqliteVec.load(db);
+        // WAL lets several servers read while one writes
+        DatabaseManager.enableWal(db, 'main');
+        DatabaseManager.initSchema(db, 'main');
 
-      // Enable WAL mode for better concurrency
-      db.pragma('journal_mode = WAL');
-
-      // Setup schema for main DB
-      DatabaseManager.initSchema(db, 'main');
-
-      // Attach global DB
-      // Note: forward slashes work on every system; a quote in the path has to be doubled in SQL
-      const safeGlobalPath = GLOBAL_DB_PATH.replace(/\\/g, '/').replace(/'/g, "''");
-      db.exec(`ATTACH DATABASE '${safeGlobalPath}' AS global;`);
-
-      // Setup schema for global DB
-      DatabaseManager.initSchema(db, 'global');
+        db.prepare('ATTACH DATABASE ? AS global').run(GLOBAL_DB_PATH);
+        DatabaseManager.enableWal(db, 'global');
+        DatabaseManager.initSchema(db, 'global');
+      } catch (err) {
+        // The next call opens the file again, and Windows cannot move or delete one that is open
+        db.close();
+        throw err;
+      }
 
       DatabaseManager.instance = db;
     }
     return DatabaseManager.instance;
+  }
+
+  /**
+   * Opens the project database. Clients may start the server in a folder where nothing can be written,
+   * such as `/`; the database then lives in the home folder, unless `MEMORY_DB_PATH` names a file.
+   */
+  private static openProjectDb(): Database.Database {
+    try {
+      return new Database(DB_PATH);
+    } catch (err: any) {
+      // Windows reports SQLITE_CANTOPEN_ISDIR for a folder of that name
+      if (process.env.MEMORY_DB_PATH || !err.code?.startsWith('SQLITE_CANTOPEN')) throw err;
+
+      fs.mkdirSync(HOME_DIR, { recursive: true });
+      const db = new Database(path.join(HOME_DIR, 'memory.sqlite'));
+      fallbackDir = HOME_DIR;
+      console.error(
+        `[DB] Cannot create ${DB_PATH}, using ${db.name}. Set MEMORY_DB_PATH to choose another file.`
+      );
+      return db;
+    }
+  }
+
+  /**
+   * Switches a database to WAL. The first switch needs the file for itself, and SQLite does not wait
+   * for that: when two servers create a database at the same moment, one of them has to try again.
+   */
+  private static enableWal(db: Database.Database, schema: VectorSchema): void {
+    for (let attempts = 500; ; attempts--) {
+      try {
+        db.pragma(`${schema}.journal_mode = WAL`);
+        return;
+      } catch (err: any) {
+        if (err.code !== 'SQLITE_BUSY' || attempts <= 0) throw err;
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+      }
+    }
   }
 
   /**
@@ -201,56 +244,7 @@ export class DatabaseManager {
       END;
     `);
 
-    // Always-on SQLite FTS5 (BM25) lexical index with Porter stemming, code-aware tokens & weighted metadata
-    const ftsMaster = db
-      .prepare(`SELECT sql FROM ${schemaName}.sqlite_master WHERE name = 'fts_memory'`)
-      .get() as { sql: string } | undefined;
-
-    const ftsSql = ftsMaster?.sql ?? '';
-    const needsFtsUpgrade =
-      !ftsSql.includes('porter unicode61') ||
-      !ftsSql.includes('code_tokens') ||
-      !ftsSql.includes('metadata_text');
-
-    if (needsFtsUpgrade) {
-      db.exec(`
-        DROP TRIGGER IF EXISTS ${schemaName}.memory_fts_ai;
-        DROP TRIGGER IF EXISTS ${schemaName}.memory_fts_ad;
-        DROP TRIGGER IF EXISTS ${schemaName}.memory_fts_au;
-        DROP TABLE IF EXISTS ${schemaName}.fts_memory;
-      `);
-    }
-
-    db.exec(`
-      CREATE VIRTUAL TABLE IF NOT EXISTS ${schemaName}.fts_memory USING fts5(
-        text,
-        code_tokens,
-        metadata_text,
-        tokenize='porter unicode61 remove_diacritics 2'
-      );
-
-      CREATE TRIGGER IF NOT EXISTS ${schemaName}.memory_fts_ai AFTER INSERT ON memory BEGIN
-        INSERT INTO fts_memory(rowid, text, code_tokens, metadata_text)
-        VALUES (new.rowid, new.text, '', '');
-      END;
-
-      CREATE TRIGGER IF NOT EXISTS ${schemaName}.memory_fts_ad AFTER DELETE ON memory BEGIN
-        DELETE FROM fts_memory WHERE rowid = old.rowid;
-      END;
-
-      CREATE TRIGGER IF NOT EXISTS ${schemaName}.memory_fts_au AFTER UPDATE OF text, metadata ON memory BEGIN
-        DELETE FROM fts_memory WHERE rowid = old.rowid;
-        INSERT INTO fts_memory(rowid, text, code_tokens, metadata_text)
-        VALUES (new.rowid, new.text, '', '');
-      END;
-    `);
-
-    // Backfill existing pre-FTS5 or pre-v2.1 databases cleanly on first startup without data loss
-    if (needsFtsUpgrade) {
-      DatabaseManager.populateFtsTable(db, schemaName);
-    } else {
-      DatabaseManager.addMissingIndexVariants(db, schemaName);
-    }
+    DatabaseManager.initWordIndex(db, schemaName);
 
     // Migration for existing databases
     for (const ddl of [
@@ -267,6 +261,67 @@ export class DatabaseManager {
         // Column already exists or table doesn't exist yet
       }
     }
+  }
+
+  /**
+   * Creates the always-on FTS5 (BM25) index with Porter stemming, code-aware tokens and weighted
+   * metadata, or replaces the one of an older version.
+   *
+   * That happens in one transaction under the write lock. A server that is stopped halfway leaves the
+   * old index in place, and when several servers start together, only the first one does the work.
+   */
+  private static initWordIndex(db: Database.Database, schemaName: string): void {
+    const readSql = db
+      .prepare(`SELECT sql FROM ${schemaName}.sqlite_master WHERE name = 'fts_memory'`)
+      .pluck();
+    const isCurrent = () => {
+      const sql = String(readSql.get() ?? '');
+      return ['porter unicode61', 'code_tokens', 'metadata_text'].every((part) =>
+        sql.includes(part)
+      );
+    };
+    const create = () => {
+      db.exec(`
+        CREATE VIRTUAL TABLE IF NOT EXISTS ${schemaName}.fts_memory USING fts5(
+          text,
+          code_tokens,
+          metadata_text,
+          tokenize='porter unicode61 remove_diacritics 2'
+        );
+
+        CREATE TRIGGER IF NOT EXISTS ${schemaName}.memory_fts_ai AFTER INSERT ON memory BEGIN
+          INSERT INTO fts_memory(rowid, text, code_tokens, metadata_text)
+          VALUES (new.rowid, new.text, '', '');
+        END;
+
+        CREATE TRIGGER IF NOT EXISTS ${schemaName}.memory_fts_ad AFTER DELETE ON memory BEGIN
+          DELETE FROM fts_memory WHERE rowid = old.rowid;
+        END;
+
+        CREATE TRIGGER IF NOT EXISTS ${schemaName}.memory_fts_au AFTER UPDATE OF text, metadata ON memory BEGIN
+          DELETE FROM fts_memory WHERE rowid = old.rowid;
+          INSERT INTO fts_memory(rowid, text, code_tokens, metadata_text)
+          VALUES (new.rowid, new.text, '', '');
+        END;
+      `);
+      DatabaseManager.completeWordIndex(db, schemaName);
+    };
+
+    if (!isCurrent()) {
+      db.transaction(() => {
+        // Checked again under the lock: another server may have just done it
+        if (isCurrent()) return;
+        db.exec(`
+          DROP TRIGGER IF EXISTS ${schemaName}.memory_fts_ai;
+          DROP TRIGGER IF EXISTS ${schemaName}.memory_fts_ad;
+          DROP TRIGGER IF EXISTS ${schemaName}.memory_fts_au;
+          DROP TABLE IF EXISTS ${schemaName}.fts_memory;
+        `);
+        create();
+      }).immediate();
+    }
+    // Completes an index that an earlier build left unfinished
+    create();
   }
 
   /**
@@ -320,45 +375,26 @@ export class DatabaseManager {
   }
 
   /**
-   * Populates all rows in `fts_memory` from `memory` for the given schema with code-aware and metadata tokens.
+   * Adds memories that the word index lacks, and indexes rows with letters beyond Latin again if they
+   * lack index variants (see `extractIndexVariants`): rows from before those variants existed, or
+   * written by an older server that shares the database. Other rows and the table layout stay as they
+   * are, so both versions keep working on the same file.
+   *
+   * `fts_memory_docsize` holds one small row per indexed memory, so this is cheap enough for every start.
    */
-  private static populateFtsTable(db: Database.Database, schemaName: string): void {
-    const selectRows = db.prepare(`SELECT rowid, text, metadata FROM ${schemaName}.memory`);
-    const delAll = db.prepare(`DELETE FROM ${schemaName}.fts_memory`);
-    const ins = db.prepare(
-      `INSERT INTO ${schemaName}.fts_memory(rowid, text, code_tokens, metadata_text) VALUES (?, ?, ?, ?)`
-    );
-
-    const tx = db.transaction(() => {
-      delAll.run();
-      // Read inside the transaction: another server may write between a read and the lock
-      for (const row of selectRows.all() as {
-        rowid: number | bigint;
-        text: string;
-        metadata: string | null;
-      }[]) {
-        ins.run(
-          row.rowid,
-          row.text,
-          extractCodeTokens(row.text),
-          extractMetadataSearchText(row.metadata)
-        );
-      }
-    });
-    tx.immediate();
-  }
-
-  /**
-   * Re-indexes rows with letters beyond Latin that lack index variants (see `extractIndexVariants`):
-   * rows from before those variants existed, or written by an older server that shares the database.
-   * Other rows and the table layout stay as they are, so both versions keep working on the same file.
-   */
-  private static addMissingIndexVariants(db: Database.Database, schemaName: string): void {
+  private static completeWordIndex(db: Database.Database, schemaName: string): void {
     const select = db.prepare(`
-      SELECT m.rowid, m.text, m.metadata
-      FROM ${schemaName}.memory m
-      JOIN ${schemaName}.fts_memory f ON f.rowid = m.rowid
-      WHERE m.text GLOB ? AND f.code_tokens NOT GLOB ?
+      SELECT rowid, text, metadata FROM ${schemaName}.memory WHERE rowid IN (
+        SELECT m.rowid
+        FROM ${schemaName}.memory m
+        LEFT JOIN ${schemaName}.fts_memory_docsize d ON d.id = m.rowid
+        WHERE d.id IS NULL
+        UNION ALL
+        SELECT m.rowid
+        FROM ${schemaName}.memory m
+        JOIN ${schemaName}.fts_memory f ON f.rowid = m.rowid
+        WHERE m.text GLOB ? AND f.code_tokens NOT GLOB ?
+      )
     `);
     const globs = [NEEDS_INDEX_VARIANTS_GLOB, HAS_INDEX_VARIANTS_GLOB];
     if (select.get(...globs) === undefined) return;
@@ -387,7 +423,11 @@ export class DatabaseManager {
    * @param schema `main` for the project DB, `global` for the user-wide DB.
    */
   public static rebuildFts(schema: VectorSchema = 'main'): void {
-    DatabaseManager.populateFtsTable(DatabaseManager.getInstance(), schema);
+    const db = DatabaseManager.getInstance();
+    db.transaction(() => {
+      db.exec(`DELETE FROM ${schema}.fts_memory`);
+      DatabaseManager.completeWordIndex(db, schema);
+    }).immediate();
   }
 
   /**

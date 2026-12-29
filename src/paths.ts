@@ -1,6 +1,9 @@
 import os from 'node:os';
 import path from 'node:path';
 
+/** The folder for files that belong to the user and not to a project. */
+export const HOME_DIR = path.join(os.homedir(), '.cognitive-memory');
+
 /**
  * Returns the folder that project files (`memory.sqlite`, `memories_export/`) belong to.
  *

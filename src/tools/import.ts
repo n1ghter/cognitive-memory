@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { EmbeddingCache } from '../cache.js';
-import { DatabaseManager, normalizeRecordId } from '../db.js';
+import { DatabaseManager, getDefaultVaultPath, normalizeRecordId } from '../db.js';
 import {
   applyNoteRelations,
   idFromNoteName,
@@ -10,7 +10,6 @@ import {
   saveListedRelations,
 } from '../note_relations.js';
 import { OllamaClient } from '../ollama.js';
-import { projectDir } from '../paths.js';
 import { getEmbeddingProvider } from '../retrieval.js';
 import { saveVector } from '../vectors.js';
 
@@ -146,9 +145,7 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
   total_imported: number;
   errors: string[];
 }> {
-  const exportDir = args.vaultPath
-    ? path.resolve(args.vaultPath)
-    : path.join(projectDir(), 'memories_export');
+  const exportDir = args.vaultPath ? path.resolve(args.vaultPath) : getDefaultVaultPath();
 
   if (!fs.existsSync(exportDir)) {
     return { success: true, imported_files: [], total_imported: 0, errors: [] };

@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { DatabaseManager, generateId, normalizeRecordId } from '../db.js';
+import { DatabaseManager, generateId, getDefaultVaultPath, normalizeRecordId } from '../db.js';
 import {
   formatRelation,
   type ListedRelations,
@@ -10,7 +10,6 @@ import {
   sameRelations,
   saveListedRelations,
 } from '../note_relations.js';
-import { projectDir } from '../paths.js';
 import { listVaultNotes, readNote } from './import.js';
 
 interface ExportArgs {
@@ -123,9 +122,7 @@ export async function executeMemoryExport(args: ExportArgs = {}): Promise<{
   sync_time: string;
   errors: string[];
 }> {
-  const exportDir = args.vaultPath
-    ? path.resolve(args.vaultPath)
-    : path.join(projectDir(), 'memories_export');
+  const exportDir = args.vaultPath ? path.resolve(args.vaultPath) : getDefaultVaultPath();
 
   if (!fs.existsSync(exportDir)) {
     fs.mkdirSync(exportDir, { recursive: true });
