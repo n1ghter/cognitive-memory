@@ -7,17 +7,17 @@ import {
   extractMetadataSearchText,
   formatFtsTermClause,
   fuseReciprocalRank,
+  getEmbeddingModel,
   getEmbeddingProvider,
-  isEmbeddingDimensionError,
   isLexicalConfident,
   normalizeBm25,
   type SearchMode,
 } from '../retrieval.js';
-import type { MemoryProfile } from './store.js';
-
 /**
  * Search arguments.
- */
+ */ import { countMissingVectors, fillMissingVectorsInBackground, toVector } from '../vectors.js';
+import type { MemoryProfile } from './store.js';
+
 export interface SearchArgs {
   /**
    * The search query string.
@@ -139,7 +139,7 @@ export async function executeMemorySearch(args: SearchArgs) {
     try {
       queryEmbedding = await EmbeddingCache.getEmbedding(query);
     } catch (err) {
-      if (isEmbeddingDimensionError(err) || mode === 'vector' || provider === 'ollama') {
+      if (mode === 'vector' || provider === 'ollama') {
         throw err;
       }
       console.error(
@@ -245,17 +245,19 @@ export async function executeMemorySearch(args: SearchArgs) {
     bm25Candidates.sort((a, b) => (b.bm25Score ?? 0) - (a.bm25Score ?? 0));
   }
 
-  // 3. Run single-pass CTE vector search across schemas that have a vector table
+  // 3. Run single-pass CTE vector search over the vectors of the current model
   const vecCandidates: CandidateRow[] = [];
+  let warning: string | undefined;
   if (queryEmbedding) {
-    const floatArray = new Float32Array(queryEmbedding);
+    const queryVector = toVector(queryEmbedding);
+    const missing = countMissingVectors(db, schemas, queryEmbedding.length);
+    if (missing > 0) {
+      warning = `Memories without a vector of the model ${getEmbeddingModel()}: ${missing}. Only their words can be found. They are embedded in the background, a part with every search; \`cognitive-memory embed\` does it at once.`;
+      fillMissingVectorsInBackground(schemas, queryEmbedding.length);
+    }
     const maxDistance = mode === 'vector' ? 1.0 - threshold : 2.0;
 
     for (const schema of schemas) {
-      if (DatabaseManager.getVectorDimension(schema) === null) {
-        continue;
-      }
-      DatabaseManager.ensureVectorTable(queryEmbedding.length, schema);
       const stmt = db.prepare(`
         WITH scored AS (
           SELECT
@@ -272,7 +274,8 @@ export async function executeMemorySearch(args: SearchArgs) {
             m.superseded_by,
             vec_distance_cosine(v.embedding, ?) AS distance
           FROM ${schema}.memory m
-          JOIN ${schema}.vec_memory v ON m.rowid = v.rowid
+          JOIN ${schema}.memory_vector v
+            ON v.memory_id = m.id AND v.model = ? AND length(v.embedding) = ?
           WHERE ${activeCondition}
             AND (
               ? = 'all' OR
@@ -299,7 +302,9 @@ export async function executeMemorySearch(args: SearchArgs) {
         LIMIT ?
       `);
       const rows = stmt.all(
-        floatArray,
+        queryVector,
+        getEmbeddingModel(),
+        queryVector.length,
         profile,
         profile,
         profile,
@@ -518,6 +523,7 @@ export async function executeMemorySearch(args: SearchArgs) {
   return {
     success: true,
     retrieval_mode: effectiveMode,
+    ...(warning ? { warning } : {}),
     results: ranked.map((r) => {
       let parsedMetadata: any = {};
       if (r.metadata) {

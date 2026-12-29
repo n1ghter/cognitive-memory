@@ -29,6 +29,9 @@ All notable changes to this project will be documented in this file.
 - **Export no longer wins over an edit in a renamed note:** It used to write a second, newer copy of the memory before the edit was synced. It now waits for the next sync.
 - **Sync refuses to deactivate most of a vault:** If more than half of the exported notes are missing, sync reports it and changes nothing, instead of only when all of them are gone.
 
+- **Changing `EMBEDDING_MODEL` no longer mixes or blocks anything:** Vectors now carry the name of their model (table `memory_vector`), and so do cached ones. A new model of the same size used to be compared with the old vectors without a word, and one of another size stopped every global search and store. Search now only uses vectors of the current model, says how many memories still need one, and embeds them in the background; `cognitive-memory embed` does it at once for the project and the global database. Vectors of earlier versions are not reused, because their model is unknown.
+- **`pnpm seed` refuses real databases:** It wrote test memories with random vectors into whatever database was configured. It now needs `MEMORY_DB_PATH` and `MEMORY_GLOBAL_DB_PATH` to point to empty ones.
+
 ### Security
 
 - **Dashboard is local only:** It listened on all interfaces with open CORS and no authentication, exposing all memories to the network and to any website. It now binds to `127.0.0.1`, sends no CORS headers and rejects non-loopback `Host` headers.

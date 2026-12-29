@@ -80,13 +80,6 @@ export class DatabaseManager {
   private static instance: Database.Database | null = null;
 
   /**
-   * Embedding dimension already verified against each schema's vector table, so repeat checks stay cheap.
-   *
-   * @private
-   */
-  private static verifiedDimensions = new Map<VectorSchema, number>();
-
-  /**
    * Gets the singleton instance of the database.
    *
    * Creates a new database if it doesn't exist, and loads the sqlite-vec extension and enables WAL mode.
@@ -123,10 +116,6 @@ export class DatabaseManager {
 
       // Setup schema for global DB
       DatabaseManager.initSchema(db, 'global');
-
-      // Older versions created a fixed-size vector table in the global DB that nothing ever wrote to.
-      // Drop it while it is empty, so the first global store recreates it at the model's dimension.
-      DatabaseManager.dropEmptyLegacyGlobalVectorTable(db);
 
       DatabaseManager.instance = db;
     }
@@ -195,6 +184,19 @@ export class DatabaseManager {
         exported_at INTEGER,
         relations TEXT NOT NULL
       );
+
+      CREATE TABLE IF NOT EXISTS ${schemaName}.memory_vector (
+        memory_id TEXT NOT NULL REFERENCES memory(id) ON DELETE CASCADE,
+        model TEXT NOT NULL,
+        embedding BLOB NOT NULL,
+        PRIMARY KEY (memory_id, model)
+      );
+
+      -- A trigger, so that it also works when an older server on the same database changes a text
+      CREATE TRIGGER IF NOT EXISTS ${schemaName}.memory_vector_stale AFTER UPDATE OF text ON memory
+      WHEN old.text IS NOT new.text BEGIN
+        DELETE FROM memory_vector WHERE memory_id = new.id;
+      END;
     `);
 
     // Always-on SQLite FTS5 (BM25) lexical index with Porter stemming, code-aware tokens & weighted metadata
@@ -283,14 +285,14 @@ export class DatabaseManager {
   }
 
   /**
-   * Removes the vector stored under a rowid. SQLite reuses the rowid of a deleted newest row,
-   * so a vector left behind would block the next insert or be attached to an unrelated memory.
+   * Removes the vector that older versions stored under a rowid. They may still use this database, and
+   * SQLite reuses the rowid of a deleted newest row: a vector left behind would block their next insert
+   * or be attached to an unrelated memory.
    */
-  public static deleteVector(schema: VectorSchema, rowid: number | bigint): void {
-    if (DatabaseManager.getVectorDimension(schema) !== null) {
-      DatabaseManager.getInstance()
-        .prepare(`DELETE FROM ${schema}.vec_memory WHERE rowid = ?`)
-        .run(BigInt(rowid));
+  public static deleteLegacyVector(schema: VectorSchema, rowid: number | bigint): void {
+    const db = DatabaseManager.getInstance();
+    if (db.prepare(`SELECT 1 FROM ${schema}.sqlite_master WHERE name = 'vec_memory'`).get()) {
+      db.prepare(`DELETE FROM ${schema}.vec_memory WHERE rowid = ?`).run(BigInt(rowid));
     }
   }
 
@@ -351,92 +353,9 @@ export class DatabaseManager {
     DatabaseManager.populateFtsTable(DatabaseManager.getInstance(), schema);
   }
 
-  /**
-   * Reads the embedding dimension a schema's vector table was created with.
-   *
-   * @param schema `main` for the project DB, `global` for the user-wide DB.
-   * @returns The dimension, or null if the vector table does not exist yet.
-   */
-  public static getVectorDimension(schema: VectorSchema = 'main'): number | null {
-    const row = DatabaseManager.getInstance()
-      .prepare(`SELECT sql FROM ${schema}.sqlite_master WHERE name = 'vec_memory'`)
-      .get() as { sql: string } | undefined;
-    if (!row) {
-      return null;
-    }
-    const match = /float\[(\d+)\]/.exec(row.sql);
-    if (!match) {
-      throw new Error(`Unrecognized vec_memory schema: ${row.sql}`);
-    }
-    return Number(match[1]);
-  }
-
-  /**
-   * Ensures the vector table matches the dimension of the configured embedding model.
-   *
-   * The table is created on first use, sized to the first embedding the model returns.
-   * An existing table with a different size is never altered, since its vectors would be lost.
-   *
-   * @param dimension Length of an embedding returned by the configured model.
-   * @param schema `main` for the project DB, `global` for the user-wide DB.
-   * @throws If the existing vector table was created for a different dimension.
-   */
-  public static ensureVectorTable(dimension: number, schema: VectorSchema = 'main'): void {
-    if (DatabaseManager.verifiedDimensions.get(schema) === dimension) {
-      return;
-    }
-    if (!Number.isInteger(dimension) || dimension <= 0) {
-      throw new Error(`Invalid embedding dimension: ${dimension}`);
-    }
-
-    const existing = DatabaseManager.getVectorDimension(schema);
-    if (existing === null) {
-      DatabaseManager.getInstance().exec(
-        `CREATE VIRTUAL TABLE ${schema}.vec_memory USING vec0(embedding float[${dimension}])`
-      );
-    } else if (existing !== dimension) {
-      const database = schema === 'global' ? 'the global database' : 'this database';
-      throw new Error(
-        `Embedding dimension mismatch: ${database} stores ${existing}-dimensional vectors, ` +
-          `but the embedding model (EMBEDDING_MODEL) returned ${dimension} dimensions. ` +
-          'Switch EMBEDDING_MODEL back to the model this database was built with' +
-          (schema === 'global'
-            ? '.'
-            : ', or re-embed your memories: run memory_export, then memory_reindex with the new model.')
-      );
-    }
-    DatabaseManager.verifiedDimensions.set(schema, dimension);
-  }
-
-  /**
-   * Drops a schema's vector table so the next embedding recreates it at the current model's dimension.
-   *
-   * @param schema `main` for the project DB, `global` for the user-wide DB.
-   */
-  public static dropVectorTable(schema: VectorSchema = 'main'): void {
+  /** Drops the vector table of older versions; they create it again when they need it. */
+  public static dropLegacyVectorTable(schema: VectorSchema = 'main'): void {
     DatabaseManager.getInstance().exec(`DROP TABLE IF EXISTS ${schema}.vec_memory`);
-    DatabaseManager.forgetVectorDimension(schema);
-  }
-
-  /** Makes the next vector write check the table again, e.g. after a rollback restored it. */
-  public static forgetVectorDimension(schema: VectorSchema = 'main'): void {
-    DatabaseManager.verifiedDimensions.delete(schema);
-  }
-
-  /**
-   * Drops the global vector table left by older versions, but only while it holds no vectors.
-   *
-   * @param db The database with the global DB attached.
-   */
-  private static dropEmptyLegacyGlobalVectorTable(db: Database.Database): void {
-    const exists = db.prepare("SELECT 1 FROM global.sqlite_master WHERE name = 'vec_memory'").get();
-    if (!exists) {
-      return;
-    }
-    const { n } = db.prepare('SELECT COUNT(*) AS n FROM global.vec_memory').get() as { n: number };
-    if (n === 0) {
-      db.exec('DROP TABLE global.vec_memory');
-    }
   }
 
   /**
@@ -449,6 +368,5 @@ export class DatabaseManager {
       DatabaseManager.instance.close();
       DatabaseManager.instance = null;
     }
-    DatabaseManager.verifiedDimensions.clear();
   }
 }

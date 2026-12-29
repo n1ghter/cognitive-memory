@@ -18,8 +18,8 @@ export async function executeMemoryClearAll(args: MemoryClearAllArgs) {
     // Clear edges first to maintain referential integrity (if pragmas enforced)
     db.prepare('DELETE FROM edges').run();
 
-    // Drop semantic vectors; the next embedding recreates the table at the current model's dimension
-    DatabaseManager.dropVectorTable();
+    // The vectors of this version go with their memories
+    DatabaseManager.dropLegacyVectorTable();
 
     // Clear core memory records. deleted_memory is kept on purpose: vault notes survive a clear, and
     // without the deletion records the next sync would bring explicitly deleted memories back.

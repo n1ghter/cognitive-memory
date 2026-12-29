@@ -431,15 +431,9 @@ export function getEmbeddingProvider(env: NodeJS.ProcessEnv = process.env): Embe
   return 'auto';
 }
 
-/**
- * Returns true if the error indicates an embedding vector dimension mismatch (must never be swallowed).
- */
-export function isEmbeddingDimensionError(error: unknown): boolean {
-  const message = error instanceof Error ? error.message : String(error);
-  return (
-    message.includes('Embedding dimension mismatch') ||
-    message.includes('Invalid embedding dimension')
-  );
+/** The Ollama model that turns text into vectors. */
+export function getEmbeddingModel(): string {
+  return process.env.EMBEDDING_MODEL || 'qwen3-embedding:8b';
 }
 
 // ============================================================================

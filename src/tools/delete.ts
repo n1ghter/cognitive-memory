@@ -43,7 +43,7 @@ export async function executeMemoryDelete(args: DeleteArgs): Promise<any> {
         const { rowid } = db
           .prepare(`SELECT rowid FROM ${schema}.memory WHERE id = ?`)
           .get(storedId) as { rowid: number | bigint };
-        DatabaseManager.deleteVector(schema, rowid);
+        DatabaseManager.deleteLegacyVector(schema, rowid);
         db.prepare(`DELETE FROM ${schema}.edges WHERE source_id = ? OR target_id = ?`).run(
           storedId,
           storedId

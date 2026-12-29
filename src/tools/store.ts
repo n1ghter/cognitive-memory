@@ -7,7 +7,8 @@ import {
   scopeToSchemas,
   type VectorSchema,
 } from '../db.js';
-import { getEmbeddingProvider, isEmbeddingDimensionError } from '../retrieval.js';
+import { getEmbeddingProvider } from '../retrieval.js';
+import { saveVector } from '../vectors.js';
 
 /**
  * Memory profile isolation tier: user preferences/context (default), active working context, or core agent facts.
@@ -231,9 +232,8 @@ export async function executeMemoryStore(args: StoreArgs) {
   if (provider !== 'none') {
     try {
       embedding = await EmbeddingCache.getEmbedding(cleanText);
-      DatabaseManager.ensureVectorTable(embedding.length, schema);
     } catch (err) {
-      if (isEmbeddingDimensionError(err) || provider === 'ollama') {
+      if (provider === 'ollama') {
         throw err;
       }
       console.error(
@@ -259,21 +259,8 @@ export async function executeMemoryStore(args: StoreArgs) {
     const info = stmt.run(id, cleanText, JSON.stringify(normalizedMetadata), importance, 1);
     DatabaseManager.syncFtsRow(schema, info.lastInsertRowid, cleanText, normalizedMetadata, db);
 
-    DatabaseManager.deleteVector(schema, info.lastInsertRowid);
-    if (embedding) {
-      // lastInsertRowid is often a BigInt in better-sqlite3. Pass it as BigInt
-      // for sqlite-vec compatibility to avoid "Only integers are allows for primary key values"
-      const rowid = BigInt(info.lastInsertRowid);
-
-      const vecStmt = db.prepare(`
-        INSERT INTO ${schema}.vec_memory (rowid, embedding)
-        VALUES (?, ?)
-      `);
-
-      // sqlite-vec requires Float32Array
-      const floatArray = new Float32Array(embedding);
-      vecStmt.run(rowid, floatArray);
-    }
+    DatabaseManager.deleteLegacyVector(schema, info.lastInsertRowid);
+    if (embedding) saveVector(db, schema, { id, text: cleanText }, embedding);
 
     if (superseded) {
       markSuperseded(superseded, id, schema);

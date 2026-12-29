@@ -51,7 +51,7 @@ flowchart TB
 
 - **Canonical Storage:** Plain Markdown notes with structured YAML frontmatter (`id`, `profile`, `scope`, `importance`, `valid_from`, `valid_until`, `superseded_by`, `ref`). Directly readable by humans, diffable in Git, searchable with `grep`, and editable in Obsidian.
 - **Zero-Copy Grounding:** Memories may attach a validated `ref` pointer (`vault_path`, `wikilink`, `source_hash`, `section`) and external `grounded_in` / `references` edges (`obsidian://`, `vault://`) so agents can jump straight back to raw source files instead of relying solely on lossy summaries.
-- **Disposable Index:** `cognitive-memory reindex` reconstructs `memory`, `fts_memory`, `edges`, and (if an embedder is enabled) `vec_memory` cleanly from Markdown files without data loss.
+- **Disposable Index:** `cognitive-memory reindex` reconstructs `memory`, `fts_memory`, `edges`, and (if an embedder is enabled) `memory_vector` cleanly from Markdown files without data loss.
 
 ### Pillar 2: Zero-Ollama Hybrid Retrieval (`FTS5` BM25 + Optional Dense RRF)
 

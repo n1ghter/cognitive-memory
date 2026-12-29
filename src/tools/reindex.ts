@@ -112,7 +112,7 @@ export async function executeMemoryReindex(args: ReindexArgs = {}): Promise<{
   // 1. Validate, parse, and pre-embed every note BEFORE mutating the database
   const batch = await prepareReindexImport(vaultDir, originalIds, history);
   // Embedding can take minutes, in which a note can lose its text, so check what was really read
-  const embedded = new Set(batch.items.map((item) => item.fullId));
+  const embedded = new Set(batch.map((item) => item.fullId));
   refuseToLose((id) => embedded.has(id));
 
   // 2. Replace everything in one transaction
@@ -133,11 +133,7 @@ export async function executeMemoryReindex(args: ReindexArgs = {}): Promise<{
       if (!history.has(id) && !external) remove.run(id);
     }
     db.prepare('DELETE FROM main.embedding_cache').run();
-    // Recreated instead of emptied: a new embedding model can have another dimension
-    DatabaseManager.dropVectorTable('main');
-    if (batch.embeddingDimension !== null) {
-      DatabaseManager.ensureVectorTable(batch.embeddingDimension, 'main');
-    }
+    DatabaseManager.dropLegacyVectorTable('main');
 
     applied = applyPreparedImportBatch(batch, db);
 
@@ -150,7 +146,7 @@ export async function executeMemoryReindex(args: ReindexArgs = {}): Promise<{
     for (const edge of edges) {
       if (exists.get(edge.source_id) && exists.get(edge.target_id)) restoreEdge.run(edge);
     }
-    const notes = batch.items.map(({ filePath, fullId, parsed }) => ({
+    const notes = batch.map(({ filePath, fullId, parsed }) => ({
       filePath,
       memoryId: fullId,
       relationLines: parsed.relation_lines,
@@ -167,13 +163,7 @@ export async function executeMemoryReindex(args: ReindexArgs = {}): Promise<{
     for (const saved of access) restoreAccess.run(saved);
     DatabaseManager.rebuildFts('main');
   });
-  try {
-    swapTx.immediate();
-  } catch (err) {
-    // The rollback brought the old vector table back
-    DatabaseManager.forgetVectorDimension('main');
-    throw err;
-  }
+  swapTx.immediate();
 
   // Clear in-memory cache only after the atomic transaction committed cleanly
   EmbeddingCache.clear();
@@ -187,7 +177,7 @@ export async function executeMemoryReindex(args: ReindexArgs = {}): Promise<{
     errors: [],
     ...(getEmbeddingProvider() !== 'none' && withoutVector > 0
       ? {
-          warning: `${withoutVector} of ${applied.imported} memories were indexed without a vector because the embedding model did not answer. Only lexical search finds them until the next reindex.`,
+          warning: `${withoutVector} of ${applied.imported} memories were indexed without a vector because the embedding model did not answer. Only lexical search finds them until the model answers again.`,
         }
       : {}),
   };

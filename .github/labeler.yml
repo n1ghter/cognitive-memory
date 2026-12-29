@@ -14,6 +14,7 @@
       - any-glob-to-any-file:
           - "src/db.ts"
           - "src/note_relations.ts"
+          - "src/vectors.ts"
           - "src/tools/sync.ts"
           - "src/tools/export.ts"
           - "src/tools/import.ts"
