@@ -34,7 +34,7 @@ export interface SearchArgs {
    */
   limit?: number;
   /**
-   * Optional threshold for similarity (0.0-1.0). Defaults to 0.6.
+   * How well a memory must fit the query (0.0-1.0). Defaults to 0.6.
    * Set to <= 0 to return unfiltered top-k ranked matches.
    */
   threshold?: number;
@@ -47,7 +47,7 @@ export interface SearchArgs {
    */
   profile?: MemoryProfile | 'all';
   /**
-   * Retrieval mode: `hybrid` (FTS5 BM25 + optional dense RRF, default), `bm25` (zero-Ollama lexical), or `vector` (dense only).
+   * Retrieval mode: `hybrid` (words + optional embeddings, default), `bm25` (words only, zero Ollama), or `vector` (embeddings only).
    */
   mode?: SearchMode;
   /**
@@ -104,8 +104,9 @@ export interface SubgraphNeighbor {
 }
 
 /**
- * Execute a memory search using Hybrid RRF (SQLite FTS5 BM25 + optional sqlite-vec cosine),
- * pure BM25 (zero-Ollama), or pure vector search, with temporal filtering and optional 1-2 hop CTE subgraph expansion.
+ * Execute a memory search by words (SQLite FTS5 BM25), by meaning (sqlite-vec cosine), or by both
+ * in one relevance score (see `scoreRelevance`), with temporal filtering and optional 1-2 hop CTE
+ * subgraph expansion.
  */
 export async function executeMemorySearch(args: SearchArgs) {
   const {

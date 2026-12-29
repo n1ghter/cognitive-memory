@@ -9,6 +9,7 @@ This directory captures durable architectural decisions for **Cognitive Memory**
 | [0003](0003-temporal-supersession-and-bounded-graph.md)        | Temporal Supersession & Bounded 1–2 Hop Subgraph Retrieval    | Accepted | 2026-11-25 |
 | [0004](0004-continuous-harness-and-eval-driven-development.md) | Continuous Harness Engineering & Regression-Driven Evals      | Accepted | 2026-11-25 |
 | [0005](0005-frozen-3d-ui-and-cross-tool-focus.md)              | Frozen 3D Web UI & Vendor-Neutral Cross-Tool Focus            | Accepted | 2026-11-25 |
+| [0006](0006-relevance-over-background-and-any-language.md)     | Relevance Over the Query's Background & Any-Language Matching | Accepted | 2026-12-29 |
 
 ## Proposing a New ADR
 

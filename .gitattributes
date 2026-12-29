@@ -4,3 +4,4 @@
 *.png binary
 *.jpg binary
 *.sqlite binary
+evals/multilingual/vectors/*.json linguist-generated=true
