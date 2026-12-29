@@ -1,6 +1,6 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { EmbeddingCache } from '../src/cache.js';
 import { OllamaClient } from '../src/ollama.js';
 
 /**
@@ -39,7 +39,9 @@ const normalize = (v: number[]) => {
   const length = Math.hypot(...v);
   return v.map((x) => x / length);
 };
-const keyOf = (text: string) => EmbeddingCache.computeHash(text).slice(0, 12);
+/** Ignores case and surrounding spaces, like the embedding cache. */
+const keyOf = (text: string) =>
+  createHash('sha256').update(text.trim().toLowerCase()).digest('hex').slice(0, 12);
 
 /** Builds an orthonormal basis of the space that the vectors span (modified Gram-Schmidt). */
 function spanOf(vectors: number[][]): number[][] {
