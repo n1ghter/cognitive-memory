@@ -19,7 +19,7 @@ export async function executeMemoryClearAll(args: MemoryClearAllArgs) {
     db.prepare('DELETE FROM edges').run();
 
     // The vectors of this version go with their memories
-    DatabaseManager.dropLegacyVectorTable();
+    DatabaseManager.clearLegacyVectors();
 
     // Clear core memory records. deleted_memory is kept on purpose: vault notes survive a clear, and
     // without the deletion records the next sync would bring explicitly deleted memories back.

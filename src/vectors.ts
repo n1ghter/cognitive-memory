@@ -16,6 +16,8 @@ const BYTES = Float32Array.BYTES_PER_ELEMENT;
 /** How long filling in the background may take per search, so that a closing server is not kept alive. */
 const BACKGROUND_MS = 30_000;
 const MAX_FAILURES_IN_A_ROW = 3;
+/** How often one process tries to embed a memory in the background before it leaves it to `embed`. */
+const MAX_ATTEMPTS = 3;
 
 /** Memories that search by meaning should find: everything but links to external notes. */
 const SEARCHABLE = `m.text <> '' AND NOT (
@@ -71,7 +73,7 @@ export function countMissingVectors(
  */
 export async function fillMissingVectors(
   schemas: VectorSchema[],
-  options: { dimension?: number; maxMs?: number; skipRejected?: boolean } = {}
+  options: { dimension?: number; maxMs?: number; skipHopeless?: boolean } = {}
 ): Promise<{ embedded: number; failed: number }> {
   const db = DatabaseManager.getInstance();
   const model = getEmbeddingModel();
@@ -89,7 +91,8 @@ export async function fillMissingVectors(
     for (const memory of memories) {
       if (Date.now() > deadline || !db.open) return { embedded, failed };
       const key = `${model}\n${memory.id}\n${memory.text}`;
-      if (options.skipRejected && rejected.has(key)) continue;
+      const attempts = failures.get(key) ?? 0;
+      if (options.skipHopeless && attempts >= MAX_ATTEMPTS) continue;
       try {
         const embedding = await OllamaClient.getEmbedding(memory.text);
         if (!db.open) return { embedded, failed };
@@ -97,9 +100,9 @@ export async function fillMissingVectors(
         failuresInARow = 0;
       } catch (err) {
         failed++;
+        failures.set(key, attempts + 1);
         // One text can be too long for the model; several in a row mean that it is gone
         if (++failuresInARow >= MAX_FAILURES_IN_A_ROW) throw err;
-        rejected.add(key);
       }
     }
   }
@@ -107,12 +110,12 @@ export async function fillMissingVectors(
 }
 
 let running: Promise<void> | null = null;
-/** Memories the model could not embed; tried once per process, not on every search. */
-const rejected = new Set<string>();
+/** Failures by memory: a model that was gone for a moment must not leave memories without a vector. */
+const failures = new Map<string, number>();
 
 /** Starts filling in the background, at most once at a time. Errors are only logged. */
 export function fillMissingVectorsInBackground(schemas: VectorSchema[], dimension: number): void {
-  const options = { dimension, maxMs: BACKGROUND_MS, skipRejected: true };
+  const options = { dimension, maxMs: BACKGROUND_MS, skipHopeless: true };
   running ??= fillMissingVectors(schemas, options)
     .then(({ embedded }) => {
       if (embedded > 0) console.error(`[Vectors] Embedded ${embedded} memories.`);

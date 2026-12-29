@@ -38,6 +38,8 @@ let tools: {
   store: typeof import('../src/tools/store.js').executeMemoryStore;
   remove: typeof import('../src/tools/delete.js').executeMemoryDelete;
   consolidate: typeof import('../src/tools/consolidate.js').executeMemoryConsolidate;
+  exportNotes: typeof import('../src/tools/export.js').executeMemoryExport;
+  reindex: typeof import('../src/tools/reindex.js').executeMemoryReindex;
 };
 let vectors: typeof import('../src/vectors.js');
 
@@ -53,6 +55,8 @@ async function start(model: string) {
     store: (await import('../src/tools/store.js')).executeMemoryStore,
     remove: (await import('../src/tools/delete.js')).executeMemoryDelete,
     consolidate: (await import('../src/tools/consolidate.js')).executeMemoryConsolidate,
+    exportNotes: (await import('../src/tools/export.js')).executeMemoryExport,
+    reindex: (await import('../src/tools/reindex.js')).executeMemoryReindex,
   };
 }
 const db = () => DatabaseManager.getInstance();
@@ -173,6 +177,31 @@ describe('Vectors and their model', () => {
     await expect(vectors.fillMissingVectors(['main', 'global'])).rejects.toThrow('model gone');
   });
 
+  it('embeds everything after the model was gone for a moment', async () => {
+    await start('model-b');
+    ollama.fail = (text) => text !== 'harbour lamp';
+    await tools.search({ query: 'harbour lamp', scope: 'all' });
+    await vectors.backgroundFillDone();
+    expect(stored()).toEqual([{ model: 'model-a', n: 2 }]);
+
+    ollama.fail = () => false;
+    await tools.search({ query: 'harbour lamp', scope: 'all' });
+    await vectors.backgroundFillDone();
+    const res = await tools.search({ query: 'harbour lamp', scope: 'all' });
+    expect(res).not.toHaveProperty('warning');
+  });
+
+  it('does not ask on every search for a text that the model always refuses', async () => {
+    await start('model-b');
+    ollama.fail = (text) => text.startsWith('The harbour');
+    ollama.calls = [];
+    for (let i = 0; i < 5; i++) {
+      await byMeaning('winter');
+      await vectors.backgroundFillDone();
+    }
+    expect(ollama.calls.filter(ollama.fail)).toHaveLength(3);
+  });
+
   it('does not store a vector for a text that changed while it was embedded', async () => {
     await start('model-b');
     ollama.fail = (text) => {
@@ -219,6 +248,12 @@ describe('Vectors and their model', () => {
 
     await tools.remove({ id: rows[1].id, hard: true });
     expect(db().prepare('SELECT rowid FROM vec_memory').pluck().all()).toEqual([rows[0].rowid]);
+
+    // A running server of an older version looks for this table only once, so it has to stay
+    const vaultPath = path.join(dir, 'vault');
+    await tools.exportNotes({ vaultPath });
+    await tools.reindex({ vaultPath });
+    expect(db().prepare('SELECT COUNT(*) FROM vec_memory').pluck().get()).toBe(0);
   });
 
   it('suggests look-alikes only from vectors of the current model', async () => {

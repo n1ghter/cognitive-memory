@@ -13,11 +13,12 @@ import {
   normalizeBm25,
   type SearchMode,
 } from '../retrieval.js';
-/**
- * Search arguments.
- */ import { countMissingVectors, fillMissingVectorsInBackground, toVector } from '../vectors.js';
+import { countMissingVectors, fillMissingVectorsInBackground, toVector } from '../vectors.js';
 import type { MemoryProfile } from './store.js';
 
+/**
+ * Search arguments.
+ */
 export interface SearchArgs {
   /**
    * The search query string.

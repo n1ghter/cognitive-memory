@@ -133,7 +133,7 @@ export async function executeMemoryReindex(args: ReindexArgs = {}): Promise<{
       if (!history.has(id) && !external) remove.run(id);
     }
     db.prepare('DELETE FROM main.embedding_cache').run();
-    DatabaseManager.dropLegacyVectorTable('main');
+    DatabaseManager.clearLegacyVectors('main');
 
     applied = applyPreparedImportBatch(batch, db);
 

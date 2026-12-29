@@ -353,9 +353,15 @@ export class DatabaseManager {
     DatabaseManager.populateFtsTable(DatabaseManager.getInstance(), schema);
   }
 
-  /** Drops the vector table of older versions; they create it again when they need it. */
-  public static dropLegacyVectorTable(schema: VectorSchema = 'main'): void {
-    DatabaseManager.getInstance().exec(`DROP TABLE IF EXISTS ${schema}.vec_memory`);
+  /**
+   * Empties the vector table of older versions. It is not dropped: a running server of such a version
+   * has checked once that the table exists, and could not store anything until its next start.
+   */
+  public static clearLegacyVectors(schema: VectorSchema = 'main'): void {
+    const db = DatabaseManager.getInstance();
+    if (db.prepare(`SELECT 1 FROM ${schema}.sqlite_master WHERE name = 'vec_memory'`).get()) {
+      db.exec(`DELETE FROM ${schema}.vec_memory`);
+    }
   }
 
   /**
