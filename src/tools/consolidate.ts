@@ -1,4 +1,4 @@
-import { DatabaseManager, generateId } from '../db.js';
+import { DatabaseManager, generateId, NOW_IN_MS } from '../db.js';
 import { areLexicallyDuplicate, getEmbeddingModel, hasFactConflict } from '../retrieval.js';
 
 const MAX_SUGGESTIONS = 10;
@@ -111,7 +111,7 @@ function mergeIdentical(readActive: () => MemoryRecord[]): {
       DatabaseManager.syncFtsRow('main', keep.rowid, keep.text, keep.metadata, db);
       db.prepare(
         `UPDATE main.memory
-         SET is_active = 0, valid_until = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP,
+         SET is_active = 0, valid_until = ${NOW_IN_MS}, updated_at = CURRENT_TIMESTAMP,
              superseded_by = ?
          WHERE id = ?`
       ).run(keep.id, mem.id);

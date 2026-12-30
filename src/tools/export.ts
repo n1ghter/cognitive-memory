@@ -18,6 +18,7 @@ import {
 } from '../note_relations.js';
 import {
   type FolderSearch,
+  isOutdatedNote,
   listVaultNotes,
   parseMarkdownMemory,
   pathInTrash,
@@ -188,6 +189,8 @@ export async function executeMemoryExport(args: ExportArgs = {}): Promise<{
   }
 
   const db = DatabaseManager.getInstance();
+  // Before the memories are read: a note must not seem to know what another server does after that
+  const syncTime = new Date().toISOString();
 
   // 1. Fetch memories (active only by default, or include temporally superseded history)
   const whereClause = args.includeSuperseded
@@ -224,11 +227,12 @@ export async function executeMemoryExport(args: ExportArgs = {}): Promise<{
   // otherwise a reindex would bring the outdated facts back.
   const outdated = superseded.filter((mem) => {
     const note = readNote(findNote(mem.id));
-    if (!note) return false;
-    // A note edited after the memory was superseded is the user's; leave it for the next import
+    if (!note || /^valid_until:/m.test(note.content)) return false;
+    const parsed = parseMarkdownMemory(note.content);
+    if (parsed && isOutdatedNote(parsed, mem)) return true;
+    // A text that changed after the memory was superseded is the user's; leave it for the next import
     const supersededMs = parseDbTimestampMs(mem.updated_at || mem.valid_until);
-    if (supersededMs > 0 && note.mtimeMs > supersededMs + 2000) return false;
-    return !/^valid_until:/m.test(note.content);
+    return supersededMs === 0 || note.mtimeMs <= supersededMs + 2000;
   });
   const refresh = new Set(outdated.map((mem) => mem.id));
 
@@ -249,7 +253,6 @@ export async function executeMemoryExport(args: ExportArgs = {}): Promise<{
   }
 
   const exportedFiles: string[] = [];
-  const syncTime = new Date().toISOString();
   const syncDate = new Date(syncTime);
   const patience = { waits: 100 };
   const errors: string[] = [];

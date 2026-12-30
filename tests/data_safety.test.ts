@@ -5,7 +5,7 @@ import path from 'node:path';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runRestore } from '../src/cli/restore.js';
-import { DatabaseManager, generateId } from '../src/db.js';
+import { DatabaseManager, generateId, NOW_IN_MS } from '../src/db.js';
 import { NO_RELATIONS } from '../src/note_relations.js';
 import { areLexicallyDuplicate } from '../src/retrieval.js';
 import { isLoopbackHost } from '../src/server/http.js';
@@ -446,6 +446,127 @@ describe('Data safety regressions', () => {
       });
       const noteText = fs.readFileSync(path.join(vault, `Memory_${old}.md`), 'utf-8');
       expect(noteText).toMatch(/^valid_until:/m);
+    });
+  });
+
+  describe('an edit of something else in the note of a fact that is gone', () => {
+    /** Changes a note as the user would, clearly after everything the server did so far. */
+    const edit = (file: string, from: string | RegExp, to: string) => {
+      const note = path.join(vault, file);
+      const content = fs.readFileSync(note, 'utf-8');
+      fs.writeFileSync(note, content.replace(from, to));
+      expect(fs.readFileSync(note, 'utf-8')).not.toBe(content);
+      const later = new Date(Date.now() + 10_000);
+      fs.utimesSync(note, later, later);
+    };
+    const sync = () => executeMemorySync({ vaultPath: vault });
+
+    it('does not bring it back if the note was exported before', async () => {
+      const fact = await store('Port is 9000');
+      await sync();
+      const file = `Memory_${fact}.md`;
+      const anHourAgo = new Date(Date.now() - HOUR).toISOString();
+      edit(file, /^updated_at: .*/m, `updated_at: ${anHourAgo}`);
+      age(fact, 1);
+      const successor = await store('Port is 9001', { supersedes: fact });
+      // Only an export that is at least a millisecond later shows that it knew of that
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      edit(file, NO_RELATIONS, '- **about** ➡️ [[Ports]]');
+      await sync();
+      expect(row(fact)).toMatchObject({ is_active: 0, superseded_by: successor });
+      const shown = fs.readFileSync(path.join(vault, file), 'utf-8');
+      expect(shown).toContain('status: superseded');
+
+      // From here on, the note shows that the fact was replaced, and the user can decide otherwise
+      edit(file, /^(status: superseded|valid_until: .*|superseded_by: .*)\n/gm, '');
+      await sync();
+      expect(row(fact)).toMatchObject({ is_active: 1, valid_until: null, superseded_by: null });
+    });
+
+    it('does not bring it back if it was replaced right after the export', async () => {
+      const fact = await store('Port is 9000');
+      // CURRENT_TIMESTAMP has whole seconds, so both have to happen in the same one
+      while (Date.now() % 1000 > 600) await new Promise((resolve) => setTimeout(resolve, 20));
+      await sync();
+      const successor = await store('Port is 9001', { supersedes: fact });
+      edit(`Memory_${fact}.md`, NO_RELATIONS, '- **about** ➡️ [[Ports]]');
+      await sync();
+      expect(row(fact)).toMatchObject({ is_active: 0, superseded_by: successor });
+    });
+
+    it('does not bring it back if it was replaced while the export was running', async () => {
+      const fact = await store('Port is 9000');
+      const successor = await store('Port is 9001');
+      const listFolder = fs.readdirSync;
+      vi.spyOn(fs, 'readdirSync').mockImplementationOnce(((
+        ...args: Parameters<typeof listFolder>
+      ) => {
+        // By now, the export has read the memories
+        DatabaseManager.getInstance()
+          .prepare(
+            `UPDATE memory SET is_active = 0, superseded_by = ?, valid_until = ${NOW_IN_MS} WHERE id = ?`
+          )
+          .run(successor, fact);
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
+        return listFolder(...args);
+      }) as typeof listFolder);
+      await executeMemoryExport({ vaultPath: vault });
+      vi.restoreAllMocks();
+      const file = `Memory_${fact}.md`;
+      expect(fs.readFileSync(path.join(vault, file), 'utf-8')).toContain('status: active');
+      edit(file, NO_RELATIONS, '- **about** ➡️ [[Ports]]');
+      await sync();
+      expect(row(fact)).toMatchObject({ is_active: 0, superseded_by: successor });
+    });
+
+    it.each([
+      ['replaced', () => store('Port is 9001', { supersedes: 'memory:port' }), sync],
+      ['deleted', () => executeMemoryDelete({ id: 'port' }), sync],
+      [
+        'deleted',
+        () => executeMemoryDelete({ id: 'port' }),
+        () => executeMemoryReindex({ vaultPath: vault }),
+      ],
+      [
+        'replaced',
+        async () => {
+          await store('Port is 9001', { supersedes: 'memory:port' });
+          await executeMemoryExport({ vaultPath: vault });
+        },
+        () => executeMemoryReindex({ vaultPath: vault }),
+      ],
+    ])("does not bring it back if the note is the user's own (%s)", async (_how, remove, read) => {
+      const own = '---\nid: port\n---\n# Servers\n\n> Port is 9000\n\nThey are in the cellar.\n';
+      fs.writeFileSync(path.join(vault, 'Servers.md'), own);
+      await sync();
+      expect(row('port').is_active).toBe(1);
+      await remove();
+      edit('Servers.md', 'cellar', 'attic');
+      await read();
+      expect(row('port').is_active).toBe(0);
+
+      edit('Servers.md', '9000', '9002');
+      await read();
+      expect(row('port')).toMatchObject({ is_active: 1, text: 'Port is 9002' });
+    });
+
+    it.each([
+      ['sync', sync],
+      ['reindex', () => executeMemoryReindex({ vaultPath: vault })],
+    ])('does not undo a new text in another note of the same memory (%s)', async (_how, read) => {
+      fs.writeFileSync(path.join(vault, 'Servers.md'), '---\nid: port\n---\n> Port is 9000\n');
+      await sync();
+      edit('Servers.md', '9000', '9002');
+      edit('Memory_port.md', NO_RELATIONS, '- **about** ➡️ [[Ports]]');
+      const latest = new Date(Date.now() + 20_000);
+      fs.utimesSync(path.join(vault, 'Memory_port.md'), latest, latest);
+      await read();
+      expect(row('port').text).toBe('Port is 9002');
+      await sync();
+      await sync();
+      expect(row('port').text).toBe('Port is 9002');
+      const note = fs.readFileSync(path.join(vault, 'Memory_port.md'), 'utf-8');
+      expect(note).toContain('> Port is 9002\n');
     });
   });
 

@@ -28,6 +28,11 @@ function sqliteTimeToMs(value: string | null | undefined): number {
   return value ? new Date(`${value.replace(' ', 'T')}Z`).getTime() : 0;
 }
 
+/** True if a file was changed after something that the database recorded. */
+function isNewer(mtimeMs: number, recordedAt: string | null | undefined): boolean {
+  return mtimeMs > sqliteTimeToMs(recordedAt) + MTIME_TOLERANCE_MS;
+}
+
 /** Resolves the memory id of a note from its frontmatter, falling back to its file name. */
 function resolveNoteId(file: string, parsed: ParsedMemory | null): string | null {
   const name = path.basename(file).match(/^Memory_(.+)\.md$/)?.[1] ?? '';
@@ -117,14 +122,76 @@ export function readExportedIds(vaultDir: string): string[] | null {
 
 interface StoredMemory {
   id: string;
+  text: string;
   updated_at: string | null;
   is_active: number;
+  valid_until: string | null;
   superseded_by: string | null;
+}
+
+function hasSameText(parsed: ParsedMemory, row: { text: string } | undefined): boolean {
+  const words = (text: string) => text.replace(/\s+/g, ' ').trim();
+  return row !== undefined && words(parsed.text) === words(row.text);
+}
+
+/**
+ * True if a note shows a replaced memory as current only because it does not know better: it was
+ * exported before, or it is the user's own. Then an edit of something else in the note, such as a link
+ * that Obsidian updates, must not bring the old fact back. A new text does.
+ */
+export function isOutdatedNote(
+  parsed: ParsedMemory,
+  row: { text: string; valid_until?: string | null }
+): boolean {
+  if (!row.valid_until || parsed.is_active !== 1) return false;
+  const isFromBefore = (parsed.exported_at_ms ?? 0) <= sqliteTimeToMs(row.valid_until);
+  return isFromBefore && hasSameText(parsed, row);
+}
+
+/**
+ * True if the user changed a note after its memory was deleted, and so wants it back. A note of their
+ * own is about more than the memory taken from it, so there only another text counts.
+ */
+function isEditedAfter(
+  { deleted_at }: { deleted_at: string },
+  mtimeMs: number,
+  parsed: ParsedMemory,
+  row: StoredMemory | undefined
+): boolean {
+  return isNewer(mtimeMs, deleted_at) && (parsed.is_exported || !hasSameText(parsed, row));
 }
 
 /** Orders notes by age, so that the newest comes last when several belong to the same memory. */
 function byAge(a: { mtimeMs: number }, b: { mtimeMs: number }): number {
   return a.mtimeMs - b.mtimeMs;
+}
+
+interface NoteToImport {
+  file: string;
+  mtimeMs: number;
+  parsed: ParsedMemory;
+  fullId: string;
+  /** The stored memory when its note was read. */
+  before: StoredMemory | undefined;
+}
+
+/**
+ * Orders notes so that the one that counts comes last when several belong to the same memory: the
+ * newest, or one with a new text, which a later edit of something else in another note must not undo.
+ * It is then dated after the other notes, so that these are outdated.
+ */
+function rankNotes<T extends NoteToImport>(notes: T[]): T[] {
+  const hasNewText = ({ mtimeMs, parsed, before }: T) =>
+    Number(isNewer(mtimeMs, before?.updated_at) && !hasSameText(parsed, before));
+  const latest = new Map<string, number>();
+  return notes
+    .sort((a, b) => hasNewText(a) - hasNewText(b) || byAge(a, b))
+    .map((note) => {
+      const other = latest.get(note.fullId) ?? 0;
+      const mtimeMs = other > note.mtimeMs ? other + MTIME_TOLERANCE_MS + 1 : note.mtimeMs;
+      latest.set(note.fullId, mtimeMs);
+      return { ...note, mtimeMs };
+    });
 }
 
 /**
@@ -170,7 +237,7 @@ export function listVaultNotes(
   skip = new Set<string>()
 ): VaultNote[] {
   const findMemory = DatabaseManager.getInstance().prepare(
-    'SELECT id, updated_at FROM main.memory WHERE id IN (?, ?, ?)'
+    'SELECT id, text, updated_at, valid_until FROM main.memory WHERE id IN (?, ?, ?)'
   );
   const notes: VaultNote[] = [];
   for (const file of listMarkdownFiles(vaultDir, search, known).files) {
@@ -186,19 +253,16 @@ export function listVaultNotes(
     const id = resolveNoteId(file, parsed);
     if (!id || !parsed?.text || isOtherNote(file, parsed)) continue;
     const bareId = normalizeRecordId(id);
-    const row = findMemory.get(id, bareId, `memory:${bareId}`) as
-      | { id: string; updated_at: string | null }
-      | undefined;
+    const row = findMemory.get(id, bareId, `memory:${bareId}`) as StoredMemory | undefined;
     if (!row) continue;
     const isAsExported = Math.abs(mtimeMs - (parsed.exported_at_ms ?? 0)) < MTIME_TOLERANCE_MS;
-    const isNewer = mtimeMs > sqliteTimeToMs(row.updated_at) + MTIME_TOLERANCE_MS;
     notes.push({
       memoryId: row.id,
       filePath,
       mtimeMs,
       isExported: parsed.is_exported,
       active: parsed.is_active === 1,
-      hasNewEdit: isNewer && !isAsExported,
+      hasNewEdit: isNewer(mtimeMs, row.updated_at) && !isAsExported && !isOutdatedNote(parsed, row),
     });
   }
   return notes.sort(byAge);
@@ -266,20 +330,13 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
   let unknownNotes = 0;
 
   const findStored = db.prepare(
-    'SELECT id, updated_at, is_active, superseded_by FROM memory WHERE id IN (?, ?)'
+    'SELECT id, text, updated_at, is_active, valid_until, superseded_by FROM memory WHERE id IN (?, ?)'
   );
 
   const filesRead = new Set<string>();
   const links = new Set<string>();
   const idsOnDisk = new Set<string>();
-  const parsedFiles: Array<{
-    file: string;
-    mtimeMs: number;
-    parsed: ParsedMemory;
-    fullId: string;
-    /** The stored memory when its note was read. */
-    before: StoredMemory | undefined;
-  }> = [];
+  const parsedFiles: NoteToImport[] = [];
   const notes: NoteWithRelations[] = [];
 
   // Phase 1: Parse and collect all valid IDs
@@ -322,7 +379,7 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
         .prepare('SELECT deleted_at, is_hard FROM deleted_memory WHERE id = ? OR id = ?')
         .get(shortId, fullId) as { deleted_at: string; is_hard: number } | undefined;
       if (deletion) {
-        if (mtimeMs <= sqliteTimeToMs(deletion.deleted_at) + MTIME_TOLERANCE_MS) {
+        if (!isEditedAfter(deletion, mtimeMs, parsed, row)) {
           // The agent deleted this memory and the user has not touched the note since.
           // Sync mirrors the deletion on disk; a reindex only skips the note. Only a hard delete
           // erases the note: after memory_clear_all the vault can hold the last copy of the others.
@@ -333,12 +390,10 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
           }
           return;
         }
-        // Edited after the deletion: the user wants it back
         db.prepare('DELETE FROM deleted_memory WHERE id = ? OR id = ?').run(shortId, fullId);
       }
 
-      const changed =
-        args.force || !row || mtimeMs > sqliteTimeToMs(row.updated_at) + MTIME_TOLERANCE_MS;
+      const changed = args.force || !row || isNewer(mtimeMs, row.updated_at);
 
       if (!parsed.text) {
         // Without a stored memory, this is a note about something else
@@ -359,6 +414,7 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
         existed: row !== undefined,
         changed,
       });
+      if (row && !args.force && isOutdatedNote(parsed, row)) return;
       if (changed) parsedFiles.push({ file, mtimeMs, parsed, fullId: storedId, before: row });
     } catch (err: any) {
       unknownNotes++;
@@ -399,9 +455,8 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
 
   // Phase 2: Upsert nodes and optionally fetch embeddings (zero-Ollama resilient)
   const provider = getEmbeddingProvider();
-  // Of several notes with one id, the newest counts
-  const newest = new Map(parsedFiles.sort(byAge).map((note) => [note.fullId, note]));
-  for (const { file, mtimeMs, parsed, fullId, before } of newest.values()) {
+  const chosen = new Map(rankNotes(parsedFiles).map((note) => [note.fullId, note]));
+  for (const { file, mtimeMs, parsed, fullId, before } of chosen.values()) {
     try {
       const importTx = db.transaction((): boolean => {
         // Deleted, replaced or changed while the other notes were read and embedded: the note is
@@ -505,12 +560,8 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
   return { success: true, imported_files: importedFiles, total_imported: totalImported, errors };
 }
 
-export interface PreparedImportItem {
-  file: string;
+export interface PreparedImportItem extends NoteToImport {
   filePath: string;
-  mtimeMs: number;
-  parsed: ParsedMemory;
-  fullId: string;
   embedding: number[] | null;
 }
 
@@ -528,6 +579,7 @@ export async function prepareReindexImport(
   const db = DatabaseManager.getInstance();
   const { files, unreadable } = listMarkdownFiles(vaultDir, 'all', new Set());
   if (unreadable.length > 0) throw new Error(`Could not read the folder ${unreadable[0]}`);
+  const findStored = db.prepare('SELECT * FROM main.memory WHERE id = ?');
   const provider = getEmbeddingProvider();
   const items: PreparedImportItem[] = [];
 
@@ -552,12 +604,11 @@ export async function prepareReindexImport(
       (shortId.includes(':') ? shortId : `memory:${shortId}`);
     if (replacedIds.has(fullId) && parsed.is_active === 1) continue;
 
+    const before = findStored.get(fullId) as StoredMemory | undefined;
     const deletion = db
       .prepare('SELECT deleted_at FROM deleted_memory WHERE id = ? OR id = ?')
       .get(shortId, fullId) as { deleted_at: string } | undefined;
-    if (deletion && mtimeMs <= sqliteTimeToMs(deletion.deleted_at) + MTIME_TOLERANCE_MS) {
-      continue;
-    }
+    if (deletion && !isEditedAfter(deletion, mtimeMs, parsed, before)) continue;
 
     let embedding: number[] | null = null;
     if (provider !== 'none') {
@@ -571,10 +622,10 @@ export async function prepareReindexImport(
       }
     }
 
-    items.push({ file, filePath, mtimeMs, parsed, fullId, embedding });
+    items.push({ file, filePath, mtimeMs, parsed, fullId, before, embedding });
   }
 
-  return items.sort(byAge);
+  return rankNotes(items);
 }
 
 /**

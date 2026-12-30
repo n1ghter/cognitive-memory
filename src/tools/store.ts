@@ -4,6 +4,7 @@ import {
   DatabaseManager,
   generateId,
   type MemoryScope,
+  NOW_IN_MS,
   scopeToSchemas,
   type VectorSchema,
 } from '../db.js';
@@ -122,7 +123,7 @@ function markSuperseded(
   const db = DatabaseManager.getInstance();
   db.prepare(`
     UPDATE ${old.schema}.memory
-    SET valid_until = CURRENT_TIMESTAMP,
+    SET valid_until = ${NOW_IN_MS},
         superseded_by = ?,
         is_active = 0,
         updated_at = CURRENT_TIMESTAMP

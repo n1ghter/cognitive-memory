@@ -35,6 +35,12 @@ export type MemoryScope = 'local' | 'global' | 'all';
 export type VectorSchema = 'main' | 'global';
 
 /**
+ * SQL for the time a memory was replaced: `CURRENT_TIMESTAMP` with milliseconds. A note that was
+ * exported in the same second shows with it whether it knew.
+ */
+export const NOW_IN_MS = "strftime('%Y-%m-%d %H:%M:%f', 'now')";
+
+/**
  * SQL condition for a memory that is switched off: deleted without `hard`, faded in version 2.0.0 or
  * left without its note. Replaced memories are history, and links to external notes no memories.
  */

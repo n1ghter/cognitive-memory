@@ -64,7 +64,7 @@ flowchart TB
 
 ### Pillar 3: Temporal Supersession & Bounded Graph (1–2 Hops)
 
-- **Solving Contradictions:** Updating or superseding a fact sets `valid_until = CURRENT_TIMESTAMP` and `superseded_by = <new_id>` on the old record (creating a `supersedes` edge) instead of leaving conflicting active facts or permanently destroying history.
+- **Solving Contradictions:** Updating or superseding a fact sets `valid_until` to the current time and `superseded_by` to the new id on the old record (creating a `supersedes` edge) instead of leaving conflicting active facts or permanently destroying history.
 - **Bounded Subgraph Expansion:** Optional `includeGraph: true` (depth capped at `1` or `2` via SQLite recursive CTE) returns directly connected memories and `grounded_in` external pointers in a single tool call, avoiding both multi-turn round-trips and 3-hop hairball noise.
 
 ### Pillar 4: Memory Profiles & Federated Scopes
