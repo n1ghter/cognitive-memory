@@ -64,12 +64,13 @@ for (const model of [null, ...recordedModels()]) {
 
   console.log(`${split} questions, ${model ?? 'words only'}`);
   console.log(`  ${''.padEnd(44)} found  relevant  right first  silent`);
-  for (const [group, { scores }] of Object.entries(report)) {
+  for (const [group, { scores, queries }] of Object.entries(report)) {
+    const hasUnanswerable = queries.some(({ relevant }) => relevant.length === 0);
     const columns = [
       percent(scores.recallAtK),
       percent(scores.precision).padStart(9),
       percent(scores.hitAt1).padStart(12),
-      percent(scores.negativeAbstention).padStart(7),
+      (hasUnanswerable ? percent(scores.negativeAbstention) : '-').padStart(7),
     ];
     console.log(`  ${group.padEnd(43)}${columns.join('')}`);
   }

@@ -173,6 +173,19 @@ describe('language-independent word matching', () => {
     expect(second.results).toHaveLength(1);
   });
 
+  it.each([
+    { text: 'Файл с тарифами лежит в архиве.', query: 'файл' },
+    { text: 'データベースは毎週コピーする。', query: 'データベース' },
+    { text: '데이터베이스는 매주 복사한다.', query: '데이터베이스' },
+  ])('finds "$query" whether or not macOS took its letters apart', async ({ text, query }) => {
+    const apart = (composed: string) => composed.normalize('NFD');
+    expect(apart(query)).not.toBe(query);
+
+    await executeMemoryStore({ text: apart(text) });
+    expect((await executeMemorySearch({ query })).results).toHaveLength(1);
+    expect((await executeMemorySearch({ query: apart(query) })).results).toHaveLength(1);
+  });
+
   it('finds words with the Turkish capital İ, which gets a separate dot in lower case', async () => {
     await executeMemoryStore({ text: 'İstanbul ofisi salı günü kapalı.' });
 
@@ -202,16 +215,30 @@ describe('language-independent word matching', () => {
     expect(await search('zurnali pirms nosūtīšanas')).toEqual(['Žurnāli tiek dzēsti.']);
   });
 
-  it('finds a short word form behind many words that only share the searched prefix', async () => {
-    for (let i = 0; i < 40; i++) {
-      await executeMemoryStore({ text: `Кодекс обсудили на встрече ${i}.` });
-    }
-    await executeMemoryStore({ text: 'Код от подъезда вместе с запасными ключами хранит Марина.' });
+  it('keeps a newer fact that shares only the name of its subject with the query', async () => {
+    for (let i = 0; i < 12; i++) await executeMemoryStore({ text: `Unrelated note number ${i}.` });
+    const facts = ['Vera builds reports on Fridays.', 'An agency sends us the reports since May.'];
+    for (const text of facts) await executeMemoryStore({ text });
 
-    const { results } = await executeMemorySearch({ query: 'коды' });
-    expect(results.map((r) => r.text)).toEqual([
-      'Код от подъезда вместе с запасными ключами хранит Марина.',
-    ]);
+    const { results } = await executeMemorySearch({ query: 'Vera builds reports' });
+    expect(results.map((r) => r.text)).toEqual(facts);
+  });
+
+  describe('behind many words that only share the searched prefix', () => {
+    const answer = 'Код от подъезда вместе с запасными ключами хранит Марина.';
+    const searchBehind = async (count: number, lookalike: string) => {
+      for (let i = 0; i < count; i++) await executeMemoryStore({ text: `${lookalike} ${i}` });
+      await executeMemoryStore({ text: answer });
+      return (await executeMemorySearch({ query: 'коды' })).results.map((r) => r.text);
+    };
+
+    it('finds a short word form', async () => {
+      expect(await searchBehind(40, 'Кодекс обсудили на встрече')).toEqual([answer]);
+    });
+
+    it('gives up after a lot of text, so that the search stays fast', async () => {
+      expect(await searchBehind(26, 'Кодекс '.repeat(3000))).toEqual([]);
+    });
   });
 
   it('indexes the text as written, so an older version can search the same database', async () => {

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import Database from 'better-sqlite3';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EmbeddingCache } from '../src/cache.js';
 import { DatabaseManager } from '../src/db.js';
 import { OllamaClient } from '../src/ollama.js';
@@ -14,7 +14,6 @@ import {
   extractCodeTokens,
   extractMetadataSearchText,
   getEmbeddingProvider,
-  normalizeBm25,
   porterStem,
   splitCodeIdentifier,
   tokenizeQuery,
@@ -57,9 +56,7 @@ describe('Zero-Ollama FTS5 BM25 & Hybrid Retrieval', () => {
       expect(tokenizeQuery('the and of').length).toBeGreaterThan(0);
     });
 
-    it('normalizes BM25 and computes term coverage monotonically', () => {
-      expect(normalizeBm25(-5)).toBeGreaterThan(normalizeBm25(-1));
-      expect(normalizeBm25(0)).toBe(0);
+    it('computes term coverage monotonically', () => {
       expect(computeTermCoverage(['sqlite', 'fts5'], 'SQLite FTS5 BM25 index')).toBe(1);
       expect(computeTermCoverage(['sqlite', 'redis'], 'SQLite FTS5 BM25 index')).toBe(0.5);
     });
@@ -110,6 +107,44 @@ describe('Zero-Ollama FTS5 BM25 & Hybrid Retrieval', () => {
     expect(res.retrieval_mode).toBe('bm25');
     expect(res.results).toHaveLength(2);
     expect(res.results.map((r) => r.scope).sort()).toEqual(['global', 'local']);
+  });
+
+  describe('with only a few memories', () => {
+    const fact = 'The staging server restarts every Sunday at 04:00';
+
+    beforeEach(() => {
+      process.env.EMBEDDING_PROVIDER = 'none';
+    });
+
+    it('finds the only one by a single word of the question', async () => {
+      await executeMemoryStore({ text: fact });
+      const search = async (query: string) =>
+        (await executeMemorySearch({ query })).results.map((r) => r.text);
+      expect(await search('When does the staging machine reboot?')).toEqual([fact]);
+      expect(await search('When is the next audit?')).toEqual([]);
+    });
+
+    it('ranks the first one of a project above global ones that fit less', async () => {
+      await executeMemoryStore({ text: fact });
+      const lessFitting = 'The office router restarts every night';
+      const global = [lessFitting, ...Array.from({ length: 12 }, (_, i) => `Unrelated note ${i}`)];
+      for (const text of global) await executeMemoryStore({ text, scope: 'global' });
+
+      const query = 'When does the staging server restart?';
+      const { results } = await executeMemorySearch({ query, scope: 'all' });
+      expect(results.map((r) => r.text)).toEqual([fact, lessFitting]);
+    });
+  });
+
+  it('judges how rare a word is in all searched databases together', async () => {
+    process.env.EMBEDDING_PROVIDER = 'none';
+    for (let i = 0; i < 27; i++) await executeMemoryStore({ text: `Unrelated note ${i}` });
+    // Three of 30 memories is rare, three of the ten that a small database counts as is not
+    for (const day of ['Monday', 'Tuesday', 'Friday']) {
+      await executeMemoryStore({ text: `The quokka is fed on ${day}` });
+    }
+    const { results } = await executeMemorySearch({ query: 'quokka photo contest', scope: 'all' });
+    expect(results).toHaveLength(3);
   });
 
   it('throws when EMBEDDING_PROVIDER=ollama (strict mode) and Ollama is unreachable', async () => {
@@ -246,6 +281,16 @@ describe('Zero-Ollama FTS5 BM25 & Hybrid Retrieval', () => {
       );
       expect(rareTech.coverage).toBeGreaterThan(0.6);
       expect(advNeg.coverage).toBeLessThan(0.2);
+    });
+
+    it('ranks a memory with the exact phrase above a shorter one with the words apart', async () => {
+      process.env.EMBEDDING_PROVIDER = 'none';
+      const phrase = 'The release checklist is in the shared folder of the quality team';
+      const apart = 'A checklist for every release';
+      for (const text of [apart, phrase]) await executeMemoryStore({ text });
+
+      const { results } = await executeMemorySearch({ query: 'release checklist' });
+      expect(results.map((r) => r.text)).toEqual([phrase, apart]);
     });
 
     it('auto-migrates legacy v2.0 unicode61 FTS5 SQLite databases to v2.1 porter schema without data loss', async () => {

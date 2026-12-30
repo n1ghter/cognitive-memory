@@ -4,6 +4,7 @@ import { DatabaseManager } from '../src/db.js';
 import { OllamaClient } from '../src/ollama.js';
 import {
   canOverruleWords,
+  computeIdfWeightedCoverage,
   estimateBackground,
   type RelevanceContext,
   selectConfidentMatches,
@@ -56,7 +57,6 @@ describe('relevance above the background of a query', () => {
           words: {
             bm25Score: 0,
             coverage: memory.coverage ?? 0,
-            uniformCoverage: 0,
             matchedCount: 0,
             maxExactIdf: 0,
           },
@@ -72,13 +72,14 @@ describe('relevance above the background of a query', () => {
       expect(accepts({ similarity: 0.6 }, { background: 0.55 })).toBe(false);
     });
 
-    it('drops memories that fall far behind the best one', () => {
-      const best = { similarity: 0.9 };
-      const close = { similarity: 0.75 };
-      const farBehind = { similarity: 0.65 };
-      expect(select([farBehind, close, best])).toEqual([best, close]);
-      expect(select([farBehind, close, best], { threshold: 0.4 })).toHaveLength(3);
-      expect(select([farBehind])).toEqual([farBehind]);
+    it('does not let a perfect match hide a weaker one', () => {
+      const oldFactWordForWord = { similarity: 1, coverage: 1 };
+      const newerFact = { similarity: 0.62 };
+      const unrelated = { similarity: 0.55 };
+      const memories = [unrelated, newerFact, oldFactWordForWord];
+      expect(select(memories)).toEqual([oldFactWordForWord, newerFact]);
+      expect(select(memories, { threshold: 0.4 })).toHaveLength(3);
+      expect(select(memories, { threshold: 0.9 })).toEqual([oldFactWordForWord]);
     });
 
     it('drops a confident word match whose meaning is no closer than the background', () => {
@@ -136,44 +137,76 @@ describe('relevance above the background of a query', () => {
     expect(canOverruleWords('Где Postgres?', 'someone/embeddinggemma:300m')).toBe(true);
   });
 
+  describe('computeIdfWeightedCoverage', () => {
+    /** Every word of the query is equally rare. */
+    const coverageOf = (query: string, text: string) =>
+      computeIdfWeightedCoverage(query.split(' '), text, new Map(), 30).coverage;
+
+    it('judges a query in two languages by the one that the memory is written in', () => {
+      const query = 'время сборки отчётов report build time';
+      for (const text of [
+        'Время сборки отчётов: четыре минуты',
+        'Report build time: four minutes',
+      ]) {
+        expect(coverageOf(query, text)).toBe(1);
+        // A number belongs to both languages
+        expect(coverageOf(`${query} 2026`, text)).toBeCloseTo(3 / 4);
+      }
+    });
+
+    it('does not take two names for a second language', () => {
+      expect(coverageOf('какая версия собирает node ci', 'Node runs in CI')).toBeCloseTo(2 / 5);
+    });
+
+    it('measures a long question against ten of its words', () => {
+      const question = Array.from({ length: 25 }, (_, i) => `q${i}`);
+      expect(coverageOf(question.join(' '), question.slice(0, 4).join(' '))).toBeCloseTo(4 / 10);
+      expect(coverageOf(question.join(' '), question.slice(0, 12).join(' '))).toBe(1);
+      expect(coverageOf(question.slice(0, 8).join(' '), 'q1 q2')).toBeCloseTo(2 / 8);
+    });
+  });
+
   describe('selectConfidentMatches', () => {
-    const context = { queryTermCount: 5, threshold: DEFAULT_THRESHOLD, totalDocs: 30 };
+    const context = { threshold: DEFAULT_THRESHOLD, totalDocs: 30 };
     const row = (id: string, words: Partial<WordMatch>) => ({
       id,
       words: {
         bm25Score: 0.6,
         coverage: 0.3,
-        uniformCoverage: 0.2,
         matchedCount: 1,
         maxExactIdf: 3,
         ...words,
       },
     });
-    const idsOf = (rows: { id: string }[]) => rows.map((r) => r.id);
-
-    it('asks one word to carry more of the query than several words', () => {
-      const oneWord = row('one', { coverage: 0.21 });
-      const twoWords = row('two', { coverage: 0.21, matchedCount: 2 });
-      expect(idsOf(selectConfidentMatches([oneWord, twoWords], context))).toEqual(['two']);
-    });
 
     it('rescues a rare word only when the memory contains it as written', () => {
-      const asWritten = row('as written', { coverage: 0.25 });
+      const asWritten = row('as written', { coverage: 0.21 });
       const beginsAlike = row('begins alike', { coverage: 0.25, maxExactIdf: 0 });
-      expect(idsOf(selectConfidentMatches([asWritten, beginsAlike], context))).toEqual([
-        'as written',
+      expect(selectConfidentMatches([asWritten, beginsAlike], context)).toEqual([asWritten]);
+    });
+
+    it('drops a common word once another memory matches much of the query', () => {
+      const broad = row('broad', { coverage: 0.6, matchedCount: 3 });
+      const weak = row('weak', { coverage: 0.25, matchedCount: 2 });
+      const commonWord = row('common word', { coverage: 0.3, maxExactIdf: 1 });
+      const strongWord = row('strong word', { coverage: 0.5, maxExactIdf: 1 });
+      const rareWord = row('rare word', { coverage: 0.3 });
+
+      const others = [weak, commonWord, strongWord, rareWord];
+      expect(selectConfidentMatches(others, context)).toEqual(others);
+      expect(selectConfidentMatches([broad, ...others], context)).toEqual([
+        broad,
+        weak,
+        strongWord,
+        rareWord,
       ]);
     });
 
-    it('drops the weak tail once a memory matches much of the query', () => {
-      const broad = row('broad', { coverage: 0.6, matchedCount: 3 });
-      const weak = row('weak', { coverage: 0.3 });
-      const strongWord = row('strong word', { coverage: 0.5 });
-      expect(idsOf(selectConfidentMatches([weak], context))).toEqual(['weak']);
-      expect(idsOf(selectConfidentMatches([broad, strongWord, weak], context))).toEqual([
-        'broad',
-        'strong word',
-      ]);
+    it('asks for more or less of the query when the caller changes the threshold', () => {
+      const rows = [row('common word', { coverage: 0.3, maxExactIdf: 1 })];
+      const accepted = (threshold: number) =>
+        selectConfidentMatches(rows, { ...context, threshold }).length === 1;
+      expect([0.5, 0.6, 0.7].map(accepted)).toEqual([true, true, false]);
     });
 
     it('keeps every match when the caller switches the threshold off', () => {
@@ -238,6 +271,15 @@ describe('relevance above the background of a query', () => {
     it('returns nothing when no memory stands out', async () => {
       await storeWithSimilarities(unrelated(12, 0.7));
       expect(await search('Who makes the rota?')).toEqual([]);
+    });
+
+    it('shows the newer fact to a query that repeats the old one', async () => {
+      const facts = [
+        'The report service listens on port 9000',
+        'Reports moved to port 9100 in May',
+      ];
+      await storeWithSimilarities([...unrelated(8, 0.3), [facts[0], 1], [facts[1], 0.55]]);
+      expect(await search(facts[0])).toEqual(facts);
     });
 
     it('drops memories that only share a word with the query', async () => {

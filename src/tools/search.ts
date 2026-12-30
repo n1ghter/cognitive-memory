@@ -12,7 +12,6 @@ import {
   getEmbeddingProvider,
   isEmbeddingDimensionError,
   MIN_COMPARABLE_SIMILARITY,
-  normalizeBm25,
   type SearchMode,
   type SimilarityTotals,
   selectConfidentMatches,
@@ -87,9 +86,17 @@ type WordCandidate = CandidateRow & { words: WordMatch };
 
 /**
  * The FTS5 prefix of a word form is looser than the rule in `wordFormMatcher`, so the best ranked
- * rows may all be lookalikes. This limits how many of them a search reads past.
+ * rows may all be lookalikes. A search reads past them until it has read this much text, which
+ * takes 0.1 to 0.2 s.
  */
-const ROWS_READ_PER_CANDIDATE = 40;
+const MAX_CHARS_READ = 400_000;
+
+/**
+ * In a database with a few memories, every word they contain looks common and every other word of
+ * the query looks rare, so hardly a question would find them. Words are weighed as if there were at
+ * least this many memories.
+ */
+const MIN_DOCS_FOR_IDF = 10;
 
 export interface SubgraphEdge {
   source_id: string;
@@ -165,7 +172,7 @@ export async function executeMemorySearch(args: SearchArgs) {
   // 2. Run FTS5 BM25 lexical search across requested schemas with weighted columns & IDF-calibrated coverage
   const { ftsQuery, terms } = shouldRunBm25 ? buildFtsQuery(query) : { ftsQuery: '', terms: [] };
   const bm25Candidates: WordCandidate[] = [];
-  let totalActiveDocs = 0;
+  let totalDocs = 0;
   const termDocFreqs = new Map<string, number>();
 
   if (shouldRunBm25 && ftsQuery) {
@@ -174,7 +181,7 @@ export async function executeMemorySearch(args: SearchArgs) {
       const countRow = db
         .prepare(`SELECT COUNT(*) AS n FROM ${schema}.memory m WHERE ${activeCondition}`)
         .get() as { n: number };
-      totalActiveDocs += countRow?.n ?? 0;
+      totalDocs += countRow?.n ?? 0;
 
       const dfStmt = db.prepare(`
         SELECT COUNT(*) AS df
@@ -188,6 +195,7 @@ export async function executeMemorySearch(args: SearchArgs) {
         termDocFreqs.set(term, (termDocFreqs.get(term) ?? 0) + (dfRow?.df ?? 0));
       }
     }
+    totalDocs = Math.max(MIN_DOCS_FOR_IDF, totalDocs);
 
     for (const schema of schemas) {
       const stmt = db.prepare(`
@@ -202,8 +210,7 @@ export async function executeMemorySearch(args: SearchArgs) {
           m.accessed_count,
           m.valid_from,
           m.valid_until,
-          m.superseded_by,
-          rank AS raw_bm25
+          m.superseded_by
         FROM ${schema}.fts_memory
         JOIN ${schema}.memory m ON ${schema}.fts_memory.rowid = m.rowid
         WHERE fts_memory MATCH ?
@@ -215,26 +222,25 @@ export async function executeMemorySearch(args: SearchArgs) {
             (json_extract(m.metadata, '$.profile') = ?)
           )
         ORDER BY rank
-        LIMIT ?
       `);
-      const maxRows = candidatePoolSize * ROWS_READ_PER_CANDIDATE;
+      let rowsRead = 0;
+      let charsRead = 0;
       let found = 0;
-      for (const r of stmt.iterate(ftsQuery, profile, profile, profile, maxRows) as Iterable<any>) {
+      for (const r of stmt.iterate(ftsQuery, profile, profile, profile) as Iterable<any>) {
+        if (++rowsRead > candidatePoolSize && charsRead > MAX_CHARS_READ) break;
+        charsRead += r.text.length + (r.metadata?.length ?? 0);
         const metaSearchText = extractMetadataSearchText(r.metadata);
-        const idfCov = computeIdfWeightedCoverage(
+        const words = computeIdfWeightedCoverage(
           terms,
           r.text,
           termDocFreqs,
-          Math.max(1, totalActiveDocs),
+          totalDocs,
           metaSearchText
         );
-        if (idfCov.matchedCount === 0) continue;
+        if (words.matchedCount === 0) continue;
         if (++found > candidatePoolSize) break;
         const phraseBoost = computePhraseProximityBoost(terms, r.text, query);
-        const bm25Score = Math.min(
-          1.0,
-          Math.max(normalizeBm25(r.raw_bm25), idfCov.coverage * 0.5) + phraseBoost
-        );
+        words.bm25Score = Math.min(1, words.bm25Score + phraseBoost);
         bm25Candidates.push({
           key: `${schema}:${r.id}`,
           schema,
@@ -249,7 +255,7 @@ export async function executeMemorySearch(args: SearchArgs) {
           valid_from: r.valid_from ?? null,
           valid_until: r.valid_until ?? null,
           superseded_by: r.superseded_by ?? null,
-          words: { ...idfCov, bm25Score },
+          words,
         });
       }
     }
@@ -372,9 +378,8 @@ export async function executeMemorySearch(args: SearchArgs) {
             : 'hybrid';
 
   const confidentMatches = selectConfidentMatches(bm25Candidates, {
-    queryTermCount: terms.length,
     threshold,
-    totalDocs: totalActiveDocs,
+    totalDocs,
   });
 
   let ranked: CandidateRow[];

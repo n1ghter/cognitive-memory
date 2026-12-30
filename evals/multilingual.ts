@@ -15,9 +15,17 @@ type Language = 'ru' | 'en' | 'lv' | 'de' | 'zh' | 'ja';
 type Translations = Partial<Record<Language, string>>;
 
 interface QuestionSet {
-  memories: ({ key: string; tags: string[] } & Translations)[];
+  memories: ({ key: string; tags?: string[] } & Translations)[];
   /** Without relevant memories, the right result is nothing. */
   queries: ({ category: string; relevant: string[] } & Translations)[];
+}
+
+interface Questions extends QuestionSet {
+  /**
+   * Facts that changed: an old memory and a newer one that says it in other words. The queries
+   * repeat the old fact, state yet another value, or ask, and must find both memories.
+   */
+  updates: QuestionSet;
 }
 
 /** Rules and thresholds are chosen on `tuning`. `heldout` only checks the final choice. */
@@ -28,8 +36,12 @@ interface View {
   memories: Language;
   /** Languages to ask in, one after the other until a search returns something. */
   queries: Language[];
+  /** Asks in all these languages at once, in one query. */
+  joined?: boolean;
   /** Adds the English keywords of each fact as metadata tags. */
   tagged?: boolean;
+  /** Uses the facts that changed instead of the others. */
+  updates?: boolean;
 }
 
 /** Runs that are graded together. */
@@ -49,7 +61,13 @@ export const VIEW_GROUPS: Record<string, View[]> = {
     { memories: 'en', queries: ['ru', 'en'] },
     { memories: 'ru', queries: ['en', 'ru'] },
   ],
+  'russian and english in one query': [
+    { memories: 'ru', queries: ['ru', 'en'], joined: true },
+    { memories: 'en', queries: ['ru', 'en'], joined: true },
+  ],
   'russian with english tags, english queries': [{ memories: 'ru', queries: ['en'], tagged: true }],
+  'changed facts, russian': [{ memories: 'ru', queries: ['ru'], updates: true }],
+  'changed facts, english': [{ memories: 'en', queries: ['en'], updates: true }],
 };
 
 /** Name of the floors for one group of views in evals/baseline.json. */
@@ -59,9 +77,9 @@ export const floorProfile = (split: Split, model: string | null, group: string) 
 /** Languages whose memories and queries meet in some view, by the name of their vector group. */
 const LANGUAGE_GROUPS: Language[][] = [['ru', 'en'], ['lv'], ['de'], ['zh'], ['ja']];
 
-const vectorGroupOf = (split: Split, language: Language) => {
-  const languages = LANGUAGE_GROUPS.find((group) => group.includes(language)) ?? [];
-  return `${split} ${languages.join('+')}`;
+const vectorGroupOf = (split: Split, { memories, updates }: Pick<View, 'memories' | 'updates'>) => {
+  const languages = LANGUAGE_GROUPS.find((group) => group.includes(memories)) ?? [];
+  return `${split} ${updates ? 'updates ' : ''}${languages.join('+')}`;
 };
 
 export interface GradedQuery {
@@ -70,23 +88,39 @@ export interface GradedQuery {
   got: string[];
 }
 
-function loadQuestions(split: Split): QuestionSet {
+function loadQuestions(split: Split): Questions {
   const file = path.join(import.meta.dirname, 'multilingual', `${split}.json`);
-  return JSON.parse(fs.readFileSync(file, 'utf8')) as QuestionSet;
+  return JSON.parse(fs.readFileSync(file, 'utf8')) as Questions;
 }
 
-const textsIn = (items: Translations[], languages: Language[]) =>
-  languages.flatMap((language) => items.flatMap((item) => item[language] ?? []));
+const setOf = ({ updates, ...others }: Questions, view: Pick<View, 'updates'>): QuestionSet =>
+  view.updates ? updates : others;
+
+/** The searches to try for one question, in this order. */
+function wordingsOf(texts: Translations, { queries, joined }: View): string[] {
+  const wordings = queries.flatMap((language) => texts[language] ?? []);
+  return joined && wordings.length > 0 ? [wordings.join(' / ')] : wordings;
+}
 
 /** Collects every text that needs a vector, by vector group. */
 export function textGroups(): Record<string, TextGroup> {
   const groups: Record<string, TextGroup> = {};
   for (const split of SPLITS) {
-    const { memories, queries } = loadQuestions(split);
-    for (const languages of LANGUAGE_GROUPS) {
-      groups[vectorGroupOf(split, languages[0])] = {
-        memories: textsIn(memories, languages),
-        queries: textsIn(queries, languages),
+    const questions = loadQuestions(split);
+    for (const view of Object.values(VIEW_GROUPS).flat()) {
+      const { memories, queries } = setOf(questions, view);
+      const name = vectorGroupOf(split, view);
+      const group = groups[name] ?? { memories: [], queries: [] };
+      const add = (texts: string[], more: string[]) => [...new Set([...texts, ...more])];
+      groups[name] = {
+        memories: add(
+          group.memories,
+          memories.flatMap((memory) => memory[view.memories] ?? [])
+        ),
+        queries: add(
+          group.queries,
+          queries.flatMap((query) => wordingsOf(query, view))
+        ),
       };
     }
   }
@@ -109,7 +143,7 @@ async function askAll(questions: QuestionSet, view: View, k: number): Promise<Gr
 
   const graded: GradedQuery[] = [];
   for (const { category, relevant, ...texts } of questions.queries) {
-    const wordings = view.queries.flatMap((language) => texts[language] ?? []);
+    const wordings = wordingsOf(texts, view);
     if (wordings.length === 0) continue;
     let got: string[] = [];
     for (const query of wordings) {
@@ -143,8 +177,8 @@ export async function runMultilingualEvals(
     for (const [group, views] of Object.entries(VIEW_GROUPS)) {
       const queries: GradedQuery[] = [];
       for (const view of views) {
-        if (vectors) useRecordedEmbedder(vectors, vectorGroupOf(split, view.memories));
-        queries.push(...(await askAll(questions, view, k)));
+        if (vectors) useRecordedEmbedder(vectors, vectorGroupOf(split, view));
+        queries.push(...(await askAll(setOf(questions, view), view, k)));
       }
       report[group] = { scores: scoreThresholded(queries, k), queries };
     }

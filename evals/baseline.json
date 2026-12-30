@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-28",
+  "updatedAt": "2026-12-30",
   "tolerance": 0.0001,
   "profiles": {
     "offline-bm25": {
@@ -11,7 +11,7 @@
       "lexicalRecallAtK": 1,
       "lexicalHitAt1": 1,
       "defaultThresholdRecall": 0.75,
-      "defaultThresholdPrecision": 0.75,
+      "defaultThresholdPrecision": 0.636,
       "negativeAbstention": 1,
       "contradictionsResolvedRate": 1,
       "contradictionsMaxStaleLeakRate": 0,
@@ -45,7 +45,7 @@
       "lexicalRecallAtK": 1,
       "lexicalHitAt1": 1,
       "defaultThresholdRecall": 0.75,
-      "defaultThresholdPrecision": 0.75,
+      "defaultThresholdPrecision": 0.636,
       "negativeAbstention": 1,
       "contradictionsResolvedRate": 1,
       "contradictionsMaxStaleLeakRate": 0,
@@ -62,7 +62,7 @@
       "lexicalRecallAtK": 1,
       "lexicalHitAt1": 1,
       "defaultThresholdRecall": 0.75,
-      "defaultThresholdPrecision": 0.777,
+      "defaultThresholdPrecision": 0.636,
       "negativeAbstention": 1,
       "contradictionsResolvedRate": 1,
       "contradictionsMaxStaleLeakRate": 0,
@@ -74,92 +74,124 @@
     "multilingual, tuning, words only, russian": {
       "defaultThresholdRecall": 0.7,
       "defaultThresholdPrecision": 0.7,
-      "defaultThresholdHitAt1": 0.65,
+      "defaultThresholdHitAt1": 0.7,
       "negativeAbstention": 0.65
     },
     "multilingual, tuning, words only, english": {
       "defaultThresholdRecall": 0.8,
-      "defaultThresholdPrecision": 0.55,
-      "defaultThresholdHitAt1": 0.7,
-      "negativeAbstention": 0.45
+      "defaultThresholdPrecision": 0.45,
+      "defaultThresholdHitAt1": 0.75,
+      "negativeAbstention": 0.5
     },
     "multilingual, tuning, words only, other languages": {
       "defaultThresholdRecall": 0.7,
-      "defaultThresholdPrecision": 0.7,
+      "defaultThresholdPrecision": 0.65,
       "defaultThresholdHitAt1": 0.7,
       "negativeAbstention": 0.65
     },
     "multilingual, tuning, words only, across languages, asked again if empty": {
       "defaultThresholdRecall": 0.75,
-      "defaultThresholdPrecision": 0.6,
+      "defaultThresholdPrecision": 0.55,
       "defaultThresholdHitAt1": 0.7,
       "negativeAbstention": 0.55
     },
-    "multilingual, tuning, words only, russian with english tags, english queries": {
+    "multilingual, tuning, words only, russian and english in one query": {
       "defaultThresholdRecall": 0.7,
-      "defaultThresholdPrecision": 0.65,
+      "defaultThresholdPrecision": 0.55,
       "defaultThresholdHitAt1": 0.65,
-      "negativeAbstention": 0.55
+      "negativeAbstention": 0.65
+    },
+    "multilingual, tuning, words only, russian with english tags, english queries": {
+      "defaultThresholdRecall": 0.65,
+      "defaultThresholdPrecision": 0.5,
+      "defaultThresholdHitAt1": 0.65,
+      "negativeAbstention": 0.6
+    },
+    "multilingual, tuning, words only, changed facts, russian": {
+      "defaultThresholdRecall": 0.6,
+      "defaultThresholdPrecision": 0.95,
+      "defaultThresholdHitAt1": 0.85
+    },
+    "multilingual, tuning, words only, changed facts, english": {
+      "defaultThresholdRecall": 0.8,
+      "defaultThresholdPrecision": 0.95,
+      "defaultThresholdHitAt1": 0.95
     },
     "multilingual, tuning, qwen3-embedding:0.6b, russian": {
       "defaultThresholdRecall": 0.8,
-      "defaultThresholdPrecision": 0.7,
-      "defaultThresholdHitAt1": 0.75,
+      "defaultThresholdPrecision": 0.6,
+      "defaultThresholdHitAt1": 0.8,
       "negativeAbstention": 0.7
     },
     "multilingual, tuning, qwen3-embedding:0.6b, english": {
-      "defaultThresholdRecall": 0.9,
-      "defaultThresholdPrecision": 0.75,
+      "defaultThresholdRecall": 0.95,
+      "defaultThresholdPrecision": 0.6,
       "defaultThresholdHitAt1": 0.9,
-      "negativeAbstention": 0.7
+      "negativeAbstention": 0.65
     },
     "multilingual, tuning, qwen3-embedding:0.6b, other languages": {
       "defaultThresholdRecall": 0.85,
-      "defaultThresholdPrecision": 0.85,
+      "defaultThresholdPrecision": 0.75,
       "defaultThresholdHitAt1": 0.85,
       "negativeAbstention": 0.75
     },
     "multilingual, tuning, qwen3-embedding:0.6b, across languages": {
       "defaultThresholdRecall": 0.65,
-      "defaultThresholdPrecision": 0.65,
+      "defaultThresholdPrecision": 0.6,
       "defaultThresholdHitAt1": 0.6,
       "negativeAbstention": 0.8
     },
     "multilingual, tuning, qwen3-embedding:0.6b, across languages, asked again if empty": {
       "defaultThresholdRecall": 0.85,
-      "defaultThresholdPrecision": 0.7,
+      "defaultThresholdPrecision": 0.65,
       "defaultThresholdHitAt1": 0.8,
       "negativeAbstention": 0.65
     },
-    "multilingual, tuning, qwen3-embedding:0.6b, russian with english tags, english queries": {
+    "multilingual, tuning, qwen3-embedding:0.6b, russian and english in one query": {
       "defaultThresholdRecall": 0.85,
       "defaultThresholdPrecision": 0.6,
-      "defaultThresholdHitAt1": 0.75,
+      "defaultThresholdHitAt1": 0.8,
       "negativeAbstention": 0.7
+    },
+    "multilingual, tuning, qwen3-embedding:0.6b, russian with english tags, english queries": {
+      "defaultThresholdRecall": 0.8,
+      "defaultThresholdPrecision": 0.5,
+      "defaultThresholdHitAt1": 0.75,
+      "negativeAbstention": 0.75
+    },
+    "multilingual, tuning, qwen3-embedding:0.6b, changed facts, russian": {
+      "defaultThresholdRecall": 0.85,
+      "defaultThresholdPrecision": 0.9,
+      "defaultThresholdHitAt1": 0.95
+    },
+    "multilingual, tuning, qwen3-embedding:0.6b, changed facts, english": {
+      "defaultThresholdRecall": 0.9,
+      "defaultThresholdPrecision": 0.9,
+      "defaultThresholdHitAt1": 0.95
     },
     "multilingual, tuning, qwen3-embedding:8b, russian": {
       "defaultThresholdRecall": 0.9,
-      "defaultThresholdPrecision": 0.8,
+      "defaultThresholdPrecision": 0.65,
       "defaultThresholdHitAt1": 0.9,
       "negativeAbstention": 0.7
     },
     "multilingual, tuning, qwen3-embedding:8b, english": {
       "defaultThresholdRecall": 0.95,
-      "defaultThresholdPrecision": 0.75,
-      "defaultThresholdHitAt1": 0.9,
-      "negativeAbstention": 0.7
+      "defaultThresholdPrecision": 0.55,
+      "defaultThresholdHitAt1": 0.95,
+      "negativeAbstention": 0.75
     },
     "multilingual, tuning, qwen3-embedding:8b, other languages": {
       "defaultThresholdRecall": 0.9,
-      "defaultThresholdPrecision": 0.85,
+      "defaultThresholdPrecision": 0.7,
       "defaultThresholdHitAt1": 0.9,
       "negativeAbstention": 0.7
     },
     "multilingual, tuning, qwen3-embedding:8b, across languages": {
       "defaultThresholdRecall": 0.8,
-      "defaultThresholdPrecision": 0.75,
+      "defaultThresholdPrecision": 0.7,
       "defaultThresholdHitAt1": 0.8,
-      "negativeAbstention": 0.75
+      "negativeAbstention": 0.8
     },
     "multilingual, tuning, qwen3-embedding:8b, across languages, asked again if empty": {
       "defaultThresholdRecall": 0.9,
@@ -167,93 +199,141 @@
       "defaultThresholdHitAt1": 0.9,
       "negativeAbstention": 0.7
     },
-    "multilingual, tuning, qwen3-embedding:8b, russian with english tags, english queries": {
+    "multilingual, tuning, qwen3-embedding:8b, russian and english in one query": {
       "defaultThresholdRecall": 0.9,
-      "defaultThresholdPrecision": 0.8,
+      "defaultThresholdPrecision": 0.65,
       "defaultThresholdHitAt1": 0.9,
       "negativeAbstention": 0.7
     },
+    "multilingual, tuning, qwen3-embedding:8b, russian with english tags, english queries": {
+      "defaultThresholdRecall": 0.9,
+      "defaultThresholdPrecision": 0.7,
+      "defaultThresholdHitAt1": 0.9,
+      "negativeAbstention": 0.75
+    },
+    "multilingual, tuning, qwen3-embedding:8b, changed facts, russian": {
+      "defaultThresholdRecall": 0.85,
+      "defaultThresholdPrecision": 0.95,
+      "defaultThresholdHitAt1": 0.95
+    },
+    "multilingual, tuning, qwen3-embedding:8b, changed facts, english": {
+      "defaultThresholdRecall": 0.95,
+      "defaultThresholdPrecision": 0.95,
+      "defaultThresholdHitAt1": 1
+    },
     "multilingual, heldout, words only, russian": {
-      "defaultThresholdRecall": 0.7,
-      "defaultThresholdPrecision": 0.9,
-      "defaultThresholdHitAt1": 0.7,
-      "negativeAbstention": 0.65
+      "defaultThresholdRecall": 0.75,
+      "defaultThresholdPrecision": 0.75,
+      "defaultThresholdHitAt1": 0.75,
+      "negativeAbstention": 0.6
     },
     "multilingual, heldout, words only, english": {
+      "defaultThresholdRecall": 0.85,
+      "defaultThresholdPrecision": 0.55,
+      "defaultThresholdHitAt1": 0.85,
+      "negativeAbstention": 0.45
+    },
+    "multilingual, heldout, words only, other languages": {
+      "defaultThresholdRecall": 0.75,
+      "defaultThresholdPrecision": 0.7,
+      "defaultThresholdHitAt1": 0.75,
+      "negativeAbstention": 0.5
+    },
+    "multilingual, heldout, words only, across languages, asked again if empty": {
       "defaultThresholdRecall": 0.8,
       "defaultThresholdPrecision": 0.7,
       "defaultThresholdHitAt1": 0.8,
       "negativeAbstention": 0.5
     },
-    "multilingual, heldout, words only, other languages": {
+    "multilingual, heldout, words only, russian and english in one query": {
       "defaultThresholdRecall": 0.75,
-      "defaultThresholdPrecision": 0.75,
-      "defaultThresholdHitAt1": 0.7,
-      "negativeAbstention": 0.55
-    },
-    "multilingual, heldout, words only, across languages, asked again if empty": {
-      "defaultThresholdRecall": 0.75,
-      "defaultThresholdPrecision": 0.8,
+      "defaultThresholdPrecision": 0.7,
       "defaultThresholdHitAt1": 0.75,
-      "negativeAbstention": 0.55
+      "negativeAbstention": 0.6
     },
     "multilingual, heldout, words only, russian with english tags, english queries": {
       "defaultThresholdRecall": 0.65,
-      "defaultThresholdPrecision": 0.75,
-      "defaultThresholdHitAt1": 0.6,
-      "negativeAbstention": 0.7
+      "defaultThresholdPrecision": 0.65,
+      "defaultThresholdHitAt1": 0.65,
+      "negativeAbstention": 0.65
+    },
+    "multilingual, heldout, words only, changed facts, russian": {
+      "defaultThresholdRecall": 0.65,
+      "defaultThresholdPrecision": 0.9,
+      "defaultThresholdHitAt1": 0.95
+    },
+    "multilingual, heldout, words only, changed facts, english": {
+      "defaultThresholdRecall": 0.9,
+      "defaultThresholdPrecision": 0.9,
+      "defaultThresholdHitAt1": 0.95
     },
     "multilingual, heldout, qwen3-embedding:0.6b, russian": {
       "defaultThresholdRecall": 0.8,
-      "defaultThresholdPrecision": 0.85,
+      "defaultThresholdPrecision": 0.8,
       "defaultThresholdHitAt1": 0.85,
-      "negativeAbstention": 0.55
+      "negativeAbstention": 0.6
     },
     "multilingual, heldout, qwen3-embedding:0.6b, english": {
       "defaultThresholdRecall": 0.9,
-      "defaultThresholdPrecision": 0.75,
+      "defaultThresholdPrecision": 0.6,
       "defaultThresholdHitAt1": 0.9,
       "negativeAbstention": 0.5
     },
     "multilingual, heldout, qwen3-embedding:0.6b, other languages": {
       "defaultThresholdRecall": 0.85,
-      "defaultThresholdPrecision": 0.85,
+      "defaultThresholdPrecision": 0.75,
       "defaultThresholdHitAt1": 0.85,
       "negativeAbstention": 0.55
     },
     "multilingual, heldout, qwen3-embedding:0.6b, across languages": {
       "defaultThresholdRecall": 0.65,
-      "defaultThresholdPrecision": 0.85,
+      "defaultThresholdPrecision": 0.8,
       "defaultThresholdHitAt1": 0.65,
       "negativeAbstention": 0.9
     },
     "multilingual, heldout, qwen3-embedding:0.6b, across languages, asked again if empty": {
-      "defaultThresholdRecall": 0.85,
-      "defaultThresholdPrecision": 0.8,
+      "defaultThresholdRecall": 0.9,
+      "defaultThresholdPrecision": 0.75,
       "defaultThresholdHitAt1": 0.9,
-      "negativeAbstention": 0.5
+      "negativeAbstention": 0.55
+    },
+    "multilingual, heldout, qwen3-embedding:0.6b, russian and english in one query": {
+      "defaultThresholdRecall": 0.85,
+      "defaultThresholdPrecision": 0.7,
+      "defaultThresholdHitAt1": 0.85,
+      "negativeAbstention": 0.65
     },
     "multilingual, heldout, qwen3-embedding:0.6b, russian with english tags, english queries": {
       "defaultThresholdRecall": 0.8,
-      "defaultThresholdPrecision": 0.85,
+      "defaultThresholdPrecision": 0.8,
       "defaultThresholdHitAt1": 0.8,
-      "negativeAbstention": 0.8
+      "negativeAbstention": 0.85
+    },
+    "multilingual, heldout, qwen3-embedding:0.6b, changed facts, russian": {
+      "defaultThresholdRecall": 0.9,
+      "defaultThresholdPrecision": 1,
+      "defaultThresholdHitAt1": 1
+    },
+    "multilingual, heldout, qwen3-embedding:0.6b, changed facts, english": {
+      "defaultThresholdRecall": 0.95,
+      "defaultThresholdPrecision": 0.9,
+      "defaultThresholdHitAt1": 1
     },
     "multilingual, heldout, qwen3-embedding:8b, russian": {
       "defaultThresholdRecall": 0.9,
-      "defaultThresholdPrecision": 0.85,
-      "defaultThresholdHitAt1": 0.95,
+      "defaultThresholdPrecision": 0.8,
+      "defaultThresholdHitAt1": 0.9,
       "negativeAbstention": 0.7
     },
     "multilingual, heldout, qwen3-embedding:8b, english": {
       "defaultThresholdRecall": 0.9,
-      "defaultThresholdPrecision": 0.8,
+      "defaultThresholdPrecision": 0.65,
       "defaultThresholdHitAt1": 0.95,
-      "negativeAbstention": 0.55
+      "negativeAbstention": 0.6
     },
     "multilingual, heldout, qwen3-embedding:8b, other languages": {
       "defaultThresholdRecall": 0.85,
-      "defaultThresholdPrecision": 0.75,
+      "defaultThresholdPrecision": 0.7,
       "defaultThresholdHitAt1": 0.85,
       "negativeAbstention": 0.65
     },
@@ -267,13 +347,29 @@
       "defaultThresholdRecall": 0.9,
       "defaultThresholdPrecision": 0.85,
       "defaultThresholdHitAt1": 0.95,
-      "negativeAbstention": 0.6
+      "negativeAbstention": 0.65
+    },
+    "multilingual, heldout, qwen3-embedding:8b, russian and english in one query": {
+      "defaultThresholdRecall": 0.85,
+      "defaultThresholdPrecision": 0.75,
+      "defaultThresholdHitAt1": 0.9,
+      "negativeAbstention": 0.75
     },
     "multilingual, heldout, qwen3-embedding:8b, russian with english tags, english queries": {
       "defaultThresholdRecall": 0.9,
-      "defaultThresholdPrecision": 0.85,
+      "defaultThresholdPrecision": 0.8,
       "defaultThresholdHitAt1": 0.9,
-      "negativeAbstention": 0.8
+      "negativeAbstention": 0.85
+    },
+    "multilingual, heldout, qwen3-embedding:8b, changed facts, russian": {
+      "defaultThresholdRecall": 0.95,
+      "defaultThresholdPrecision": 0.9,
+      "defaultThresholdHitAt1": 1
+    },
+    "multilingual, heldout, qwen3-embedding:8b, changed facts, english": {
+      "defaultThresholdRecall": 0.95,
+      "defaultThresholdPrecision": 0.95,
+      "defaultThresholdHitAt1": 1
     }
   }
 }

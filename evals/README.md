@@ -44,12 +44,14 @@ Whenever a real session uncovers a retrieval miss, false positive on an unrelate
 
 ## Track F: Languages
 
-[`multilingual/`](./multilingual) holds invented facts and questions about them, with the same meaning in every language. Apart from the few cross-lingual questions in `dataset.json`, it is the one place where eval text is deliberately not English. The questions cover inflected words, paraphrases, keywords, exact names, mixed languages and negation. Some have no answer, and many of those share words with a fact that does not answer them.
+[`multilingual/`](./multilingual) holds invented facts and questions about them, with the same meaning in every language. Apart from the few cross-lingual questions in `dataset.json`, it is the one place where eval text is deliberately not English. The questions cover inflected words, paraphrases, keywords, exact names, mixed languages, negation and long questions. Some have no answer, and many of those share words with a fact that does not answer them.
 
 | File | English and Russian | Latvian, German, Chinese and Japanese | Use |
 | --- | --- | --- | --- |
-| `tuning.json` | 80 facts, 173 questions (44 without an answer) | 30 facts, 45 questions (15 without an answer) | Choose rules and thresholds here |
-| `heldout.json` | 48 facts, 124 questions (42 without an answer) | 18 facts, 28 questions (11 without an answer) | Check a finished change, once |
+| `tuning.json` | 80 facts, 195 questions (52 without an answer) | 30 facts, 45 questions (15 without an answer) | Choose rules and thresholds here |
+| `heldout.json` | 48 facts, 140 questions (48 without an answer) | 18 facts, 28 questions (11 without an answer) | Check a finished change, once |
+
+Both files also hold `updates`: facts that changed, each as an old memory and a newer one in other words (12 and 10 pairs, in English and Russian). The queries repeat the old fact, state yet another value, or ask, and have to find both memories. A rule that compares results with the best one hides the newer fact here.
 
 Don't tune on the held-out questions. If you change a rule after you have seen their results, say so in the PR.
 
@@ -59,7 +61,7 @@ Don't tune on the held-out questions. If you change a rule after you have seen t
 pnpm eval:languages                   # tuning questions
 pnpm eval:languages --split heldout   # last check of a finished change
 
-# Add a model: embeds all texts with local Ollama and writes a file of about 200 KB
+# Add a model: embeds all texts with local Ollama and writes a file of about 300 KB
 EMBEDDING_MODEL=embeddinggemma pnpm eval:languages --record
 ```
 

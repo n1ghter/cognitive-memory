@@ -1819,6 +1819,480 @@
       "relevant": [],
       "ru": "Как поливать орхидею?",
       "en": "How to water an orchid?"
+    },
+    {
+      "category": "long",
+      "relevant": ["db-main"],
+      "ru": "Я настраиваю подключение аналитики к нашей основной базе данных и хочу понять, на каком порту она слушает и какая у неё версия, чтобы правильно заполнить строку соединения.",
+      "en": "I am setting up a connection from the analytics tool to our main database and want to know which port it listens on and which version it is, so that the connection string is right."
+    },
+    {
+      "category": "long",
+      "relevant": ["deploy-prod", "no-friday"],
+      "ru": "Мы закончили новую витрину, и меня спрашивают, в какие дни недели и в какое время обычно выкатываемся на прод, чтобы заранее предупредить поддержку и отдел закупок.",
+      "en": "We have finished the new storefront and people ask me on which days of the week and at what time we usually roll out to production, so that support and purchasing can be warned in advance."
+    },
+    {
+      "category": "long",
+      "relevant": ["rollback"],
+      "ru": "После сегодняшней выкладки перестал работать поиск по каталогу, поэтому подскажи, пожалуйста, какой командой у нас принято быстро откатиться на предыдущий образ, пока мы разбираемся с причиной.",
+      "en": "After the rollout today the catalogue search stopped working, so please tell me which command we normally use to roll back quickly to the previous image while we look for the cause."
+    },
+    {
+      "category": "long",
+      "relevant": ["backup-db"],
+      "ru": "Готовлю ответ для аудитора, и мне надо точно написать, как часто снимается дамп базы, в какое время это происходит и сколько недель мы такие копии храним.",
+      "en": "I am preparing an answer for the auditor and have to state exactly how often a dump of the database is taken, at what time that happens and for how many weeks we keep such copies."
+    },
+    {
+      "category": "long",
+      "relevant": ["logs"],
+      "ru": "Клиент жалуется на ошибку трёхнедельной давности, и я хочу проверить, где у нас собираются логи, через сколько времени они удаляются и есть ли ещё шанс их найти.",
+      "en": "A customer complains about an error from three weeks ago and I want to check where our logs are collected, after how long they are deleted and whether there is still a chance to find them."
+    },
+    {
+      "category": "long",
+      "relevant": ["money"],
+      "ru": "Добавляю в корзину расчёт скидки и сомневаюсь, в каком виде у нас принято хранить цены в базе: целым числом в копейках или всё-таки дробным типом с двумя знаками.",
+      "en": "I am adding a discount calculation to the cart and am not sure in which form we store prices in the database: as a whole number of kopecks or as a fractional type with two digits."
+    },
+    {
+      "category": "long",
+      "relevant": ["flaky"],
+      "ru": "В последней сборке опять упал тест checkout_spec, хотя я трогал только стили на странице товара, поэтому хочу понять, это моя ошибка или с этим тестом что-то известно.",
+      "en": "In the latest build the test checkout_spec failed again although I only touched styles on the product page, so I want to know whether it is my mistake or something is known about this test."
+    },
+    {
+      "category": "long",
+      "relevant": ["review"],
+      "ru": "Я открыл первый pull request в этом проекте и не знаю, сколько одобрений нужно собрать перед слиянием и обязательно ли ждать владельца модуля, если он сейчас в отпуске.",
+      "en": "I have opened my first pull request in this project and do not know how many approvals I need before merging and whether I have to wait for the module owner, who is on holiday now."
+    },
+    {
+      "category": "long",
+      "relevant": ["designer"],
+      "ru": "Мне нужно поправить отступы на странице оформления заказа, поэтому подскажи, кто у нас рисует макеты и в каком месте лежат их исходники, чтобы я не делал всё на глаз.",
+      "en": "I have to fix the spacing on the checkout page, so tell me who draws our mockups and where the source files are kept, so that I do not have to guess everything by eye."
+    },
+    {
+      "category": "long",
+      "relevant": ["returns"],
+      "ru": "Покупатель купил настольную игру десять дней назад, открыл коробку и теперь хочет вернуть деньги, поэтому напомни, какие у нас условия возврата и что там сказано про плёнку.",
+      "en": "A customer bought a board game ten days ago, opened the box and now wants the money back, so remind me what our return conditions are and what they say about the shrink wrap."
+    },
+    {
+      "category": "long",
+      "relevant": ["err-409"],
+      "ru": "В отчёте за вчерашний вечер вижу у нескольких заказов код PAY-409 и хочу понять, что он означает, прежде чем писать в банк и пугать бухгалтерию без причины.",
+      "en": "In the report for last night I see the code PAY-409 on several orders and want to understand what it means before I write to the bank and scare accounting for no reason."
+    },
+    {
+      "category": "long",
+      "relevant": ["vera-short"],
+      "ru": "Собираюсь отправить Вере итоги вчерашней встречи и вспоминаю, что у неё были пожелания к тому, как их оформлять: списком, коротко или подробно с длинным вступлением.",
+      "en": "I am about to send Vera the summary of the meeting yesterday and remember that she had wishes about its form: as a list, short, or detailed with a long introduction."
+    },
+    {
+      "category": "long",
+      "relevant": ["free-delivery"],
+      "ru": "Пишу текст для главной страницы и хочу указать, начиная с какой суммы заказа доставка становится бесплатной, но в старой рассылке и на сайте числа почему-то разные.",
+      "en": "I am writing the text for the front page and want to mention from which order amount delivery is free, but the old newsletter and the site show different numbers for some reason."
+    },
+    {
+      "category": "long",
+      "relevant": ["utc"],
+      "ru": "Делаю отчёт по заказам за сутки и вижу сдвиг на несколько часов, поэтому хочу проверить, в каком часовом поясе у нас хранится время в базе и где оно переводится.",
+      "en": "I am building a report on the orders of one day and see a shift of several hours, so I want to check in which time zone we store time in the database and where it is converted."
+    },
+    {
+      "category": "none-long",
+      "relevant": [],
+      "ru": "Мы готовим заявку на грант, и мне нужно вписать туда юридический адрес компании, номер регистрации и имя директора, который будет подписывать все документы от нашего лица.",
+      "en": "We are preparing a grant application and I have to enter the legal address of the company, its registration number and the name of the director who will sign all the documents for us."
+    },
+    {
+      "category": "none-long",
+      "relevant": [],
+      "ru": "Хочу заказать новые ноутбуки для двух разработчиков и ищу, какую модель мы брали в прошлый раз, у какого продавца и на сколько лет оформляли гарантию.",
+      "en": "I want to order new laptops for two developers and am looking for the model we took last time, the seller we bought from and the number of years of warranty we chose."
+    },
+    {
+      "category": "none-long",
+      "relevant": [],
+      "ru": "К нам в пятницу приходит стажёр, и я не помню, кто у нас выдаёт пропуска в здание, где лежат запасные ключи и нужно ли заранее звонить охране.",
+      "en": "An intern is joining us on Friday and I do not remember who gives out passes for the building, where the spare keys are and whether security has to be called in advance."
+    },
+    {
+      "category": "none-long",
+      "relevant": [],
+      "ru": "Пользователи просят тёмную тему в мобильном приложении, поэтому скажи, обсуждали ли мы её раньше, кто был против и на какой квартал её тогда перенесли.",
+      "en": "Users ask for a dark theme in the mobile app, so tell me whether we have discussed it before, who was against it and to which quarter it was postponed then."
+    },
+    {
+      "category": "none-long",
+      "relevant": [],
+      "ru": "Собираю презентацию для инвесторов и хочу вставить туда выручку за прошлый год, число постоянных покупателей и долю заказов, которые приходят из рекламы в поиске.",
+      "en": "I am putting together slides for investors and want to include the revenue of last year, the number of returning customers and the share of orders that come from search ads."
+    },
+    {
+      "category": "none-long",
+      "relevant": [],
+      "ru": "Мне надо выбрать хостинг для блога, и я пытаюсь вспомнить, какие варианты мы сравнивали весной, сколько они стоили и почему в итоге отказались от самого дешёвого.",
+      "en": "I have to choose hosting for the blog and am trying to remember which options we compared in spring, how much they cost and why we decided against the cheapest one in the end."
+    },
+    {
+      "category": "none-long",
+      "relevant": [],
+      "ru": "Скоро день рождения у нашего бухгалтера, и команда хочет собрать на подарок, поэтому подскажи, что она любит, чем увлекается и нет ли у неё аллергии на цветы.",
+      "en": "Our accountant has a birthday soon and the team wants to collect money for a present, so tell me what she likes, what her hobbies are and whether she is allergic to flowers."
+    },
+    {
+      "category": "none-long",
+      "relevant": [],
+      "ru": "Подбираю поезд до выставки и не помню, в каком городе она проходит в этом году, какого числа открывается и бронировала ли уже компания гостиницу для участников.",
+      "en": "I am looking for a train to the trade fair and do not remember in which city it takes place this year, on which date it opens and whether the company has booked a hotel for us."
     }
-  ]
+  ],
+  "updates": {
+    "memories": [
+      {
+        "key": "backup-time-old",
+        "ru": "Копия базы снимается каждую ночь в три часа.",
+        "en": "The database is copied every night at three."
+      },
+      {
+        "key": "backup-time-new",
+        "ru": "Дамп базы теперь делаем в полдень: ночью мешала загрузка прайсов.",
+        "en": "The database dump is now made at noon, because the price import got in the way at night."
+      },
+      {
+        "key": "team-meeting-old",
+        "ru": "Планёрка команды проходит по понедельникам в десять.",
+        "en": "The team meeting is on Mondays at ten."
+      },
+      {
+        "key": "team-meeting-new",
+        "ru": "С осени вся команда созванивается по средам после обеда.",
+        "en": "Since autumn the whole team has its weekly call on Wednesday afternoons."
+      },
+      {
+        "key": "approvals-old",
+        "ru": "Для слияния достаточно одного одобрения.",
+        "en": "One approval is enough to merge."
+      },
+      {
+        "key": "approvals-new",
+        "ru": "После истории с потерянными заказами каждый pull request одобряют двое.",
+        "en": "After the lost orders, every pull request has to be approved by two people."
+      },
+      {
+        "key": "ui-languages-old",
+        "ru": "Интерфейс переведён на русский и английский.",
+        "en": "The interface is available in Russian and English."
+      },
+      {
+        "key": "ui-languages-new",
+        "ru": "В сентябре добавили польский перевод интерфейса.",
+        "en": "In September a Polish translation of the interface was added."
+      },
+      {
+        "key": "log-retention-old",
+        "ru": "Логи хранятся тридцать дней.",
+        "en": "Logs are kept for thirty days."
+      },
+      {
+        "key": "log-retention-new",
+        "ru": "Из-за требований аудитора логи теперь держим целый год.",
+        "en": "Because of the auditor, log files are now kept for a whole year."
+      },
+      {
+        "key": "payments-old",
+        "ru": "Платежи принимает Stripe.",
+        "en": "Payments are handled by Stripe."
+      },
+      {
+        "key": "payments-new",
+        "ru": "С марта оплату картой проводит Adyen, старый договор закончился.",
+        "en": "Since March, card payments go through Adyen, because the old contract ended."
+      },
+      {
+        "key": "search-owner-old",
+        "ru": "За модуль поиска отвечает Игорь.",
+        "en": "Igor is responsible for the search module."
+      },
+      {
+        "key": "search-owner-new",
+        "ru": "Поиск забрала Нина, прежний владелец ушёл в другой проект.",
+        "en": "Nina has taken over search, the former owner moved to another project."
+      },
+      {
+        "key": "python-old",
+        "ru": "Скрипты работают на Python 3.11.",
+        "en": "The scripts run on Python 3.11."
+      },
+      {
+        "key": "python-new",
+        "ru": "Все скрипты переведены на интерпретатор 3.13, прежний удалён с машин сборки.",
+        "en": "All scripts were moved to interpreter 3.13, and the former one is gone from the build machines."
+      },
+      {
+        "key": "answer-length-old",
+        "ru": "Пользователь просит отвечать коротко.",
+        "en": "The user asks for short answers."
+      },
+      {
+        "key": "answer-length-new",
+        "ru": "На вопросы об архитектуре пользователь ждёт подробного разбора с вариантами.",
+        "en": "For questions about architecture, the user expects a detailed analysis with options."
+      },
+      {
+        "key": "office-hours-old",
+        "ru": "Офис открыт с девяти до шести.",
+        "en": "The office is open from nine to six."
+      },
+      {
+        "key": "office-hours-new",
+        "ru": "Летом офис закрывается уже в четыре.",
+        "en": "In summer the office closes at four already."
+      },
+      {
+        "key": "api-limit-old",
+        "ru": "Клиент может отправить сто запросов в минуту.",
+        "en": "A client may send a hundred requests per minute."
+      },
+      {
+        "key": "api-limit-new",
+        "ru": "Для партнёров лимит подняли до тысячи запросов.",
+        "en": "For partners the limit was raised to a thousand requests."
+      },
+      {
+        "key": "base-branch-old",
+        "ru": "Новые ветки создаются от develop.",
+        "en": "New branches are created from develop."
+      },
+      {
+        "key": "base-branch-new",
+        "ru": "Ветку develop удалили, работу начинаем прямо от main.",
+        "en": "The develop branch was deleted, work starts straight from main."
+      }
+    ],
+    "queries": [
+      {
+        "category": "repeats-old-fact",
+        "relevant": ["backup-time-old", "backup-time-new"],
+        "ru": "Копия базы снимается каждую ночь в три часа",
+        "en": "The database is copied every night at three"
+      },
+      {
+        "category": "states-new-value",
+        "relevant": ["backup-time-old", "backup-time-new"],
+        "ru": "Копия базы снимается каждую ночь в пять часов",
+        "en": "The database is copied every night at five"
+      },
+      {
+        "category": "asks",
+        "relevant": ["backup-time-old", "backup-time-new"],
+        "ru": "Когда делается резервная копия базы?",
+        "en": "When is the database backed up?"
+      },
+      {
+        "category": "repeats-old-fact",
+        "relevant": ["team-meeting-old", "team-meeting-new"],
+        "ru": "Планёрка команды проходит по понедельникам в десять",
+        "en": "The team meeting is on Mondays at ten"
+      },
+      {
+        "category": "states-new-value",
+        "relevant": ["team-meeting-old", "team-meeting-new"],
+        "ru": "Планёрка команды проходит по четвергам в одиннадцать",
+        "en": "The team meeting is on Thursdays at eleven"
+      },
+      {
+        "category": "asks",
+        "relevant": ["team-meeting-old", "team-meeting-new"],
+        "ru": "Когда у команды планёрка?",
+        "en": "When does the team meet?"
+      },
+      {
+        "category": "repeats-old-fact",
+        "relevant": ["approvals-old", "approvals-new"],
+        "ru": "Для слияния достаточно одного одобрения",
+        "en": "One approval is enough to merge"
+      },
+      {
+        "category": "states-new-value",
+        "relevant": ["approvals-old", "approvals-new"],
+        "ru": "Для слияния достаточно трёх одобрений",
+        "en": "Three approvals are enough to merge"
+      },
+      {
+        "category": "asks",
+        "relevant": ["approvals-old", "approvals-new"],
+        "ru": "Сколько одобрений нужно для слияния?",
+        "en": "How many approvals does a merge need?"
+      },
+      {
+        "category": "repeats-old-fact",
+        "relevant": ["ui-languages-old", "ui-languages-new"],
+        "ru": "Интерфейс переведён на русский и английский",
+        "en": "The interface is available in Russian and English"
+      },
+      {
+        "category": "states-new-value",
+        "relevant": ["ui-languages-old", "ui-languages-new"],
+        "ru": "Интерфейс переведён на русский, английский и польский",
+        "en": "The interface is available in Russian, English and Polish"
+      },
+      {
+        "category": "asks",
+        "relevant": ["ui-languages-old", "ui-languages-new"],
+        "ru": "На каких языках есть интерфейс?",
+        "en": "Which languages does the interface support?"
+      },
+      {
+        "category": "repeats-old-fact",
+        "relevant": ["log-retention-old", "log-retention-new"],
+        "ru": "Логи хранятся тридцать дней",
+        "en": "Logs are kept for thirty days"
+      },
+      {
+        "category": "states-new-value",
+        "relevant": ["log-retention-old", "log-retention-new"],
+        "ru": "Логи хранятся девяносто дней",
+        "en": "Logs are kept for ninety days"
+      },
+      {
+        "category": "asks",
+        "relevant": ["log-retention-old", "log-retention-new"],
+        "ru": "Сколько хранятся логи?",
+        "en": "How long do we keep logs?"
+      },
+      {
+        "category": "repeats-old-fact",
+        "relevant": ["payments-old", "payments-new"],
+        "ru": "Платежи принимает Stripe",
+        "en": "Payments are handled by Stripe"
+      },
+      {
+        "category": "states-new-value",
+        "relevant": ["payments-old", "payments-new"],
+        "ru": "Платежи принимает PayPal",
+        "en": "Payments are handled by PayPal"
+      },
+      {
+        "category": "asks",
+        "relevant": ["payments-old", "payments-new"],
+        "ru": "Через кого идут платежи?",
+        "en": "Who processes the payments?"
+      },
+      {
+        "category": "repeats-old-fact",
+        "relevant": ["search-owner-old", "search-owner-new"],
+        "ru": "За модуль поиска отвечает Игорь",
+        "en": "Igor is responsible for the search module"
+      },
+      {
+        "category": "states-new-value",
+        "relevant": ["search-owner-old", "search-owner-new"],
+        "ru": "За модуль поиска отвечает Марина",
+        "en": "Marina is responsible for the search module"
+      },
+      {
+        "category": "asks",
+        "relevant": ["search-owner-old", "search-owner-new"],
+        "ru": "К кому идти с вопросами о поиске?",
+        "en": "Whom do I ask about search?"
+      },
+      {
+        "category": "repeats-old-fact",
+        "relevant": ["python-old", "python-new"],
+        "ru": "Скрипты работают на Python 3.11",
+        "en": "The scripts run on Python 3.11"
+      },
+      {
+        "category": "states-new-value",
+        "relevant": ["python-old", "python-new"],
+        "ru": "Скрипты работают на Python 3.12",
+        "en": "The scripts run on Python 3.12"
+      },
+      {
+        "category": "asks",
+        "relevant": ["python-old", "python-new"],
+        "ru": "Какая версия Python нужна скриптам?",
+        "en": "Which version of Python do the scripts need?"
+      },
+      {
+        "category": "repeats-old-fact",
+        "relevant": ["answer-length-old", "answer-length-new"],
+        "ru": "Пользователь просит отвечать коротко",
+        "en": "The user asks for short answers"
+      },
+      {
+        "category": "states-new-value",
+        "relevant": ["answer-length-old", "answer-length-new"],
+        "ru": "Пользователь просит отвечать подробно",
+        "en": "The user asks for detailed answers"
+      },
+      {
+        "category": "asks",
+        "relevant": ["answer-length-old", "answer-length-new"],
+        "ru": "Какие ответы любит пользователь?",
+        "en": "What kind of answers does the user like?"
+      },
+      {
+        "category": "repeats-old-fact",
+        "relevant": ["office-hours-old", "office-hours-new"],
+        "ru": "Офис открыт с девяти до шести",
+        "en": "The office is open from nine to six"
+      },
+      {
+        "category": "states-new-value",
+        "relevant": ["office-hours-old", "office-hours-new"],
+        "ru": "Офис открыт с восьми до пяти",
+        "en": "The office is open from eight to five"
+      },
+      {
+        "category": "asks",
+        "relevant": ["office-hours-old", "office-hours-new"],
+        "ru": "До скольких работает офис?",
+        "en": "Until when is the office open?"
+      },
+      {
+        "category": "repeats-old-fact",
+        "relevant": ["api-limit-old", "api-limit-new"],
+        "ru": "Клиент может отправить сто запросов в минуту",
+        "en": "A client may send a hundred requests per minute"
+      },
+      {
+        "category": "states-new-value",
+        "relevant": ["api-limit-old", "api-limit-new"],
+        "ru": "Клиент может отправить двести запросов в минуту",
+        "en": "A client may send two hundred requests per minute"
+      },
+      {
+        "category": "asks",
+        "relevant": ["api-limit-old", "api-limit-new"],
+        "ru": "Сколько запросов можно отправить за минуту?",
+        "en": "How many requests can be sent in a minute?"
+      },
+      {
+        "category": "repeats-old-fact",
+        "relevant": ["base-branch-old", "base-branch-new"],
+        "ru": "Новые ветки создаются от develop",
+        "en": "New branches are created from develop"
+      },
+      {
+        "category": "states-new-value",
+        "relevant": ["base-branch-old", "base-branch-new"],
+        "ru": "Новые ветки создаются от release",
+        "en": "New branches are created from release"
+      },
+      {
+        "category": "asks",
+        "relevant": ["base-branch-old", "base-branch-new"],
+        "ru": "От чего создавать новую ветку?",
+        "en": "What should a new branch be based on?"
+      }
+    ]
+  }
 }

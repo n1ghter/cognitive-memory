@@ -114,17 +114,19 @@ export function isHiraganaPair(token: string): boolean {
 
 /**
  * Lists the tokens that `unicode61` cannot derive from a text itself: CJK pairs, words glued to CJK
- * text ("CI" in "CI在运行"), and unmarked spellings of non-Latin words ("учет" for "учёт").
+ * text ("CI" in "CI在运行"), and unmarked spellings of non-Latin words ("учет" for "учёт"). Text that
+ * macOS took apart, as it does in file names ("й" as "и" and a breve), gets its usual spelling.
  */
 export function extractIndexVariants(text: string): string[] {
   if (!BEYOND_LATIN_RE.test(text)) return [];
+  const composed = text.normalize('NFC');
   const variants = new Set([INDEX_VARIANTS_MARK]);
-  for (const word of text.match(WORD_RE) ?? []) {
+  for (const word of composed.match(WORD_RE) ?? []) {
     if (HAS_CJK_RE.test(word)) {
       for (const token of splitCjkRuns(word).toLowerCase().split(' ')) {
         if (token) variants.add(token);
       }
-    } else if (UNFOLDED_MARK_RE.test(word.normalize('NFD'))) {
+    } else if (composed !== text || UNFOLDED_MARK_RE.test(word.normalize('NFD'))) {
       variants.add(foldWord(word));
     }
   }

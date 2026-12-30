@@ -1329,6 +1329,388 @@
       "de": "Wie viele Leute hören den Podcast?",
       "zh": "有多少人听播客？",
       "ja": "ポッドキャストを聞いている人は何人ですか？"
+    },
+    {
+      "category": "long",
+      "relevant": ["min-ios"],
+      "ru": "В отзывах жалуются, что приложение не ставится на старый телефон, поэтому хочу проверить, какая минимальная версия iOS у нас поддерживается и что отвечать владельцам более старых моделей.",
+      "en": "Reviews complain that the app cannot be installed on an old phone, so I want to check which minimum version of iOS we support and what to answer to people with older models."
+    },
+    {
+      "category": "long",
+      "relevant": ["push"],
+      "ru": "Пользователь трижды получил одно и то же уведомление, и мне надо разобраться, через какую очередь мы их отправляем и сколько раз повторяем попытку, если телефон не ответил.",
+      "en": "A user received the same notification three times, and I have to find out through which queue we send them and how many times we retry when the phone does not respond."
+    },
+    {
+      "category": "long",
+      "relevant": ["deposit"],
+      "ru": "Клиент хочет взять сразу три велосипеда на выходные и спрашивает, придётся ли оставлять залог за каждый из них или он нужен только для электрических моделей.",
+      "en": "A customer wants to take three bikes for the weekend and asks whether a deposit has to be left for each of them or is only needed for the electric models."
+    },
+    {
+      "category": "long",
+      "relevant": ["late-fee"],
+      "ru": "Турист застрял в пробке и вернёт велосипед минут на сорок позже, поэтому напомни, сколько у нас начисляется за опоздание, чтобы я сразу назвал ему точную сумму.",
+      "en": "A tourist is stuck in traffic and will return the bike about forty minutes late, so remind me how much we charge for being late, so that I can name the exact amount right away."
+    },
+    {
+      "category": "long",
+      "relevant": ["err-bat"],
+      "ru": "На стойке стоит электровелосипед, у которого на экране горит BAT-17, и я не понимаю, можно ли его выдавать следующему клиенту или сначала нужно показать мастеру.",
+      "en": "At the desk there is an electric bike with BAT-17 on its display, and I do not know whether it can go to the next customer or has to be shown to the mechanic first."
+    },
+    {
+      "category": "long",
+      "relevant": ["boss", "ignat-mail"],
+      "ru": "Завтра мне надо поменяться сменами с коллегой, поэтому подскажи, кто составляет график в мастерской и как с ним лучше связаться, если на письма он почему-то не отвечает.",
+      "en": "Tomorrow I have to swap shifts with a colleague, so tell me who draws up the schedule in the workshop and how to reach him best if he does not answer emails for some reason."
+    },
+    {
+      "category": "long",
+      "relevant": ["podcast-guest"],
+      "ru": "К нам на запись придёт гостья из городского совета, и я хочу понять, за сколько дней до встречи ей принято отправлять вопросы, чтобы она успела подготовиться.",
+      "en": "A guest from the city council is coming to our recording, and I want to know how many days before it we send the questions, so that she has enough time to prepare."
+    },
+    {
+      "category": "long",
+      "relevant": ["gdpr"],
+      "ru": "Человек закрыл свою учётную запись на прошлой неделе и требует подтвердить, что его персональные данные удалены, поэтому скажи, через сколько дней это у нас происходит на самом деле.",
+      "en": "A person closed their account last week and demands a confirmation that their personal data has been deleted, so tell me after how many days this really happens in our case."
+    },
+    {
+      "category": "long",
+      "relevant": ["crash"],
+      "ru": "После вчерашнего обновления приложение вылетает при открытии карты, поэтому хочу посмотреть, где у нас собираются такие сбои и в какой канал приходят отчёты о них.",
+      "en": "Since the update yesterday the app crashes when the map is opened, so I want to see where we collect such crashes and in which channel the reports about them arrive."
+    },
+    {
+      "category": "long",
+      "relevant": ["brake"],
+      "ru": "Делаю список работ на неделю и не помню, после скольких километров мы меняем тормозные колодки, потому что у двух велосипедов пробег уже подбирается к этой отметке.",
+      "en": "I am making the list of jobs for the week and do not remember after how many kilometres we replace the brake pads, because two bikes are getting close to that mark."
+    },
+    {
+      "category": "none-long",
+      "relevant": [],
+      "ru": "Владелец помещения прислал новый договор аренды, и мне нужно найти, сколько мы платили за квадратный метр раньше, когда закончится старый срок и кто подписывал его в прошлый раз.",
+      "en": "The landlord has sent a new lease, and I have to find how much we paid per square metre before, when the old term ends and who signed it the last time."
+    },
+    {
+      "category": "none-long",
+      "relevant": [],
+      "ru": "Подруга зовёт меня в горы на майские праздники, поэтому посмотри, писал ли я раньше, какой у меня размер лыжных ботинок и где лежит моя старая палатка.",
+      "en": "A friend invites me to the mountains for the May holidays, so look whether I have ever written down my size of ski boots and where my old tent is."
+    },
+    {
+      "category": "none-long",
+      "relevant": [],
+      "ru": "Хотим провести опрос среди постоянных клиентов и вспоминаем, каким сервисом для анкет пользовались два года назад, сколько людей тогда ответило и что им дарили за участие.",
+      "en": "We want to run a survey among regular customers and try to remember which survey service we used two years ago, how many people answered then and what they got for taking part."
+    },
+    {
+      "category": "none-long",
+      "relevant": [],
+      "ru": "Нужно оформить визы для поездки на выставку в Токио, поэтому подскажи, через какое агентство мы это делали, сколько это заняло времени и какие справки они просили.",
+      "en": "We need visas for a trip to the trade fair in Tokyo, so tell me which agency we used for that, how long it took and which certificates they asked for."
+    },
+    {
+      "category": "none-long",
+      "relevant": [],
+      "ru": "Соседи сверху залили склад, и страховая просит список испорченных вещей, поэтому проверь, есть ли у нас опись мебели, чеки на неё и фотографии стеллажей до потопа.",
+      "en": "The neighbours upstairs flooded the storage room, and the insurer asks for a list of ruined things, so check whether we have an inventory of the furniture, its receipts and photos of the shelves."
+    },
+    {
+      "category": "none-long",
+      "relevant": [],
+      "ru": "Хочу подарить родителям поездку на поезде и ищу, какие города они мне называли, любят ли они ночные рейсы и в каком месяце у них обычно бывает отпуск.",
+      "en": "I want to give my parents a train journey as a present and am looking for the cities they mentioned, whether they like night trains and in which month they usually have their holidays."
     }
-  ]
+  ],
+  "updates": {
+    "memories": [
+      {
+        "key": "staging-address-old",
+        "ru": "Стейджинг доступен по адресу 10.0.4.12.",
+        "en": "Staging is available at 10.0.4.12."
+      },
+      {
+        "key": "staging-address-new",
+        "ru": "После переезда в другую стойку стейджинг отвечает на 10.0.7.30.",
+        "en": "After the move to another rack, the staging server answers at 10.0.7.30."
+      },
+      {
+        "key": "invoices-old",
+        "ru": "Счета клиентам уходят в последний день месяца.",
+        "en": "Invoices are sent to customers on the last day of the month."
+      },
+      {
+        "key": "invoices-new",
+        "ru": "Бухгалтерия теперь выставляет счета пятого числа, чтобы успеть сверить оплаты.",
+        "en": "Accounting now issues invoices on the fifth, to have time to check the payments."
+      },
+      {
+        "key": "ios-version-old",
+        "ru": "Приложение поддерживает iOS 15 и новее.",
+        "en": "The app supports iOS 15 and newer."
+      },
+      {
+        "key": "ios-version-new",
+        "ru": "Старые айфоны отключаем: следующему релизу приложения нужна iOS 17.",
+        "en": "Old iPhones are being dropped: the next release of the app needs iOS 17."
+      },
+      {
+        "key": "translations-old",
+        "ru": "Переводы проверяет Ольга.",
+        "en": "Olga checks the translations."
+      },
+      {
+        "key": "translations-new",
+        "ru": "Пока Ольга в отпуске по уходу за ребёнком, переводы читает Павел.",
+        "en": "During the parental leave of Olga, Pavel reads the translations."
+      },
+      {
+        "key": "image-storage-old",
+        "ru": "Картинки лежат на локальном диске сервера.",
+        "en": "Images are stored on the local disk of the server."
+      },
+      {
+        "key": "image-storage-new",
+        "ru": "Когда место на диске закончилось, картинки перенесли в облачное хранилище.",
+        "en": "When the disk ran out of space, the images were moved to cloud storage."
+      },
+      {
+        "key": "cat-food-old",
+        "ru": "Кошка ест сухой корм два раза в день.",
+        "en": "The cat gets dry food twice a day."
+      },
+      {
+        "key": "cat-food-new",
+        "ru": "Ветеринар перевёл кошку на паштет, три маленькие порции.",
+        "en": "The vet put the cat on pâté, three small portions."
+      },
+      {
+        "key": "editor-old",
+        "ru": "Пользователь пишет код в VS Code.",
+        "en": "The user writes code in VS Code."
+      },
+      {
+        "key": "editor-new",
+        "ru": "С ноября пользователь работает в Zed, потому что этот редактор быстрее запускается.",
+        "en": "Since November the user has worked in Zed, because that editor starts faster."
+      },
+      {
+        "key": "passwords-old",
+        "ru": "Пароль должен быть не короче восьми символов.",
+        "en": "A password must have at least eight characters."
+      },
+      {
+        "key": "passwords-new",
+        "ru": "Новая политика безопасности подняла минимум для паролей до двенадцати знаков.",
+        "en": "The new security policy raised the minimum for passwords to twelve signs."
+      },
+      {
+        "key": "newsletter-old",
+        "ru": "Рассылка выходит по пятницам.",
+        "en": "The newsletter goes out on Fridays."
+      },
+      {
+        "key": "newsletter-new",
+        "ru": "Выпуск рассылки перенесли на утро вторника, так письма чаще открывают.",
+        "en": "The newsletter was moved to Tuesday morning, when people open mail more often."
+      },
+      {
+        "key": "build-time-old",
+        "ru": "Сборка занимает около шести минут.",
+        "en": "The build takes about six minutes."
+      },
+      {
+        "key": "build-time-new",
+        "ru": "С новым кэшем проект собирается меньше чем за две минуты.",
+        "en": "With the new cache, the project builds in less than two minutes."
+      }
+    ],
+    "queries": [
+      {
+        "category": "repeats-old-fact",
+        "relevant": ["staging-address-old", "staging-address-new"],
+        "ru": "Стейджинг доступен по адресу 10.0.4.12",
+        "en": "Staging is available at 10.0.4.12"
+      },
+      {
+        "category": "states-new-value",
+        "relevant": ["staging-address-old", "staging-address-new"],
+        "ru": "Стейджинг доступен по адресу 10.0.9.5",
+        "en": "Staging is available at 10.0.9.5"
+      },
+      {
+        "category": "asks",
+        "relevant": ["staging-address-old", "staging-address-new"],
+        "ru": "Какой адрес у стейджинга?",
+        "en": "What is the address of staging?"
+      },
+      {
+        "category": "repeats-old-fact",
+        "relevant": ["invoices-old", "invoices-new"],
+        "ru": "Счета клиентам уходят в последний день месяца",
+        "en": "Invoices are sent to customers on the last day of the month"
+      },
+      {
+        "category": "states-new-value",
+        "relevant": ["invoices-old", "invoices-new"],
+        "ru": "Счета клиентам уходят в первый день месяца",
+        "en": "Invoices are sent to customers on the first day of the month"
+      },
+      {
+        "category": "asks",
+        "relevant": ["invoices-old", "invoices-new"],
+        "ru": "Когда клиенты получают счета?",
+        "en": "When do customers get their invoices?"
+      },
+      {
+        "category": "repeats-old-fact",
+        "relevant": ["ios-version-old", "ios-version-new"],
+        "ru": "Приложение поддерживает iOS 15 и новее",
+        "en": "The app supports iOS 15 and newer"
+      },
+      {
+        "category": "states-new-value",
+        "relevant": ["ios-version-old", "ios-version-new"],
+        "ru": "Приложение поддерживает iOS 16 и новее",
+        "en": "The app supports iOS 16 and newer"
+      },
+      {
+        "category": "asks",
+        "relevant": ["ios-version-old", "ios-version-new"],
+        "ru": "Какая версия iOS нужна приложению?",
+        "en": "Which iOS version does the app need?"
+      },
+      {
+        "category": "repeats-old-fact",
+        "relevant": ["translations-old", "translations-new"],
+        "ru": "Переводы проверяет Ольга",
+        "en": "Olga checks the translations"
+      },
+      {
+        "category": "states-new-value",
+        "relevant": ["translations-old", "translations-new"],
+        "ru": "Переводы проверяет Светлана",
+        "en": "Svetlana checks the translations"
+      },
+      {
+        "category": "asks",
+        "relevant": ["translations-old", "translations-new"],
+        "ru": "Кому отдать перевод на проверку?",
+        "en": "Who should review a translation?"
+      },
+      {
+        "category": "repeats-old-fact",
+        "relevant": ["image-storage-old", "image-storage-new"],
+        "ru": "Картинки лежат на локальном диске сервера",
+        "en": "Images are stored on the local disk of the server"
+      },
+      {
+        "category": "states-new-value",
+        "relevant": ["image-storage-old", "image-storage-new"],
+        "ru": "Картинки лежат на сетевом диске сервера",
+        "en": "Images are stored on the network disk of the server"
+      },
+      {
+        "category": "asks",
+        "relevant": ["image-storage-old", "image-storage-new"],
+        "ru": "Где лежат картинки?",
+        "en": "Where are the images?"
+      },
+      {
+        "category": "repeats-old-fact",
+        "relevant": ["cat-food-old", "cat-food-new"],
+        "ru": "Кошка ест сухой корм два раза в день",
+        "en": "The cat gets dry food twice a day"
+      },
+      {
+        "category": "states-new-value",
+        "relevant": ["cat-food-old", "cat-food-new"],
+        "ru": "Кошка ест сухой корм три раза в день",
+        "en": "The cat gets dry food three times a day"
+      },
+      {
+        "category": "asks",
+        "relevant": ["cat-food-old", "cat-food-new"],
+        "ru": "Чем кормить кошку?",
+        "en": "What should I feed the cat?"
+      },
+      {
+        "category": "repeats-old-fact",
+        "relevant": ["editor-old", "editor-new"],
+        "ru": "Пользователь пишет код в VS Code",
+        "en": "The user writes code in VS Code"
+      },
+      {
+        "category": "states-new-value",
+        "relevant": ["editor-old", "editor-new"],
+        "ru": "Пользователь пишет код в Neovim",
+        "en": "The user writes code in Neovim"
+      },
+      {
+        "category": "asks",
+        "relevant": ["editor-old", "editor-new"],
+        "ru": "Какой редактор у пользователя?",
+        "en": "Which editor does the user have?"
+      },
+      {
+        "category": "repeats-old-fact",
+        "relevant": ["passwords-old", "passwords-new"],
+        "ru": "Пароль должен быть не короче восьми символов",
+        "en": "A password must have at least eight characters"
+      },
+      {
+        "category": "states-new-value",
+        "relevant": ["passwords-old", "passwords-new"],
+        "ru": "Пароль должен быть не короче десяти символов",
+        "en": "A password must have at least ten characters"
+      },
+      {
+        "category": "asks",
+        "relevant": ["passwords-old", "passwords-new"],
+        "ru": "Какой длины должен быть пароль?",
+        "en": "How long does a password have to be?"
+      },
+      {
+        "category": "repeats-old-fact",
+        "relevant": ["newsletter-old", "newsletter-new"],
+        "ru": "Рассылка выходит по пятницам",
+        "en": "The newsletter goes out on Fridays"
+      },
+      {
+        "category": "states-new-value",
+        "relevant": ["newsletter-old", "newsletter-new"],
+        "ru": "Рассылка выходит по средам",
+        "en": "The newsletter goes out on Wednesdays"
+      },
+      {
+        "category": "asks",
+        "relevant": ["newsletter-old", "newsletter-new"],
+        "ru": "В какой день выходит рассылка?",
+        "en": "On which day is the newsletter sent?"
+      },
+      {
+        "category": "repeats-old-fact",
+        "relevant": ["build-time-old", "build-time-new"],
+        "ru": "Сборка занимает около шести минут",
+        "en": "The build takes about six minutes"
+      },
+      {
+        "category": "states-new-value",
+        "relevant": ["build-time-old", "build-time-new"],
+        "ru": "Сборка занимает около десяти минут",
+        "en": "The build takes about ten minutes"
+      },
+      {
+        "category": "asks",
+        "relevant": ["build-time-old", "build-time-new"],
+        "ru": "Сколько длится сборка?",
+        "en": "How long does the build take?"
+      }
+    ]
+  }
 }
