@@ -163,23 +163,14 @@ importance: 0.5
     expect(mem.text).toBe('Should not change');
   });
 
-  it('should gracefully handle malformed markdown files', async () => {
-    fs.writeFileSync(
-      path.join(tmpDir, 'Memory_broken.md'),
-      'just some random text without proper formatting'
-    );
+  it.each([
+    ['without a format', 'Memory_broken.md', 'just some random text without proper formatting'],
+    ['with an id of its own', 'Trip.md', '---\nid: trip\n---\n# Trip\n\nWe fly to Oslo.\n'],
+  ])('makes no empty memory of a note %s', async (_kind, file, content) => {
+    fs.writeFileSync(path.join(tmpDir, file), content);
     const res = await executeMemoryImport({ vaultPath: tmpDir });
-
-    expect(res.errors).toEqual([]);
-
-    // Should still import it best-effort, parsing as empty text or fallback
-    expect(res.total_imported).toBe(1);
-
-    const db = DatabaseManager.getInstance();
-    const mem = db.prepare('SELECT * FROM memory WHERE id = ?').get('memory:broken') as any;
-    expect(mem).toBeDefined();
-    expect(mem.text).toBe('');
-    expect(mem.importance).toBe(0.5);
+    expect(res).toMatchObject({ errors: [], total_imported: 0 });
+    expect(DatabaseManager.getInstance().prepare('SELECT * FROM memory').all()).toEqual([]);
   });
 
   it('should handle exact ">" blockquote line and fallback relations syntax', async () => {
@@ -217,7 +208,7 @@ importance: 0.5
   });
 
   it('should trigger catch block in parseMarkdownMemory on critical failure', async () => {
-    // We mock String.prototype.split to throw and hit line 301
+    // We mock String.prototype.split to throw where the note is split into lines
     const originalSplit = String.prototype.split;
     String.prototype.split = function (sep: any): any {
       if (sep === '\n') {
@@ -276,7 +267,7 @@ id: db-error
       `---
 id: db-error-2
 ---
-# Test`
+> Test`
     );
     const originalPrepare = db.prepare.bind(db);
     const dbSpy = vi.spyOn(db, 'prepare').mockImplementation((sql: string) => {

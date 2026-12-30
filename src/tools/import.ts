@@ -238,8 +238,9 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
       const changed =
         args.force || !row || mtimeMs > sqliteTimeToMs(row.updated_at) + MTIME_TOLERANCE_MS;
 
-      if (row && !parsed.text) {
-        if (changed) {
+      if (!parsed.text) {
+        // Without a stored memory, this is a note about something else
+        if (row && changed) {
           errors.push(
             `Skipped ${file}: no memory text found (it must be quoted with "> "), so the stored text was kept.`
           );
