@@ -5,13 +5,15 @@ import { NOTES_GITIGNORE } from '../git_exclude.js';
 import {
   formatRelation,
   type ListedRelations,
+  NO_RELATIONS,
   noteFileName,
   readListedRelations,
   relationKey,
+  relationReader,
   sameRelations,
   saveListedRelations,
 } from '../note_relations.js';
-import { listVaultNotes, readNote } from './import.js';
+import { listVaultNotes, parseMarkdownMemory, pathInTrash, readNote } from './import.js';
 
 interface ExportArgs {
   vaultPath?: string;
@@ -189,10 +191,13 @@ export async function executeMemoryExport(args: ExportArgs = {}): Promise<{
   const syncTime = new Date().toISOString();
   const syncDate = new Date(syncTime);
   const patience = { waits: 100 };
+  const errors: string[] = [];
   const listedBefore = readListedRelations(db);
   const listedNow = new Map<string, ListedRelations>();
   // Notes under another name: renamed by the user, or their own
   const otherNotes = listVaultNotes(exportDir, new Set(memories.map((m) => noteFileName(m.id))));
+  const otherNote = new Map(otherNotes.map((note) => [note.memoryId, note]));
+  const readRelation = relationReader(db, otherNotes);
   let exportedCount = 0;
 
   // 3. Generate a Markdown file for each memory
@@ -200,7 +205,7 @@ export async function executeMemoryExport(args: ExportArgs = {}): Promise<{
     const shortId = normalizeRecordId(mem.id);
     const filePath = path.join(exportDir, noteFileName(mem.id));
     // A copy written now would be newer than the user's edit and win over it in the next sync
-    if (otherNotes.get(mem.id)?.hasNewEdit) return;
+    if (otherNote.get(mem.id)?.hasNewEdit) return;
 
     const relations = new Set(
       [...(outgoingEdges.get(mem.id) ?? []), ...(incomingEdges.get(mem.id) ?? [])].map((edge) =>
@@ -279,7 +284,7 @@ updated_at: ${syncTime}
 
     // Explicit Obsidian Wikilinks (or raw external URIs) for the Obsidian Graph View
     for (const relation of relations) md += `${formatRelation(mem.id, relation)}\n`;
-    if (relations.size === 0) md += `*No direct relations to other memories.*\n`;
+    if (relations.size === 0) md += `${NO_RELATIONS}\n`;
 
     // Add hidden metadata block
     let metaStr = '{}';
@@ -298,6 +303,24 @@ ${metaStr}
 </details>
 `;
 
+    // The memory can change after an edit that no sync has read yet. What the user wrote is kept then
+    const old = stat && readNote(filePath);
+    if (stat && !old) return; // Being written right now
+    if (old && !isUntouchedNote(old.content, old.mtimeMs)) {
+      const parsed = parseMarkdownMemory(old.content);
+      const known = new Set([...(listedBefore.get(filePath)?.relations ?? []), ...relations]);
+      const knownLines = new Set([...known].map((relation) => formatRelation(mem.id, relation)));
+      const isNew = (line: string) =>
+        !knownLines.has(line) && !known.has(readRelation(mem.id, line) ?? '');
+      if (!parsed?.is_exported || parsed.text !== mem.text || parsed.relation_lines.some(isNew)) {
+        const copy = pathInTrash(exportDir, filePath);
+        fs.writeFileSync(copy, old.content, 'utf-8');
+        errors.push(
+          `${path.basename(filePath)} was edited, but its memory changed later. The note now shows the memory, and the edited note was kept as ${copy}.`
+        );
+      }
+    }
+
     // The mtime matches the syncTime so future imports don't re-import the note
     writeVaultFile(filePath, md, syncDate, patience);
 
@@ -307,7 +330,6 @@ ${metaStr}
   };
 
   // One memory that cannot be written must not keep the others out of the vault
-  const errors: string[] = [];
   const failed = new Set<string>();
   for (const mem of [...memories, ...outdated]) {
     try {

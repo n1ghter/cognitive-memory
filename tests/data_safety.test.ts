@@ -6,6 +6,7 @@ import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runRestore } from '../src/cli/restore.js';
 import { DatabaseManager, generateId } from '../src/db.js';
+import { NO_RELATIONS } from '../src/note_relations.js';
 import { areLexicallyDuplicate } from '../src/retrieval.js';
 import { isLoopbackHost } from '../src/server/http.js';
 import { startWebServer } from '../src/server/web.js';
@@ -257,13 +258,94 @@ describe('Data safety regressions', () => {
       expect(fs.existsSync(path.join(vault, '.trash'))).toBe(false);
     });
 
-    it('keeps the stored text when an edited note has lost its quote markers', async () => {
-      const id = await store('Port is 9000');
-      await executeMemoryExport({ vaultPath: vault });
+    /** Edits an exported note as the user does in an editor, one minute after everything else. */
+    const edit = (id: string, change: (content: string) => string) => {
       const file = path.join(vault, `Memory_${id}.md`);
-      fs.writeFileSync(file, fs.readFileSync(file, 'utf-8').replace('> Port', 'Port'));
+      fs.writeFileSync(file, change(fs.readFileSync(file, 'utf-8')));
       const later = new Date(Date.now() + 60_000);
       fs.utimesSync(file, later, later);
+      return file;
+    };
+
+    it.each([
+      ['below the quote', '> Port is 9000\n', '> Port is 9000\nAsk Ann first.\n'],
+      ['in a paragraph', '> Port is 9000\n', '> Port is 9000\n\n\nAsk Ann first.\n'],
+      ['at the end of the note', '</details>\n', '</details>\nAsk Ann first.\n'],
+      ['below the relations', '\n<details>', '\nAsk Ann first.\n\n<details>'],
+      ['without quoting anything', '> Port is 9000\n', 'Port is 9000\n\nAsk Ann first.\n'],
+      ['with Windows line ends', /\n## /, '\r\nAsk Ann first.\r\n\r\n## '],
+    ])('takes over what the user adds to a note %s', async (_where, before, after) => {
+      const id = await store('Port is 9000', { metadata: { room: 'cellar' } });
+      await executeMemoryExport({ vaultPath: vault });
+      const file = edit(id, (content) => content.replace(before, after));
+      await executeMemorySync({ vaultPath: vault });
+      expect(row(id).text).toMatch(/^Port is 9000\n\n?Ask Ann first\.$/);
+
+      // The next export writes it as part of the memory, and it stays that way
+      const { text } = row(id);
+      await executeMemoryRelate({
+        sourceId: id,
+        targetId: await store('Ann knows the network'),
+        relationType: 'see',
+      });
+      age(id, 1);
+      await store(text, { importance: 0.9 });
+      await executeMemorySync({ vaultPath: vault });
+      expect(fs.readFileSync(file, 'utf-8')).toMatch(/^> Ask Ann first\.$/m);
+      await executeMemoryReindex({ vaultPath: vault });
+      expect(row(id).text).toBe(text);
+      expect(JSON.parse(row(id).metadata).room).toBe('cellar');
+    });
+
+    it.each([
+      ['a text', /^> Port is 9000$/m, '> Port is 9000, or 9001 at night'],
+      ['a relation', NO_RELATIONS, '- **see** ➡️ [[Memory_ports]]'],
+      ['a note of their own', /^---\n.*?---\n/s, '# My ports\n\nMany words of my own.\n'],
+    ])('keeps %s that the user wrote before the memory changed', async (_what, before, after) => {
+      const id = await store('Port is 9000');
+      await executeMemoryExport({ vaultPath: vault });
+      age(id, 2);
+      const file = path.join(vault, `Memory_${id}.md`);
+      const edited = fs.readFileSync(file, 'utf-8').replace(before, after);
+      fs.writeFileSync(file, edited);
+      const anHourAgo = new Date(Date.now() - HOUR);
+      fs.utimesSync(file, anHourAgo, anHourAgo);
+
+      // The hooks only export, so the agent can be faster than the next sync
+      await store('Port is 9001', { supersedes: id });
+      const { errors } = await executeMemoryExport({ vaultPath: vault });
+      expect(fs.readFileSync(file, 'utf-8')).toContain('status: superseded');
+      const [copy] = fs.readdirSync(path.join(vault, '.trash'));
+      expect(fs.readFileSync(path.join(vault, '.trash', copy), 'utf-8')).toBe(edited);
+      expect(errors).toEqual([expect.stringContaining(copy)]);
+    });
+
+    it('makes no copy of an edit that a sync has read', async () => {
+      const id = await store('Port is 9000');
+      const other = await store('Ann knows the network');
+      await executeMemoryExport({ vaultPath: vault });
+      age(id, 2);
+      const file = path.join(vault, `Memory_${id}.md`);
+      const relation = `- **see** ➡️ [[Memory_${other}]]`;
+      fs.writeFileSync(
+        file,
+        fs.readFileSync(file, 'utf-8').replace(NO_RELATIONS, `${relation}\n\nAsk Ann first.`)
+      );
+      const anHourAgo = new Date(Date.now() - HOUR);
+      fs.utimesSync(file, anHourAgo, anHourAgo);
+      await executeMemorySync({ vaultPath: vault });
+
+      await store('Port is 9001', { supersedes: id });
+      const { errors } = await executeMemoryExport({ vaultPath: vault });
+      expect(errors).toEqual([]);
+      expect(fs.existsSync(path.join(vault, '.trash'))).toBe(false);
+      expect(fs.readFileSync(file, 'utf-8')).toMatch(/^> Port is 9000\n> \n> Ask Ann first\.$/m);
+    });
+
+    it('keeps the stored text when an edited note has lost its text', async () => {
+      const id = await store('Port is 9000');
+      await executeMemoryExport({ vaultPath: vault });
+      edit(id, (content) => content.replace('> Port is 9000', ''));
 
       const res = await executeMemorySync({ vaultPath: vault });
       expect(res.errors.join()).toContain('no memory text found');
@@ -1234,7 +1316,7 @@ describe('Data safety regressions', () => {
         const before = dump();
         const last = path.join(vault, notes().at(-1) as string);
         embedder.beforeNext = async () => {
-          fs.writeFileSync(last, fs.readFileSync(last, 'utf-8').replace(/^> /gm, ''), 'utf-8');
+          fs.writeFileSync(last, fs.readFileSync(last, 'utf-8').replace(/^> .*$/gm, ''), 'utf-8');
         };
         await expect(executeMemoryReindex({ vaultPath: vault })).rejects.toThrow(/memory_export/);
         expect(dump()).toBe(before);

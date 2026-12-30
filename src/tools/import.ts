@@ -5,6 +5,7 @@ import { DatabaseManager, getDefaultVaultPath, normalizeRecordId } from '../db.j
 import {
   applyNoteRelations,
   idFromNoteName,
+  NO_RELATIONS,
   type NoteWithRelations,
   readListedRelations,
   saveListedRelations,
@@ -71,6 +72,8 @@ export function readNote(filePath: string): { content: string; mtimeMs: number }
 }
 
 export interface VaultNote {
+  memoryId: string;
+  filePath: string;
   mtimeMs: number;
   /** False if the note says that the memory was replaced. */
   active: boolean;
@@ -79,21 +82,21 @@ export interface VaultNote {
 }
 
 /**
- * Finds the newest readable note of each stored memory in a vault, by memory id. Notes that cannot be
- * read are left out.
+ * Finds the readable notes of stored memories in a vault. If a memory has several, the newest comes last.
  *
  * @param skip File names that are not of interest.
  */
-export function listVaultNotes(vaultDir: string, skip = new Set<string>()): Map<string, VaultNote> {
+export function listVaultNotes(vaultDir: string, skip = new Set<string>()): VaultNote[] {
   const findMemory = DatabaseManager.getInstance().prepare(
     'SELECT id, updated_at FROM main.memory WHERE id IN (?, ?, ?)'
   );
-  const notes: [string, VaultNote][] = [];
+  const notes: VaultNote[] = [];
   for (const file of listMarkdownFiles(vaultDir)) {
     if (skip.has(file)) continue;
+    const filePath = path.join(vaultDir, file);
     let note: ReturnType<typeof readNote> = null;
     try {
-      note = readNote(path.join(vaultDir, file));
+      note = readNote(filePath);
     } catch (_e) {}
     if (!note) continue;
     const { content, mtimeMs } = note;
@@ -107,17 +110,22 @@ export function listVaultNotes(vaultDir: string, skip = new Set<string>()): Map<
     if (!row) continue;
     const isAsExported = Math.abs(mtimeMs - (parsed.exported_at_ms ?? 0)) < MTIME_TOLERANCE_MS;
     const isNewer = mtimeMs > sqliteTimeToMs(row.updated_at) + MTIME_TOLERANCE_MS;
-    const active = parsed.is_active === 1;
-    notes.push([row.id, { mtimeMs, active, hasNewEdit: isNewer && !isAsExported }]);
+    notes.push({
+      memoryId: row.id,
+      filePath,
+      mtimeMs,
+      active: parsed.is_active === 1,
+      hasNewEdit: isNewer && !isAsExported,
+    });
   }
-  return new Map(notes.sort(([, a], [, b]) => byAge(a, b)));
+  return notes.sort(byAge);
 }
 
-/** Moves a note to `.trash/` inside its vault. Sync and reindex only read the vault's top level. */
-function moveNoteToTrash(filePath: string): void {
-  const trashDir = path.join(path.dirname(filePath), '.trash');
+/** Returns where to keep a note in the `.trash/` of its vault, which sync and reindex do not read. */
+export function pathInTrash(vaultDir: string, filePath: string): string {
+  const trashDir = path.join(vaultDir, '.trash');
   fs.mkdirSync(trashDir, { recursive: true });
-  fs.renameSync(filePath, path.join(trashDir, `${Date.now()}-${path.basename(filePath)}`));
+  return path.join(trashDir, `${Date.now()}-${path.basename(filePath)}`);
 }
 
 interface ParsedMemory {
@@ -220,7 +228,7 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
           // A note the user wrote themselves holds more than the memory taken from it, so it stays.
           if (!args.force && parsed.is_exported) {
             if (deletion.is_hard) fs.unlinkSync(filePath);
-            else moveNoteToTrash(filePath);
+            else fs.renameSync(filePath, pathInTrash(exportDir, filePath));
           }
           continue;
         }
@@ -242,7 +250,7 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
         // Without a stored memory, this is a note about something else
         if (row && changed) {
           errors.push(
-            `Skipped ${file}: no memory text found (it must be quoted with "> "), so the stored text was kept.`
+            `Skipped ${file}: no memory text found, so the stored text was kept. In a note of your own, it must be quoted with "> ".`
           );
         }
         continue;
@@ -536,74 +544,56 @@ export function applyPreparedImportBatch(
   return { imported, vectorCount };
 }
 
-function parseMarkdownMemory(content: string): ParsedMemory | null {
+/**
+ * Reads the memory from a note. In the user's own notes, only quoted lines belong to it. A note from
+ * memory_export holds nothing but the memory, so what the user added anywhere in it does as well.
+ */
+export function parseMarkdownMemory(content: string): ParsedMemory | null {
   try {
-    const lines = content.split('\n');
-    let inFrontmatter = false;
     const frontmatter: Record<string, string> = {};
     const textLines: string[] = [];
-    let inText = false;
-    let inRelations = false;
     const relationLines: string[] = [];
-    let inDetails = false;
-    let inJson = false;
     let jsonString = '';
+    let section: 'frontmatter' | 'text' | 'relations' | 'details' | 'json' = 'text';
+    let isNewParagraph = false;
+    const addText = (line: string) => {
+      if (isNewParagraph && textLines.length > 0) textLines.push('');
+      isNewParagraph = false;
+      textLines.push(line);
+    };
 
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i];
-      if (line.trim() === '---') {
-        if (!inFrontmatter && i === 0) {
-          inFrontmatter = true;
-          continue;
-        } else if (inFrontmatter) {
-          inFrontmatter = false;
-          continue;
-        }
-      }
-
-      if (inFrontmatter) {
+    for (const [i, line] of content.split(/\r?\n/).entries()) {
+      if (i === 0 && line.trim() === '---') {
+        section = 'frontmatter';
+      } else if (section === 'frontmatter') {
         const [key, ...valParts] = line.split(':');
-        if (key && valParts.length > 0) {
-          frontmatter[key.trim()] = valParts.join(':').trim();
-        }
-        continue;
-      }
-
-      if (line.startsWith('> ')) {
-        inText = true;
-        textLines.push(line.substring(2));
-        continue;
-      } else if (line === '>') {
-        inText = true;
-        textLines.push('');
-        continue;
-      } else if (inText && line.trim() === '') {
-        textLines.push('');
-      } else if (inText && line.startsWith('## Graph Relations')) {
-        inText = false;
-        while (textLines.length > 0 && textLines[textLines.length - 1] === '') {
-          textLines.pop();
-        }
-      }
-
-      if (line.startsWith('## Graph Relations')) {
-        inRelations = true;
-        continue;
-      }
-
-      if (inRelations && line.startsWith('<details>')) inRelations = false;
-
-      if (inRelations && line.startsWith('- ')) {
+        if (line.trim() === '---') section = 'text';
+        else if (key && valParts.length > 0) frontmatter[key.trim()] = valParts.join(':').trim();
+      } else if (section === 'json') {
+        if (line.startsWith('```')) section = 'details';
+        else jsonString += `${line}\n`;
+      } else if (section === 'details') {
+        if (line.startsWith('```json')) section = 'json';
+        else if (line.startsWith('</details>')) section = 'text';
+      } else if (line.startsWith('<details>')) {
+        section = 'details';
+        isNewParagraph = true;
+      } else if (line.startsWith('## Graph Relations')) {
+        section = 'relations';
+        isNewParagraph = true;
+      } else if (line.startsWith('>')) {
+        addText(line.replace(/^> ?/, ''));
+      } else if (line.trim() === '') {
+        isNewParagraph = true;
+      } else if (section === 'relations' && /^- (⬅️ )?\*\*/.test(line)) {
         relationLines.push(line.trimEnd());
+      } else if (
+        frontmatter.type === 'agent_memory' &&
+        !/^# .* Memory \[.*\]$/.test(line) &&
+        !line.startsWith(NO_RELATIONS)
+      ) {
+        addText(line);
       }
-
-      if (line.startsWith('<details>')) inDetails = true;
-      if (inDetails && line.startsWith('```json')) {
-        inJson = true;
-        continue;
-      }
-      if (inJson && line.startsWith('```')) inJson = false;
-      if (inJson) jsonString += `${line}\n`;
     }
 
     let metadata: any = {};

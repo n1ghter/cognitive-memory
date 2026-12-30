@@ -51,12 +51,47 @@ export function noteFileName(id: string): string {
   return `${noteName(id)}.md`;
 }
 
+/** Stands in the note of a memory without relations. */
+export const NO_RELATIONS = '*No direct relations to other memories.*';
+
 /** Writes a relation the way the note of one of its two memories lists it. */
 export function formatRelation(memoryId: string, relation: RelationKey): string {
   const [source, type, target] = JSON.parse(relation);
   if (source !== memoryId) return `- ⬅️ **${type}** by [[${noteName(source)}]]`;
   if (isExternal(target)) return `- **${type}** ➡️ ${target}`;
   return `- **${type}** ➡️ [[${noteName(target)}]]`;
+}
+
+/**
+ * Returns a function that reads a line from the note of a memory, or returns null if it is not a
+ * relation to a memory or to an external note.
+ *
+ * @param notes The notes that a link may name, if the user gave them other names.
+ */
+export function relationReader(
+  db: Database.Database,
+  notes: { filePath: string; memoryId: string }[]
+): (memoryId: string, line: string) => RelationKey | null {
+  const findMemory = db.prepare('SELECT id FROM main.memory WHERE id IN (?, ?)').pluck();
+  const idByFileName = new Map(
+    notes.map(({ filePath, memoryId }) => [path.basename(filePath, '.md'), memoryId])
+  );
+  const findLinked = (link: string): string | undefined => {
+    const id = idFromNoteName(link.replace(/^Memory_/, ''));
+    return (findMemory.get(id, `memory:${id}`) as string | undefined) ?? idByFileName.get(link);
+  };
+  return (memoryId, line) => {
+    const external = line.match(/^- \*\*(.*?)\*\* ➡️ ((?:obsidian|vault):\/\/\S+)/);
+    if (external) return relationKey(memoryId, external[1], external[2]);
+    const out = line.match(/^- \*\*(.*?)\*\* ➡️ \[\[(.*?)\]\]/);
+    const link = out ?? line.match(/^- ⬅️ \*\*(.*?)\*\* by \[\[(.*?)\]\]/);
+    if (!link) return null;
+    // Obsidian can add a folder, a heading or another text to show: [[folder/note#heading|text]]
+    const other =
+      findLinked(link[2]) ?? findLinked(link[2].replace(/[#|].*/, '').replace(/^.*\//, ''));
+    if (!other) return null;
+    return out ? relationKey(memoryId, link[1], other) : relationKey(other, link[1], memoryId);
+  };
 }
 
 /** Reads what each note listed, by file. Call it before reading the notes themselves. */
@@ -102,27 +137,9 @@ export function applyNoteRelations(
   before: Map<string, ListedRelations>,
   allNotesRead = true
 ): void {
-  const findMemory = db.prepare('SELECT id FROM main.memory WHERE id IN (?, ?)').pluck();
-  const stored = notes.filter(({ memoryId }) => findMemory.get(memoryId, memoryId));
-  const idByFileName = new Map(
-    stored.map(({ filePath, memoryId }) => [path.basename(filePath, '.md'), memoryId])
-  );
-  const findLinked = (link: string): string | undefined => {
-    const id = idFromNoteName(link.replace(/^Memory_/, ''));
-    return (findMemory.get(id, `memory:${id}`) as string | undefined) ?? idByFileName.get(link);
-  };
-  const parseRelation = (memoryId: string, line: string): RelationKey | null => {
-    const external = line.match(/^- \*\*(.*?)\*\* ➡️ ((?:obsidian|vault):\/\/\S+)/);
-    if (external) return relationKey(memoryId, external[1], external[2]);
-    const out = line.match(/^- \*\*(.*?)\*\* ➡️ \[\[(.*?)\]\]/);
-    const link = out ?? line.match(/^- ⬅️ \*\*(.*?)\*\* by \[\[(.*?)\]\]/);
-    if (!link) return null;
-    // Obsidian can add a folder, a heading or another text to show: [[folder/note#heading|text]]
-    const other =
-      findLinked(link[2]) ?? findLinked(link[2].replace(/[#|].*/, '').replace(/^.*\//, ''));
-    if (!other) return null;
-    return out ? relationKey(memoryId, link[1], other) : relationKey(other, link[1], memoryId);
-  };
+  const findMemory = db.prepare('SELECT 1 FROM main.memory WHERE id = ?');
+  const stored = notes.filter(({ memoryId }) => findMemory.get(memoryId));
+  const readRelation = relationReader(db, stored);
 
   const added = new Set<RelationKey>();
   const removed = new Set<RelationKey>();
@@ -146,7 +163,7 @@ export function applyNoteRelations(
       byLine.set(line, [...(byLine.get(line) ?? []), relation]);
     }
     const listed = new Set(
-      relationLines.flatMap((line) => byLine.get(line) ?? parseRelation(memoryId, line) ?? [])
+      relationLines.flatMap((line) => byLine.get(line) ?? readRelation(memoryId, line) ?? [])
     );
 
     let known = new Set<RelationKey>();

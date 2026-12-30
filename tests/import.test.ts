@@ -211,7 +211,7 @@ importance: 0.5
     // We mock String.prototype.split to throw where the note is split into lines
     const originalSplit = String.prototype.split;
     String.prototype.split = function (sep: any): any {
-      if (sep === '\n') {
+      if (String(sep) === String(/\r?\n/)) {
         throw new Error('Fake split error');
       }
       return originalSplit.call(this, sep);
