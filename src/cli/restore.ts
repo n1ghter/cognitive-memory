@@ -1,8 +1,4 @@
-import { DatabaseManager, scopeToSchemas } from '../db.js';
-
-/** Switched off, but neither replaced by another memory nor a link to an external note. */
-const IS_HIDDEN = `is_active = 0 AND valid_until IS NULL AND superseded_by IS NULL
-  AND COALESCE(json_extract(metadata, '$.is_external'), 0) != 1`;
+import { DatabaseManager, IS_HIDDEN, scopeToSchemas } from '../db.js';
 
 interface HiddenMemory {
   id: string;

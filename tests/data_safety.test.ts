@@ -950,6 +950,28 @@ describe('Data safety regressions', () => {
       ).rejects.toThrow(/different databases/);
     });
 
+    it('shows no deleted memories among the neighbours, nor what only they lead to', async () => {
+      const seed = await store('The harbour lamp is green');
+      const deleted = await store('The spare key hangs in the shed');
+      const behind = await store('The shed has a blue door');
+      const linked = await store('The lamp was replaced in May');
+      const relate = (sourceId: string, targetId: string) =>
+        executeMemoryRelate({ sourceId, targetId, relationType: 'related_to' });
+      await relate(seed, deleted);
+      await relate(deleted, behind);
+      await relate(linked, seed);
+      await executeMemoryDelete({ id: deleted });
+
+      const { graph } = await executeMemorySearch({
+        query: 'harbour lamp',
+        limit: 1,
+        includeGraph: true,
+        graphDepth: 2,
+      });
+      expect(graph?.neighbors.map(({ id }) => id)).toEqual([linked]);
+      expect(graph?.edges).toHaveLength(1);
+    });
+
     it('rejects nonexistent sourceId or targetId without inserting dangling edges or placeholders', async () => {
       const existing = await store('Existing memory node');
       const db = DatabaseManager.getInstance();

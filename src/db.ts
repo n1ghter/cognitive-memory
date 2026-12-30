@@ -35,6 +35,13 @@ export type MemoryScope = 'local' | 'global' | 'all';
 export type VectorSchema = 'main' | 'global';
 
 /**
+ * SQL condition for a memory that is switched off: deleted without `hard`, faded in version 2.0.0 or
+ * left without its note. Replaced memories are history, and links to external notes no memories.
+ */
+export const IS_HIDDEN = `is_active = 0 AND valid_until IS NULL AND superseded_by IS NULL
+  AND COALESCE(json_extract(metadata, '$.is_external'), 0) != 1`;
+
+/**
  * Maps a memory scope to the SQLite schema names it covers.
  *
  * @param scope The requested scope. Defaults to `local`.

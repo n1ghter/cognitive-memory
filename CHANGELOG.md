@@ -15,6 +15,7 @@ All notable changes to this project will be documented in this file.
 - **`memory_reindex` keeps memories that are switched off:** It erased memories that were deleted without `hard`, or that version 2.0.0 had let fade, although nothing else held their text.
 - **Hard delete no longer breaks the next store:** The vector is purged with its memory; orphaned vectors from earlier versions are cleaned up when their rowid is reused.
 - **Global memories can be deleted and related:** `memory_delete` and `memory_relate` find the memory in either database; relating memories across databases fails with a clear error.
+- **A search with `includeGraph` shows no deleted memories:** It returned the text of deleted memories that were related to a result, and what only they led to.
 - **`supersedes` no longer fails silently:** An unknown ID is rejected before anything is stored, a memory in the other database can be superseded, and it also works when the new text already exists.
 - **Replacing a replaced fact leaves one active fact:** If two agents replaced the same memory, or one agent used an old ID, both new facts stayed active and contradicted each other. `supersedes` now replaces the current fact of that chain, and `superseded_id` names it.
 - **A corrected global fact stays global:** A fact that replaced a global one was stored in the current project unless the agent asked for `scope: "global"`, so all other projects lost it. It now goes to the database of the fact it replaces, and a local memory can no longer replace a global one.
