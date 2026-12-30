@@ -764,9 +764,10 @@ const GAIN_WITHOUT_VECTOR = 0.6;
 const MIN_POSSIBLE_ANSWERS = 3;
 
 /**
- * Two real texts score at least this much with the models of the evals. Anything lower means that
- * the vector does not describe the text: it is random, or comes from another model. A few models
- * place unrelated texts lower, so this check has to go once vectors carry the name of their model.
+ * Real texts rarely score lower than this: 1% of the pairs in the evals with `qwen3-embedding:0.6b`,
+ * none with 8B. A lower value usually means that the vector does not describe the text, because it
+ * is random or comes from another model. If that is true of most memories, search falls back to the
+ * plain `threshold`. A few models also place up to half of the unrelated texts lower.
  */
 export const MIN_COMPARABLE_SIMILARITY = 0.05;
 

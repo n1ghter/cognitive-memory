@@ -55,7 +55,7 @@ Before and after, with the default settings of `memory_search`, on the held-out 
 - **Larger databases:** With 300 unrelated sentences added to the tuning memories, `qwen3-embedding:8b` finds 92% of the Russian answers (before: 83%) and 98% of the English ones (before: 94%). Of its results, 59% and 50% are relevant (before: 56% and 38%). With 1,000 sentences, `qwen3-embedding:0.6b` finds 84% (before: 66%) and 93% (before: 90%).
 - **More languages:** With the tuning questions translated into Arabic, Hindi, Korean, Thai and Turkish, search without a model finds 67% to 73% of the answers (before: 40% to 73%). These texts are not part of the evals.
 - **Limits of the word rule:** It joins some unrelated words (`contract` and `contrast`) and misses forms whose beginning changes (German `laufen` and `lief`). Memories that share only the beginning of a word are read past, up to 400,000 characters of text.
-- **Few vectors:** With three or fewer comparable vectors there is no background, and the old rule applies: a similarity of at least `threshold`, or a confident word match.
+- **Few vectors:** With three or fewer comparable vectors there is no background, and the old rule applies: a similarity of at least `threshold`, or a confident word match. The same happens if most similarities are below `0.05`, as with vectors of another model. A few models also place up to half of the unrelated texts that low, so they need a better check before they can be recommended.
 - **Results** carry `relevance` instead of `rrf_score`.
 
 ## Verification
