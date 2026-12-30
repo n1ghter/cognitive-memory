@@ -927,9 +927,22 @@ describe('Data safety regressions', () => {
     });
 
     it('supersedes a memory held in the other database', async () => {
+      const old = await store('Port is 9000');
+      const next = await store('Port is 9100', { supersedes: old, scope: 'global' });
+      expect(row(old)).toMatchObject({ is_active: 0, superseded_by: next });
+    });
+
+    it('keeps a corrected fact in all projects that knew it', async () => {
       const old = await store('Answer briefly', { scope: 'global' });
-      const next = await store('Answer in detail', { supersedes: old });
-      expect(row(old, 'global')).toMatchObject({ is_active: 0, superseded_by: next });
+      await expect(store('Answer in detail', { supersedes: old, scope: 'local' })).rejects.toThrow(
+        /all projects.*Nothing was stored/
+      );
+      expect(row(old, 'global').is_active).toBe(1);
+
+      const { record } = await executeMemoryStore({ text: 'Answer in detail', supersedes: old });
+      expect(record.scope).toBe('global');
+      expect(row(old, 'global')).toMatchObject({ is_active: 0, superseded_by: record.id });
+      expect(row(record.id, 'global').is_active).toBe(1);
     });
 
     it('still supersedes when the new text already exists', async () => {
@@ -953,12 +966,12 @@ describe('Data safety regressions', () => {
       expect(superseded_id).toBe(third);
       expect(row(first)).toMatchObject({ is_active: 0, superseded_by: second });
       expect(row(second, 'global')).toMatchObject({ is_active: 0, superseded_by: third });
-      expect(row(third)).toMatchObject({ is_active: 0, superseded_by: record.id });
+      expect(row(third, 'global')).toMatchObject({ is_active: 0, superseded_by: record.id });
 
       // Storing the current fact again replaces nothing
       const again = await executeMemoryStore({ text: 'Port is 9300', supersedes: first });
       expect(again.superseded_id).toBeNull();
-      expect(row(record.id).is_active).toBe(1);
+      expect(row(record.id, 'global').is_active).toBe(1);
     });
 
     it('accepts a chain without an active end', async () => {

@@ -168,8 +168,9 @@ export function createMcpServer(): McpServer {
       scope: z
         .enum(['local', 'global'])
         .optional()
-        .default('local')
-        .describe('Where to store the memory: local project or global user-wide'),
+        .describe(
+          'Which projects know the memory: local (this one) or global (all). Default: the same as the memory in supersedes, otherwise local'
+        ),
       profile: z
         .enum(['user', 'working', 'agent_core'])
         .optional()

@@ -72,7 +72,7 @@ export interface StoreArgs {
    */
   importance?: number;
   /**
-   * Database to store into: `local` (default) or `global`.
+   * Database to store into: `local` or `global`. Defaults to where the replaced memory is, else `local`.
    */
   scope?: Exclude<MemoryScope, 'all'>;
   /**
@@ -113,6 +113,12 @@ function markSuperseded(
   newId: string,
   newSchema: VectorSchema
 ): void {
+  if (old.schema === 'global' && newSchema === 'main') {
+    throw new Error(
+      `'${old.id}' holds for all projects, and a local memory cannot replace it: the other projects would lose it. ` +
+        'Nothing was stored. Leave out scope to correct it everywhere, or leave out supersedes to add an exception for this project.'
+    );
+  }
   const db = DatabaseManager.getInstance();
   db.prepare(`
     UPDATE ${old.schema}.memory
@@ -139,12 +145,12 @@ function markSuperseded(
  * @returns A promise that resolves with an object containing a success flag and a stored record.
  */
 export async function executeMemoryStore(args: StoreArgs) {
-  const { text, metadata = {}, importance = 0.5, scope = 'local', profile, supersedes } = args;
+  const { text, metadata = {}, importance = 0.5, profile, supersedes } = args;
 
   if (!text || typeof text !== 'string') {
     throw new Error('Invalid input: "text" must be a non-empty string');
   }
-  if (scope !== 'local' && scope !== 'global') {
+  if (args.scope && args.scope !== 'local' && args.scope !== 'global') {
     throw new Error('Invalid input: "scope" must be "local" or "global"');
   }
 
@@ -157,7 +163,6 @@ export async function executeMemoryStore(args: StoreArgs) {
     throw new Error(`Invalid metadata schema: ${err.message}`);
   }
 
-  const [schema] = scopeToSchemas(scope);
   const cleanText = text.trim();
   const db = DatabaseManager.getInstance();
 
@@ -167,6 +172,10 @@ export async function executeMemoryStore(args: StoreArgs) {
       `Cannot supersede '${supersedes}': no memory with this ID exists. Nothing was stored.`
     );
   }
+  // Everyone who knew the replaced fact has to learn the new one
+  const scope =
+    args.scope ?? (named && findCurrentVersion(named).schema === 'global' ? 'global' : 'local');
+  const [schema] = scopeToSchemas(scope);
 
   // Deduplicate exact content match within the same schema + profile (bypassed during consolidation)
   const isConsolidation = Boolean(normalizedMetadata.consolidated_from);
