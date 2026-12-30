@@ -69,6 +69,8 @@ function runPnpm(args, env) {
     encoding: 'utf8',
     env,
     stdio: verbose ? 'inherit' : 'pipe',
+    // The default of 1 MB would stop a step that prints more
+    maxBuffer: 256 * 1024 * 1024,
   };
 
   if (process.platform === 'win32') {
@@ -139,7 +141,8 @@ for (const step of steps) {
   const elapsedSec = ((Date.now() - stepStart) / 1000).toFixed(1);
 
   if (result.error || result.status !== 0) {
-    const exitCode = result.status ?? 1;
+    // A step that Node had to stop can still report status 0
+    const exitCode = result.status || 1;
     console.error(`[FAIL] ${step.name} (exit ${exitCode}, ${elapsedSec}s)`);
     if (result.error) {
       console.error(result.error.message);

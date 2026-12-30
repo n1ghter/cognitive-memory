@@ -28,6 +28,7 @@ All notable changes to this project will be documented in this file.
 - **An interrupted first sync loses no relations:** If a sync stops after it stored new notes but before it got to their relations, the next one takes them over.
 - **Export no longer wins over an edit in a renamed note:** It used to write a second, newer copy of the memory before the edit was synced. It now waits for the next sync.
 - **Sync refuses to deactivate most of a vault:** If more than half of the exported notes are missing, sync reports it and changes nothing, instead of only when all of them are gone.
+- **`pnpm verify` no longer hides a failed step (`#171`):** A step with more than 1 MB of output was stopped and reported as failed, but the command still ended with exit code 0, so a release would have gone on.
 
 ### Security
 
