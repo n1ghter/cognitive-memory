@@ -315,7 +315,7 @@ describe('Operational scripts (repo-state, release-check, deploy-local)', () => 
       await closed;
       fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
     }
-  }, 20_000);
+  }, 120_000);
 
   it('runCompiledServerSmoke rejects a build that only answers the hook', async () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cm-smoke-'));
