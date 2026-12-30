@@ -69,6 +69,16 @@ describe('Memory Consolidate', () => {
     expect(await executeMemoryConsolidate({ suggest: false })).not.toHaveProperty('suggestions');
   });
 
+  it('lets other calls run while it compares vectors', async () => {
+    await executeMemoryStore({ text: 'The user keeps two cats' });
+    let isServed = false;
+    setImmediate(() => {
+      isServed = true;
+    });
+    await executeMemoryConsolidate();
+    expect(isServed).toBe(true);
+  });
+
   it('should skip already processed memories to hit line 157 and 170', async () => {
     // We need 4 identical memories so that:
     // memA (0) merges with memB (1) -> processedIds = {0, 1}
