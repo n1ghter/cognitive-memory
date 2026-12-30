@@ -316,18 +316,23 @@ describe('CLI Scripts', () => {
   const distIndex = path.resolve(import.meta.dirname, '..', 'dist', 'index.js');
   const hasDist = process.env.REQUIRE_DIST_E2E === '1' || fs.existsSync(distIndex);
   describe.runIf(hasDist)('the compiled program', () => {
-    /** Runs the compiled program in an empty folder until it ends by itself. */
-    async function run(args: string[], port = '') {
-      const proc = spawn(process.execPath, [distIndex, ...args], {
+    /** Starts the compiled program in an empty folder. */
+    function start(args: string[], env: Record<string, string>) {
+      return spawn(process.execPath, [distIndex, ...args], {
         cwd: tmpDir,
-        timeout: 4000,
+        timeout: 20_000,
         env: {
           ...process.env,
-          PORT: port,
           MEMORY_DB_PATH: ':memory:',
           MEMORY_GLOBAL_DB_PATH: ':memory:',
+          ...env,
         },
       });
+    }
+
+    /** Runs the compiled program until it ends by itself. */
+    async function run(args: string[], port = '') {
+      const proc = start(args, { PORT: port });
       let output = '';
       for (const stream of [proc.stdout, proc.stderr]) {
         stream.on('data', (chunk) => {
@@ -368,6 +373,32 @@ describe('CLI Scripts', () => {
       expect(output).toContain('EADDRINUSE');
       expect(output).not.toMatch(/listening on|running at/);
       expect(code).toBe(1);
+    });
+
+    it('ends with its client, also if it has to write to the log after that', async () => {
+      const server = start([], { NODE_ENV: '', OLLAMA_URL: 'http://127.0.0.1:9' });
+      server.stderr.destroy();
+      server.stdout.resume();
+      const messages = [
+        {
+          method: 'initialize',
+          params: {
+            protocolVersion: '2025-06-18',
+            capabilities: {},
+            clientInfo: { name: 'test', version: '1' },
+          },
+        },
+        // Without Ollama, each of them writes a warning
+        ...['One', 'Two', 'Three'].map((text) => ({
+          method: 'tools/call',
+          params: { name: 'memory_store', arguments: { text } },
+        })),
+      ];
+      server.stdin.end(
+        messages.map((m, id) => `${JSON.stringify({ jsonrpc: '2.0', id, ...m })}\n`).join('')
+      );
+      const [code] = await once(server, 'close');
+      expect(code).toBe(0);
     });
 
     it('restore lists hidden memories and says when an id is wrong', async () => {

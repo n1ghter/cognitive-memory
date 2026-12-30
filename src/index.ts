@@ -527,6 +527,10 @@ async function bootstrapHttp() {
   }
 }
 
+// Whatever started the server reads its log. When that is gone, every message fails. Without this,
+// the failure was reported with another message, and the server did nothing else any more
+process.stderr.on('error', () => {});
+
 // Global exception shielding
 process.on('uncaughtException', (err: any) => {
   console.error('[Critical Uncaught Exception]:', err);
