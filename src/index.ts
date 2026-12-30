@@ -420,7 +420,7 @@ export function createMcpServer(): McpServer {
 
   server.tool(
     'memory_clear_all',
-    'NUCLEAR OPTION: Completely wipe all memories, vectors, and graph edges from the database. Cannot be undone.',
+    'NUCLEAR OPTION: Erase all memories of this project from the database, with their vectors and relations. Cannot be undone. Markdown notes stay, and the next memory_sync reads them again.',
     {
       confirm: z
         .boolean()

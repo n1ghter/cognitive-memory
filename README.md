@@ -116,7 +116,7 @@ By default `--sse` binds strictly to `127.0.0.1:3000`. Binding to a non-loopback
 | `memory_consolidate` | "Auto Dream" merging of identical memories, never age-based removal; similar pairs are only suggested.                                                                                                        |
 | `memory_delete`      | Switch off a specific memory, local or global (default, `cognitive-memory restore <id>` undoes it), or erase it (`hard: true`).                                                                                                                                                       |
 | `memory_check_refs`  | Report which notes that a memory points to (`metadata.ref`) have changed or disappeared since. |
-| `memory_clear_all`   | Wipe all local memories, vectors, and edges (`confirm: true` required).                                                                                                                                             |
+| `memory_clear_all`   | Wipe all local memories, vectors, and edges (`confirm: true` required). Markdown notes stay, and the next `memory_sync` reads them again.                                                                                                                                             |
 
 ---
 
