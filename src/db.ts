@@ -238,6 +238,7 @@ export class DatabaseManager {
 
       CREATE TABLE IF NOT EXISTS ${schemaName}.vault_note (
         path TEXT PRIMARY KEY,
+        memory_id TEXT,
         exported_at INTEGER,
         relations TEXT NOT NULL
       );
@@ -266,6 +267,7 @@ export class DatabaseManager {
       `ALTER TABLE ${schemaName}.memory ADD COLUMN superseded_by TEXT`,
       `ALTER TABLE ${schemaName}.edges ADD COLUMN is_external INTEGER DEFAULT 0`,
       `ALTER TABLE ${schemaName}.deleted_memory ADD COLUMN is_hard INTEGER DEFAULT 0`,
+      `ALTER TABLE ${schemaName}.vault_note ADD COLUMN memory_id TEXT`,
     ]) {
       try {
         db.exec(ddl);

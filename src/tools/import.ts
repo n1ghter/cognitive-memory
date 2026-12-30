@@ -4,6 +4,7 @@ import { EmbeddingCache } from '../cache.js';
 import { DatabaseManager, getDefaultVaultPath, normalizeRecordId } from '../db.js';
 import {
   applyNoteRelations,
+  findListed,
   idFromNoteName,
   NO_RELATIONS,
   type NoteWithRelations,
@@ -29,15 +30,89 @@ function sqliteTimeToMs(value: string | null | undefined): number {
 
 /** Resolves the memory id of a note from its frontmatter, falling back to its file name. */
 function resolveNoteId(file: string, parsed: ParsedMemory | null): string | null {
-  return parsed?.id || idFromNoteName(file.match(/^Memory_(.+)\.md$/)?.[1] ?? '') || null;
+  const name = path.basename(file).match(/^Memory_(.+)\.md$/)?.[1] ?? '';
+  return parsed?.id || idFromNoteName(name) || null;
 }
 
-/** Lists regular `.md` files in a vault directory (ignoring `.md` subdirectories). */
-function listMarkdownFiles(dir: string): string[] {
-  return fs
-    .readdirSync(dir, { withFileTypes: true })
-    .filter((entry) => entry.isFile() && entry.name.endsWith('.md'))
-    .map((entry) => entry.name);
+/**
+ * Which notes to look for in the folders of a vault. These can hold thousands of notes about other
+ * things: `named` only finds notes with the name of an export and those that the server knows.
+ */
+export type FolderSearch = 'none' | 'named' | 'all';
+
+/** What an earlier sync or export has saved about notes, by file. */
+type KnownNotes = Pick<Map<string, unknown>, 'has'>;
+
+/** Hidden and system folders, which hold no notes and can often not be read. */
+const SKIPPED_FOLDERS = /^[.$]|^(node_modules|lost\+found|System Volume Information)$/;
+
+/**
+ * Lists the `.md` files of a vault that can be notes of memories, relative to it, and the folders that
+ * could not be read. Links are only listed, not followed.
+ */
+function listMarkdownFiles(
+  vaultDir: string,
+  search: FolderSearch,
+  known: KnownNotes
+): { files: string[]; unreadable: string[]; links: string[] } {
+  const files: string[] = [];
+  const unreadable: string[] = [];
+  const links: string[] = [];
+  const readFolder = (folder: string): void => {
+    const entries = fs
+      .readdirSync(path.join(vaultDir, folder), { withFileTypes: true })
+      .map((entry) => {
+        const file = path.join(folder, entry.name);
+        // Windows can list the files of a cloud folder as links, although they are none
+        const type = entry.isSymbolicLink()
+          ? fs.lstatSync(path.join(vaultDir, file), { throwIfNoEntry: false })
+          : entry;
+        // Reading it tells what became of a file that is gone by now
+        const isFile = type?.isFile() ?? true;
+        if (type?.isSymbolicLink() && !SKIPPED_FOLDERS.test(entry.name)) links.push(file);
+        return { name: entry.name, file, isFile, isFolder: type?.isDirectory() ?? false };
+      });
+    for (const { name, file, isFile } of entries) {
+      if (!isFile || !name.endsWith('.md')) continue;
+      const isNamed = name.startsWith('Memory_') || known.has(path.join(vaultDir, file));
+      if (!folder || search === 'all' || isNamed) files.push(file);
+    }
+    if (search === 'none') return;
+    for (const { name, file: subfolder, isFolder } of entries) {
+      if (!isFolder || SKIPPED_FOLDERS.test(name)) continue;
+      // The notes of another project
+      if (fs.existsSync(path.join(vaultDir, subfolder, '.sync_state.json'))) continue;
+      try {
+        readFolder(subfolder);
+      } catch (_e) {
+        unreadable.push(subfolder);
+      }
+    }
+  };
+  readFolder('');
+  return { files, unreadable, links };
+}
+
+/** True if a link leads to a note or a folder, also if that is on a drive that is not there now. */
+function mayLeadToNotes(link: string): boolean {
+  try {
+    return link.endsWith('.md') || fs.statSync(link).isDirectory();
+  } catch (_e) {
+    return true;
+  }
+}
+
+/** In the folders of a vault, only exported notes belong to a memory. */
+function isOtherNote(file: string, parsed: ParsedMemory | null): boolean {
+  return path.dirname(file) !== '.' && !parsed?.is_exported;
+}
+
+/** Returns the memories that had a note after the last export, or null if the vault does not say. */
+export function readExportedIds(vaultDir: string): string[] | null {
+  const syncStatePath = path.join(vaultDir, '.sync_state.json');
+  if (!fs.existsSync(syncStatePath)) return null;
+  const syncState = JSON.parse(fs.readFileSync(syncStatePath, 'utf-8'));
+  return Array.isArray(syncState.exported_ids) ? syncState.exported_ids : null;
 }
 
 interface StoredMemory {
@@ -75,6 +150,8 @@ export interface VaultNote {
   memoryId: string;
   filePath: string;
   mtimeMs: number;
+  /** False for the user's own notes, which the server never changes. */
+  isExported: boolean;
   /** False if the note says that the memory was replaced. */
   active: boolean;
   /** True if the user changed the note and the database does not have that change yet. */
@@ -84,14 +161,19 @@ export interface VaultNote {
 /**
  * Finds the readable notes of stored memories in a vault. If a memory has several, the newest comes last.
  *
- * @param skip File names that are not of interest.
+ * @param skip Files that are not of interest.
  */
-export function listVaultNotes(vaultDir: string, skip = new Set<string>()): VaultNote[] {
+export function listVaultNotes(
+  vaultDir: string,
+  search: FolderSearch,
+  known: KnownNotes,
+  skip = new Set<string>()
+): VaultNote[] {
   const findMemory = DatabaseManager.getInstance().prepare(
     'SELECT id, updated_at FROM main.memory WHERE id IN (?, ?, ?)'
   );
   const notes: VaultNote[] = [];
-  for (const file of listMarkdownFiles(vaultDir)) {
+  for (const file of listMarkdownFiles(vaultDir, search, known).files) {
     if (skip.has(file)) continue;
     const filePath = path.join(vaultDir, file);
     let note: ReturnType<typeof readNote> = null;
@@ -102,7 +184,7 @@ export function listVaultNotes(vaultDir: string, skip = new Set<string>()): Vaul
     const { content, mtimeMs } = note;
     const parsed = parseMarkdownMemory(content);
     const id = resolveNoteId(file, parsed);
-    if (!id || !parsed?.text) continue;
+    if (!id || !parsed?.text || isOtherNote(file, parsed)) continue;
     const bareId = normalizeRecordId(id);
     const row = findMemory.get(id, bareId, `memory:${bareId}`) as
       | { id: string; updated_at: string | null }
@@ -114,6 +196,7 @@ export function listVaultNotes(vaultDir: string, skip = new Set<string>()): Vaul
       memoryId: row.id,
       filePath,
       mtimeMs,
+      isExported: parsed.is_exported,
       active: parsed.is_active === 1,
       hasNewEdit: isNewer && !isAsExported,
     });
@@ -125,7 +208,11 @@ export function listVaultNotes(vaultDir: string, skip = new Set<string>()): Vaul
 export function pathInTrash(vaultDir: string, filePath: string): string {
   const trashDir = path.join(vaultDir, '.trash');
   fs.mkdirSync(trashDir, { recursive: true });
-  return path.join(trashDir, `${Date.now()}-${path.basename(filePath)}`);
+  const inTrash = (time: number) => path.join(trashDir, `${time}-${path.basename(filePath)}`);
+  let time = Date.now();
+  // Notes from two folders can have the same name
+  while (fs.existsSync(inTrash(time))) time++;
+  return inTrash(time);
 }
 
 interface ParsedMemory {
@@ -166,20 +253,15 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
 
   // Read before the notes are listed: another server may export a memory in between, and its note
   // would be in the state but not in the list, like one that the user deleted
-  const syncStatePath = path.join(exportDir, '.sync_state.json');
   let exportedIds: string[] = [];
-  if (!args.force && fs.existsSync(syncStatePath)) {
-    try {
-      const syncState = JSON.parse(fs.readFileSync(syncStatePath, 'utf-8'));
-      if (Array.isArray(syncState.exported_ids)) exportedIds = syncState.exported_ids;
-    } catch (_e) {
-      errors.push('Failed to process .sync_state.json for deletions');
-    }
+  try {
+    if (!args.force) exportedIds = readExportedIds(exportDir) ?? [];
+  } catch (_e) {
+    errors.push('Failed to process .sync_state.json for deletions');
   }
 
   // Read before the notes as well: what is exported in between then counts as new, not as removed
-  const listedBefore = readListedRelations(db);
-  const files = listMarkdownFiles(exportDir);
+  const listedBefore = readListedRelations(db, exportDir);
   /** Notes that may belong to a memory that seems to have none. */
   let unknownNotes = 0;
 
@@ -187,7 +269,9 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
     'SELECT id, updated_at, is_active, superseded_by FROM memory WHERE id IN (?, ?)'
   );
 
-  const validIdsOnDisk = new Set<string>();
+  const filesRead = new Set<string>();
+  const links = new Set<string>();
+  const idsOnDisk = new Set<string>();
   const parsedFiles: Array<{
     file: string;
     mtimeMs: number;
@@ -199,21 +283,38 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
   const notes: NoteWithRelations[] = [];
 
   // Phase 1: Parse and collect all valid IDs
-  for (const file of files) {
+  const readNotes = (search: FolderSearch): void => {
+    const {
+      files,
+      unreadable,
+      links: linksHere,
+    } = listMarkdownFiles(exportDir, search, listedBefore);
+    for (const folder of unreadable) {
+      unknownNotes++;
+      errors.push(`Could not read the folder ${folder}`);
+    }
+    for (const link of linksHere) links.add(link);
+    for (const file of files) {
+      if (!filesRead.has(file)) readFile(file);
+      filesRead.add(file);
+    }
+  };
+  const readFile = (file: string): void => {
     try {
       const filePath = path.join(exportDir, file);
       const note = readNote(filePath);
       if (!note) {
         unknownNotes++;
-        continue;
+        return;
       }
       const { content, mtimeMs } = note;
       const parsed = parseMarkdownMemory(content);
 
       const shortId = resolveNoteId(file, parsed);
-      if (!shortId || !parsed) continue;
+      if (!shortId || !parsed || isOtherNote(file, parsed)) return;
 
       const fullId = shortId.includes(':') ? shortId : `memory:${shortId}`;
+      idsOnDisk.add(shortId).add(fullId);
 
       // Read before its deletion, so that one in between is noticed here or when the note is imported
       const row = findStored.get(shortId, fullId) as StoredMemory | undefined;
@@ -230,17 +331,10 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
             if (deletion.is_hard) fs.unlinkSync(filePath);
             else fs.renameSync(filePath, pathInTrash(exportDir, filePath));
           }
-          continue;
+          return;
         }
         // Edited after the deletion: the user wants it back
         db.prepare('DELETE FROM deleted_memory WHERE id = ? OR id = ?').run(shortId, fullId);
-      }
-
-      validIdsOnDisk.add(fullId);
-      validIdsOnDisk.add(shortId);
-
-      if (row?.id) {
-        validIdsOnDisk.add(row.id);
       }
 
       const changed =
@@ -253,7 +347,7 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
             `Skipped ${file}: no memory text found, so the stored text was kept. In a note of your own, it must be quoted with "> ".`
           );
         }
-        continue;
+        return;
       }
 
       const storedId = row?.id ?? fullId;
@@ -270,7 +364,11 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
       unknownNotes++;
       errors.push(`Error processing ${file}: ${err.message}`);
     }
-  }
+  };
+  readNotes(args.force ? 'all' : 'named');
+  // The user may have renamed a note and moved it to a folder
+  const isMissing = (id: string) => !idsOnDisk.has(id);
+  if (unknownNotes === 0 && exportedIds.some(isMissing)) readNotes('all');
 
   // Deletion Handling via Sync State (skipped during full force reindex)
   // Memories removed with memory_delete are expected to have no note
@@ -279,13 +377,17 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
     const shortId = normalizeRecordId(id);
     return !isDeleted.get(shortId, shortId.includes(':') ? shortId : `memory:${shortId}`);
   });
-  const missing = expected.filter((id) => !validIdsOnDisk.has(id));
+  const missing = expected.filter(isMissing);
+  // The user may have moved a folder to another place and linked it
+  const link =
+    missing.length > 0 && [...links].find((file) => mayLeadToNotes(path.join(exportDir, file)));
   if (unknownNotes > 0) {
     // A memory may seem to have no note because it is locked, not downloaded or being renamed
-  } else if (missing.length * 2 > expected.length) {
+  } else if (link || missing.length * 2 > expected.length) {
     // More likely a failed copy or a wrong folder than a decision about each of them
     errors.push(
       `${missing.length === expected.length ? 'All' : `${missing.length} of`} ${expected.length} previously exported notes are missing from the vault, so no memory was deactivated. ` +
+        (link ? `They may be behind the link ${link}, which is not followed. ` : '') +
         'Use memory_delete to remove memories on purpose.'
     );
   } else {
@@ -354,8 +456,9 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
         // Embedding can take minutes. If the sync is stopped before it gets to the relations, the next
         // one must still find them new, not already taken over
         const filePath = path.join(exportDir, file);
-        if (!rowExists || !listedBefore.has(filePath)) {
-          const nothingYet = { exportedAt: parsed.exported_at_ms, relations: new Set<string>() };
+        const version = { filePath, memoryId: fullId, exportedAt: parsed.exported_at_ms };
+        if (!rowExists || !findListed(listedBefore, version)) {
+          const nothingYet = { ...version, relations: new Set<string>() };
           saveListedRelations(db, new Map([[filePath, nothingYet]]));
         }
         // A new row can reuse the rowid of a purged one; drop whatever vector is left there
@@ -423,7 +526,8 @@ export async function prepareReindexImport(
   replacedIds: Set<string>
 ): Promise<PreparedImportItem[]> {
   const db = DatabaseManager.getInstance();
-  const files = listMarkdownFiles(vaultDir);
+  const { files, unreadable } = listMarkdownFiles(vaultDir, 'all', new Set());
+  if (unreadable.length > 0) throw new Error(`Could not read the folder ${unreadable[0]}`);
   const provider = getEmbeddingProvider();
   const items: PreparedImportItem[] = [];
 
@@ -438,7 +542,7 @@ export async function prepareReindexImport(
     }
     const shortId = resolveNoteId(file, parsed);
     // A note without quoted text holds no memory; the caller has already counted it as missing
-    if (!shortId || !parsed.text.trim()) {
+    if (!shortId || !parsed.text.trim() || isOtherNote(file, parsed)) {
       continue;
     }
 

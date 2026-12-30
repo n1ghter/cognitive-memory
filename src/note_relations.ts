@@ -4,9 +4,16 @@ import { normalizeRecordId } from './db.js';
 
 /** What a note listed when the server last read or wrote it. */
 export interface ListedRelations {
+  memoryId: string;
   /** The export the note comes from (`updated_at` in its frontmatter), null for the user's own notes. */
   exportedAt: number | null;
   relations: Set<RelationKey>;
+}
+
+/** A note in the vault, wherever the user has put it. */
+interface NoteOfMemory {
+  filePath: string;
+  memoryId: string;
 }
 
 export interface NoteWithRelations {
@@ -54,55 +61,166 @@ export function noteFileName(id: string): string {
 /** Stands in the note of a memory without relations. */
 export const NO_RELATIONS = '*No direct relations to other memories.*';
 
-/** Writes a relation the way the note of one of its two memories lists it. */
-export function formatRelation(memoryId: string, relation: RelationKey): string {
+/**
+ * Writes a relation the way the note of one of its two memories lists it.
+ *
+ * @param nameOf The name of the other memory's note, which the user can change.
+ */
+export function formatRelation(
+  memoryId: string,
+  relation: RelationKey,
+  nameOf: (id: string) => string = noteName
+): string {
   const [source, type, target] = JSON.parse(relation);
-  if (source !== memoryId) return `- ⬅️ **${type}** by [[${noteName(source)}]]`;
+  if (source !== memoryId) return `- ⬅️ **${type}** by [[${nameOf(source)}]]`;
   if (isExternal(target)) return `- **${type}** ➡️ ${target}`;
-  return `- **${type}** ➡️ [[${noteName(target)}]]`;
+  return `- **${type}** ➡️ [[${nameOf(target)}]]`;
+}
+
+/** Links do not care about case, and macOS can store an accent as a character of its own. */
+function linkKey(link: string): string {
+  return link.normalize().toLowerCase();
+}
+
+/** True if the user gave the note another name than the export did. */
+export function isRenamed({ filePath, memoryId }: NoteOfMemory): boolean {
+  return path.basename(filePath) !== noteFileName(memoryId);
 }
 
 /**
- * Returns a function that reads a line from the note of a memory, or returns null if it is not a
- * relation to a memory or to an external note.
+ * Returns a function that tells how to link to the note of a memory.
  *
- * @param notes The notes that a link may name, if the user gave them other names.
+ * @param renamed The renamed notes, one for each memory.
+ */
+export function noteLinker(
+  vaultDir: string,
+  renamed: NoteOfMemory[]
+): (memoryId: string) => string {
+  const nameOf = (filePath: string) => path.basename(filePath, '.md');
+  const sameName = new Map<string, number>();
+  for (const { filePath } of renamed) {
+    const name = linkKey(nameOf(filePath));
+    sameName.set(name, (sameName.get(name) ?? 0) + 1);
+  }
+  const links = new Map<string, string>();
+  for (const { filePath, memoryId } of renamed) {
+    let link = nameOf(filePath);
+    // Two folders can hold notes of the same name
+    if (sameName.get(linkKey(link)) !== 1) {
+      link = path.join(path.relative(vaultDir, path.dirname(filePath)), link);
+    }
+    // These characters mean something else in a link
+    if (!/[#^[\]|]/.test(link)) links.set(memoryId, link.split(path.sep).join('/'));
+  }
+  return (memoryId) => links.get(memoryId) ?? noteName(memoryId);
+}
+
+/**
+ * Returns a function that reads the relation lines in the note of a memory: for each line its
+ * relations, or none if it leads to no memory and no external note.
+ *
+ * The name in a link can fit several notes, because names repeat in other folders, and because links
+ * keep the old name of a note that was renamed outside of Obsidian. It then means the note that has the
+ * name now, unless a known relation would seem to be removed.
+ *
+ * @param notes The notes in the vault.
+ * @param before What they listed before, which includes notes that have another name now.
  */
 export function relationReader(
   db: Database.Database,
-  notes: { filePath: string; memoryId: string }[]
-): (memoryId: string, line: string) => RelationKey | null {
+  notes: NoteOfMemory[],
+  before: Map<string, ListedRelations>
+): (memoryId: string, lines: string[], known: Set<RelationKey>) => RelationKey[][] {
+  const formerNotes = [...before].map(([filePath, { memoryId }]) => ({ filePath, memoryId }));
+  const notesByName = new Map<string, NoteOfMemory[]>();
+  for (const { filePath, memoryId } of [...notes, ...formerNotes.reverse()]) {
+    const file = linkKey(filePath.split(path.sep).join('/'));
+    const name = path.posix.basename(file, '.md');
+    const sameName = notesByName.get(name) ?? [];
+    notesByName.set(name, sameName);
+    sameName.push({ filePath: file, memoryId });
+  }
+
   const findMemory = db.prepare('SELECT id FROM main.memory WHERE id IN (?, ?)').pluck();
-  const idByFileName = new Map(
-    notes.map(({ filePath, memoryId }) => [path.basename(filePath, '.md'), memoryId])
-  );
-  const findLinked = (link: string): string | undefined => {
+  const findLinked = (link: string): string[] => {
     const id = idFromNoteName(link.replace(/^Memory_/, ''));
-    return (findMemory.get(id, `memory:${id}`) as string | undefined) ?? idByFileName.get(link);
+    const name = linkKey(link);
+    const named = (notesByName.get(path.posix.basename(name)) ?? []).filter(({ filePath }) =>
+      filePath.endsWith(`/${name}.md`)
+    );
+    const byId = findMemory.get(id, `memory:${id}`) as string | undefined;
+    return [...(byId ? [byId] : []), ...named.map(({ memoryId }) => memoryId)];
   };
-  return (memoryId, line) => {
+
+  /** Returns all relations that the line can mean. */
+  const readLine = (memoryId: string, line: string, known: Set<RelationKey>): RelationKey[] => {
     const external = line.match(/^- \*\*(.*?)\*\* ➡️ ((?:obsidian|vault):\/\/\S+)/);
-    if (external) return relationKey(memoryId, external[1], external[2]);
+    if (external) return [relationKey(memoryId, external[1], external[2])];
     const out = line.match(/^- \*\*(.*?)\*\* ➡️ \[\[(.*?)\]\]/);
     const link = out ?? line.match(/^- ⬅️ \*\*(.*?)\*\* by \[\[(.*?)\]\]/);
-    if (!link) return null;
+    if (!link) return [];
     // Obsidian can add a folder, a heading or another text to show: [[folder/note#heading|text]]
-    const other =
-      findLinked(link[2]) ?? findLinked(link[2].replace(/[#|].*/, '').replace(/^.*\//, ''));
-    if (!other) return null;
-    return out ? relationKey(memoryId, link[1], other) : relationKey(other, link[1], memoryId);
+    const file = link[2].replace(/[#|].*/, '');
+    for (const name of [link[2], file, path.posix.basename(file)]) {
+      const relations = findLinked(name).flatMap((other) => {
+        const key = out
+          ? relationKey(memoryId, link[1], other)
+          : relationKey(other, link[1], memoryId);
+        // The other memory may be gone by now, and its name given to this note
+        const isPossible = other !== memoryId && findMemory.get(other, other);
+        return known.has(key) || isPossible ? [key] : [];
+      });
+      if (relations.length > 0) return relations;
+    }
+    return [];
+  };
+
+  return (memoryId, lines, known) => {
+    // Lines the server wrote are recognized as they are, even if an unusual name makes them ambiguous
+    const byLine = new Map<string, RelationKey[]>();
+    for (const relation of known) {
+      const line = formatRelation(memoryId, relation).split('\n')[0].trimEnd();
+      byLine.set(line, [...(byLine.get(line) ?? []), relation]);
+    }
+    const read = lines.map((line) => byLine.get(line) ?? readLine(memoryId, line, known));
+    const listed = new Set(read.map(([first]) => first));
+    return read.map(([first, ...others]) => {
+      if (!first) return [];
+      const seemRemoved = others.filter((key) => known.has(key) && !listed.has(key));
+      return seemRemoved.length === 0 || known.has(first) ? [first, ...seemRemoved] : seemRemoved;
+    });
   };
 }
 
-/** Reads what each note listed, by file. Call it before reading the notes themselves. */
-export function readListedRelations(db: Database.Database): Map<string, ListedRelations> {
-  const rows = db.prepare('SELECT path, exported_at, relations FROM main.vault_note').raw().all();
-  return new Map(
-    (rows as [string, number | null, string][]).map(([note, exportedAt, relations]) => [
-      note,
-      { exportedAt, relations: new Set(JSON.parse(relations)) },
-    ])
-  );
+/** Reads what each note of a vault listed, by file. Call it before reading the notes themselves. */
+export function readListedRelations(
+  db: Database.Database,
+  vaultDir: string
+): Map<string, ListedRelations> {
+  const rows = db
+    .prepare('SELECT path, memory_id, exported_at, relations FROM main.vault_note ORDER BY rowid')
+    .raw()
+    .all() as [string, string | null, number | null, string][];
+  const inVault = path.join(vaultDir, path.sep);
+  const listed = new Map<string, ListedRelations>();
+  for (const [note, memoryId, exportedAt, relations] of rows) {
+    // Without a memory, the entry comes from a version that did not save it
+    if (!memoryId || !note.startsWith(inVault)) continue;
+    listed.set(note, { memoryId, exportedAt, relations: new Set(JSON.parse(relations)) });
+  }
+  return listed;
+}
+
+/** Finds what a version of a note listed. The user may have renamed or moved the note since. */
+export function findListed(
+  before: Map<string, ListedRelations>,
+  { filePath, memoryId, exportedAt }: NoteOfMemory & { exportedAt: number | null }
+): ListedRelations | undefined {
+  // Another version of the note, such as one from another computer, says nothing about removals
+  const isVersion = (listed: ListedRelations | undefined) =>
+    listed?.memoryId === memoryId && listed.exportedAt === exportedAt;
+  const here = before.get(filePath);
+  return isVersion(here) ? here : [...before.values()].findLast(isVersion);
 }
 
 export function saveListedRelations(
@@ -110,10 +228,10 @@ export function saveListedRelations(
   listed: Map<string, ListedRelations>
 ): void {
   const save = db.prepare(
-    'INSERT OR REPLACE INTO main.vault_note (path, exported_at, relations) VALUES (?, ?, ?)'
+    'INSERT OR REPLACE INTO main.vault_note (path, memory_id, exported_at, relations) VALUES (?, ?, ?, ?)'
   );
-  for (const [note, { exportedAt, relations }] of listed) {
-    save.run(note, exportedAt, JSON.stringify([...relations]));
+  for (const [note, { memoryId, exportedAt, relations }] of listed) {
+    save.run(note, memoryId, exportedAt, JSON.stringify([...relations]));
   }
 }
 
@@ -139,45 +257,30 @@ export function applyNoteRelations(
 ): void {
   const findMemory = db.prepare('SELECT 1 FROM main.memory WHERE id = ?');
   const stored = notes.filter(({ memoryId }) => findMemory.get(memoryId));
-  const readRelation = relationReader(db, stored);
+  const readRelations = relationReader(db, stored, before);
 
   const added = new Set<RelationKey>();
   const removed = new Set<RelationKey>();
   const now = new Map<string, ListedRelations>();
-  for (const { filePath, memoryId, relationLines, exportedAt, existed, changed } of stored) {
-    // A renamed note is still the export it was under its first name
-    const firstName = path.join(path.dirname(filePath), noteFileName(memoryId));
-    const last = [before.get(filePath), before.get(firstName)].find(
-      // Another version of the note, such as one from another computer, says nothing about removals
-      (version) => version?.exportedAt === exportedAt
-    );
-    // The file may have belonged to another memory before
-    const lastListed = [...(last?.relations ?? [])].filter((relation) => {
-      const [source, , target] = JSON.parse(relation);
-      return source === memoryId || target === memoryId;
-    });
-    // Lines the server wrote are recognized as they are, even if an unusual name makes them ambiguous
-    const byLine = new Map<string, RelationKey[]>();
-    for (const relation of lastListed) {
-      const line = formatRelation(memoryId, relation).split('\n')[0].trimEnd();
-      byLine.set(line, [...(byLine.get(line) ?? []), relation]);
-    }
-    const listed = new Set(
-      relationLines.flatMap((line) => byLine.get(line) ?? readRelation(memoryId, line) ?? [])
-    );
+  for (const note of stored) {
+    const { filePath, memoryId, relationLines, exportedAt, existed, changed } = note;
+    const last = findListed(before, note)?.relations;
+    const listed = new Set(readRelations(memoryId, relationLines, last ?? new Set()).flat());
 
     let known = new Set<RelationKey>();
-    if (existed && last) known = new Set(lastListed);
+    if (existed && last) known = last;
     // Written by a version that did not remember what its notes list
     else if (existed && !changed && !before.has(filePath)) known = listed;
     if (!allNotesRead) for (const relation of known) listed.add(relation);
     for (const relation of listed) if (!known.has(relation)) added.add(relation);
     for (const relation of known) if (!listed.has(relation)) removed.add(relation);
 
-    const stale = before.get(filePath);
-    if (stale?.exportedAt !== exportedAt || !sameRelations(stale.relations, listed)) {
-      now.set(filePath, { exportedAt, relations: listed });
-    }
+    const saved = before.get(filePath);
+    const isSaved =
+      saved?.memoryId === memoryId &&
+      saved.exportedAt === exportedAt &&
+      sameRelations(saved.relations, listed);
+    if (!isSaved) now.set(filePath, { memoryId, exportedAt, relations: listed });
   }
 
   // Removed first: a relation that was moved from one note to the other must stay

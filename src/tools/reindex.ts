@@ -42,8 +42,10 @@ export async function executeMemoryReindex(args: ReindexArgs = {}): Promise<{
 
   const db = DatabaseManager.getInstance();
   const before = contentSnapshot(db);
-  const listedBefore = readListedRelations(db);
-  const onDisk = new Map(listVaultNotes(vaultDir).map((note) => [note.memoryId, note]));
+  const listedBefore = readListedRelations(db, vaultDir);
+  const onDisk = new Map(
+    listVaultNotes(vaultDir, 'all', listedBefore).map((note) => [note.memoryId, note])
+  );
 
   // Everything without a note in the vault is lost in the rebuild, so check before touching the DB
   const active = db
