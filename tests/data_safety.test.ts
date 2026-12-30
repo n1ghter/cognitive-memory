@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { runRestore } from '../src/cli/restore.js';
 import { DatabaseManager, generateId } from '../src/db.js';
 import { areLexicallyDuplicate } from '../src/retrieval.js';
 import { isLoopbackHost } from '../src/server/http.js';
@@ -78,6 +79,12 @@ describe('Data safety regressions', () => {
   };
 
   const notes = () => fs.readdirSync(vault).filter((f) => f.endsWith('.md'));
+
+  /** Leaves a memory as version 2.0.0 did when nobody had used it for some weeks. */
+  const fade = (id: string, schema = 'main') =>
+    DatabaseManager.getInstance()
+      .prepare(`UPDATE ${schema}.memory SET is_active = 0, importance = 0 WHERE id = ?`)
+      .run(id);
 
   describe('consolidation', () => {
     it('never deactivates or devalues idle memories, however often it runs', async () => {
@@ -544,6 +551,19 @@ describe('Data safety regressions', () => {
       expect(JSON.parse(row(fact).metadata).reviewed).toBe(true);
     });
 
+    it('keeps memories that are switched off, because nothing else holds them', async () => {
+      const faded = await store('The backup runs at three');
+      const deleted = await store('The printer is on floor two');
+      await store('The gate opens at six');
+      fade(faded);
+      await executeMemoryDelete({ id: deleted });
+      await executeMemoryExport({ vaultPath: vault });
+
+      await executeMemoryReindex({ vaultPath: vault });
+      expect(row(faded)).toMatchObject({ is_active: 0, text: 'The backup runs at three' });
+      expect(row(deleted)).toMatchObject({ is_active: 0, text: 'The printer is on floor two' });
+    });
+
     describe('with a note that still shows a replaced fact as active', () => {
       const ownNote = '---\nid: port\n---\n\n> Port is 9000\n';
       const setup = async (file: string) => {
@@ -813,6 +833,55 @@ describe('Data safety regressions', () => {
         'utf-8'
       );
       await expect(executeMemoryReindex({ vaultPath: vault })).rejects.toThrow(/memory_export/);
+    });
+  });
+
+  describe('restore', () => {
+    it('lists memories that are off although nobody deleted them, and switches them on', async () => {
+      const faded = await store('The backup runs at three');
+      const everywhere = await store('Answer briefly', { scope: 'global' });
+      fade(faded);
+      fade(everywhere, 'global');
+      await executeMemoryDelete({ id: await store('The printer is on floor two') });
+      const current = await store('Port is 9100', { supersedes: await store('Port is 9000') });
+      await executeMemoryRelate({
+        sourceId: current,
+        targetId: 'obsidian://vault/ports.md',
+        relationType: 'grounded_in',
+      });
+
+      expect(runRestore([]).hidden).toMatchObject([
+        { id: faded, scope: 'local', text: 'The backup runs at three' },
+        { id: everywhere, scope: 'global', text: 'Answer briefly' },
+      ]);
+      expect(row(faded).is_active).toBe(0);
+      expect(runRestore(['--all'])).toEqual({ restored: [faded, everywhere], hidden: [] });
+      expect(row(faded)).toMatchObject({ is_active: 1, importance: 0.5 });
+      expect(row(everywhere, 'global').is_active).toBe(1);
+    });
+
+    it('brings back a deleted memory if it is named', async () => {
+      const deleted = await store('The printer is on floor two', { importance: 0.9 });
+      await executeMemorySync({ vaultPath: vault });
+      await executeMemoryDelete({ id: deleted });
+      await executeMemorySync({ vaultPath: vault });
+      expect(notes()).toEqual([]);
+
+      runRestore([deleted]);
+      await executeMemorySync({ vaultPath: vault });
+      expect(row(deleted).is_active).toBe(1);
+      expect(notes()).toEqual([`Memory_${deleted}.md`]);
+    });
+
+    it('changes nothing if one of the ids is wrong', async () => {
+      const faded = await store('The backup runs at three');
+      fade(faded);
+      const replaced = await store('Port is 9000');
+      await store('Port is 9100', { supersedes: replaced });
+      for (const wrong of ['missing', replaced]) {
+        expect(() => runRestore([faded, wrong])).toThrow(wrong);
+        expect(row(faded).is_active).toBe(0);
+      }
     });
   });
 

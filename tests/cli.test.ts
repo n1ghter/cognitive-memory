@@ -314,7 +314,8 @@ describe('CLI Scripts', () => {
   });
 
   const distIndex = path.resolve(import.meta.dirname, '..', 'dist', 'index.js');
-  describe.runIf(process.env.REQUIRE_DIST_E2E === '1' || fs.existsSync(distIndex))('ports', () => {
+  const hasDist = process.env.REQUIRE_DIST_E2E === '1' || fs.existsSync(distIndex);
+  describe.runIf(hasDist)('the compiled program', () => {
     /** Runs the compiled program until it ends by itself. */
     async function run(args: string[], port = '') {
       const proc = spawn(process.execPath, [distIndex, ...args], {
@@ -348,6 +349,15 @@ describe('CLI Scripts', () => {
       expect(output).toContain('EADDRINUSE');
       expect(output).not.toMatch(/listening on|running at/);
       expect(code).toBe(1);
+    });
+
+    it('restore lists hidden memories and says when an id is wrong', async () => {
+      const list = await run(['restore']);
+      expect(JSON.parse(list.output)).toEqual({ restored: [], hidden: [] });
+      expect(list.code).toBe(0);
+      const wrong = await run(['restore', 'missing']);
+      expect(wrong.output).toMatch(/^Restore failed: 'missing' .*\n$/);
+      expect(wrong.code).toBe(1);
     });
 
     it('explains in one line that the port is not a number', async () => {

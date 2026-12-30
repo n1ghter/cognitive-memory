@@ -622,6 +622,17 @@ if (process.argv[2] === 'init') {
       DatabaseManager.close();
       process.exit(1);
     });
+} else if (process.argv[2] === 'restore') {
+  import('./cli/restore.js')
+    .then((m) => {
+      console.error(JSON.stringify(m.runRestore(process.argv.slice(3)), null, 2));
+      DatabaseManager.close();
+    })
+    .catch((err) => {
+      console.error('Restore failed:', err?.message ?? err);
+      DatabaseManager.close();
+      process.exit(1);
+    });
 } else if (process.argv[2] === 'embed') {
   import('./vectors.js')
     .then((m) => m.fillMissingVectors(['main', 'global']))

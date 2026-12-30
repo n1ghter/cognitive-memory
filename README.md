@@ -92,6 +92,8 @@ If the server is started in the file system root, as Claude Desktop does on macO
 
 **Memories stay out of your commits:** The server adds its database to `.git/info/exclude`, and `init` adds it to `.gitignore`, which `npm publish` respects as well. The notes folder brings its own `.gitignore`. Delete that file if you want to share the notes with your team. Tools that ignore these rules, such as `docker build`, still see the files, so choose a path outside the project for them.
 
+**Switched off is not gone:** Version 2.0.0 let memories fade that nobody had used for some weeks. `npx -y @cemised/cognitive-memory restore`, run in the project, lists the memories that are off although nobody deleted them. `restore --all` switches them on again, and `restore <id>` also brings back a deleted one, unless it was a hard delete.
+
 ### Docker / Local HTTP SSE Mode
 
 ```bash
@@ -110,9 +112,9 @@ By default `--sse` binds strictly to `127.0.0.1:3000`. Binding to a non-loopback
 | `memory_relate`      | Create a typed graph edge between two memory nodes or link a memory to an external `obsidian://` / `vault://` URI (`grounded_in`, `references`).                                                                    |
 | `memory_sync`        | Bidirectional sync between local Markdown/Obsidian notes and SQLite.                                                                                                                                                |
 | `memory_export`      | Export the active memories and their relations to Markdown files.                                                                                                                        |
-| `memory_reindex`     | Wipe and rebuild the local SQLite FTS5 + optional vector index from canonical Markdown files (`cognitive-memory reindex`). Refuses to run if an active memory has no note or an outdated one, unless `force` is set.                                                            |
+| `memory_reindex`     | Wipe and rebuild the local SQLite FTS5 + optional vector index from canonical Markdown files (`cognitive-memory reindex`). Refuses to run if an active memory has no note or an outdated one, unless `force` is set. Memories that are switched off stay as they are.                                                            |
 | `memory_consolidate` | "Auto Dream" merging of identical memories, never age-based removal; similar pairs are only suggested.                                                                                                        |
-| `memory_delete`      | Soft-delete (default) or hard-purge a specific memory record, local or global.                                                                                                                                                       |
+| `memory_delete`      | Switch off a specific memory, local or global (default, `cognitive-memory restore <id>` undoes it), or erase it (`hard: true`).                                                                                                                                                       |
 | `memory_check_refs`  | Report which notes that a memory points to (`metadata.ref`) have changed or disappeared since. |
 | `memory_clear_all`   | Wipe all local memories, vectors, and edges (`confirm: true` required).                                                                                                                                             |
 

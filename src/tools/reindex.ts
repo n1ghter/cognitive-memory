@@ -65,8 +65,7 @@ export async function executeMemoryReindex(args: ReindexArgs = {}): Promise<{
   const rows = db
     .prepare(
       `SELECT id, is_active, updated_at,
-              is_active = 0 AND (valid_until IS NOT NULL OR superseded_by IS NOT NULL) AS replaced,
-              COALESCE(json_extract(metadata, '$.is_external'), 0) AS external
+              is_active = 0 AND (valid_until IS NOT NULL OR superseded_by IS NOT NULL) AS replaced
        FROM main.memory`
     )
     .all() as {
@@ -74,7 +73,6 @@ export async function executeMemoryReindex(args: ReindexArgs = {}): Promise<{
     is_active: number;
     updated_at: string | null;
     replaced: number;
-    external: number;
   }[];
   // A note written before its memory changed would bring back the old metadata
   const outdated = rows.filter(
@@ -126,10 +124,9 @@ export async function executeMemoryReindex(args: ReindexArgs = {}): Promise<{
       .all() as { id: string; accessed_count: number; last_accessed_at: string }[];
 
     db.prepare('DELETE FROM main.edges').run();
-    const remove = db.prepare('DELETE FROM main.memory WHERE id = ?');
-    for (const { id, external } of rows) {
-      if (!history.has(id) && !external) remove.run(id);
-    }
+    // The others have no note, or an outdated one, so this is the only place that still holds them.
+    // Not all were switched off on purpose: version 2.0.0 let memories fade (see `runRestore`).
+    db.prepare('DELETE FROM main.memory WHERE is_active = 1 AND valid_until IS NULL').run();
     db.prepare('DELETE FROM main.embedding_cache').run();
     DatabaseManager.clearLegacyVectors('main');
 
