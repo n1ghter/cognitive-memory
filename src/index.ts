@@ -536,7 +536,29 @@ process.on('unhandledRejection', (reason: any, promise: any) => {
   console.error('[Unhandled Promise Rejection]:', reason, 'at:', promise);
 });
 
-if (process.argv[2] === 'init') {
+const USAGE = `Usage: cognitive-memory [command]
+
+Without a command, it runs the MCP server on stdin and stdout. Editors start it that way.
+
+  setup              add the server to the editors on this computer (--dry-run)
+  init               add instructions for agents and hooks to this project (--no-hooks, --agents=claude,cursor)
+  dashboard          show the memories in the browser (--port 3001)
+  restore [id ...]   list memories that are switched off, or switch them on again (--all)
+  reindex [folder]   rebuild the database from the Markdown notes (--force)
+  embed              compute missing vectors of the current embedding model
+  check-refs         report changes in notes that memories point to (--vault <folder>)
+  import-tool        import memories of another tool (--source claude-code|cursor, --dry-run)
+  http               run the MCP server over HTTP
+
+  --help, --version
+`;
+
+// Anywhere, so that asking a command for help does not run it
+if (['--help', '-h'].some((flag) => process.argv.includes(flag)) || process.argv[2] === 'help') {
+  process.stdout.write(USAGE);
+} else if (process.argv[2] === '--version' || process.argv[2] === '-v') {
+  process.stdout.write(`${version}\n`);
+} else if (process.argv[2] === 'init') {
   import('./cli/init.js')
     .then((m) => m.runInit(m.parseInitCliArgs(process.argv.slice(3))))
     .catch((err) => {

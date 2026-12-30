@@ -316,9 +316,10 @@ describe('CLI Scripts', () => {
   const distIndex = path.resolve(import.meta.dirname, '..', 'dist', 'index.js');
   const hasDist = process.env.REQUIRE_DIST_E2E === '1' || fs.existsSync(distIndex);
   describe.runIf(hasDist)('the compiled program', () => {
-    /** Runs the compiled program until it ends by itself. */
+    /** Runs the compiled program in an empty folder until it ends by itself. */
     async function run(args: string[], port = '') {
       const proc = spawn(process.execPath, [distIndex, ...args], {
+        cwd: tmpDir,
         timeout: 4000,
         env: {
           ...process.env,
@@ -328,12 +329,30 @@ describe('CLI Scripts', () => {
         },
       });
       let output = '';
-      proc.stderr.on('data', (chunk) => {
-        output += chunk;
-      });
+      for (const stream of [proc.stdout, proc.stderr]) {
+        stream.on('data', (chunk) => {
+          output += chunk;
+        });
+      }
       const [code] = await once(proc, 'close');
       return { output, code };
     }
+
+    it.each([['--help'], ['init', '--help']])(
+      '%s %s shows the commands and does nothing',
+      async (...args) => {
+        const { output, code } = await run(args);
+        expect(output).toMatch(/^Usage: .*\n {2}restore /s);
+        expect(code).toBe(0);
+        expect(fs.readdirSync(tmpDir)).toEqual([]);
+      }
+    );
+
+    it('--version shows the version', async () => {
+      const root = path.resolve(import.meta.dirname, '..');
+      const { version } = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf-8'));
+      expect(await run(['--version'])).toEqual({ output: `${version}\n`, code: 0 });
+    });
 
     it.each([
       ['dashboard --port', (port: string) => ['dashboard', '--port', port]],
