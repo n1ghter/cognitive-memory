@@ -111,6 +111,40 @@ export function nodeVersionProblem(
   return `cognitive-memory needs Node.js 24, or at least 22.14, but this is ${versions.node}.`;
 }
 
+/** False on systems that sqlite-vec is not built for, such as Windows on ARM and Alpine Linux. */
+let hasSqliteVec = true;
+
+/** The cosine distance of two vectors of 32-bit numbers, like `vec_distance_cosine` of sqlite-vec. */
+function cosineDistance(a: Buffer, b: Buffer): number {
+  // Copied, because the numbers of a buffer can start at an address that Float32Array refuses
+  const x = new Float32Array(new Uint8Array(a).buffer);
+  const y = new Float32Array(new Uint8Array(b).buffer);
+  let dot = 0;
+  let xx = 0;
+  let yy = 0;
+  for (let i = 0; i < x.length; i++) {
+    dot += x[i] * y[i];
+    xx += x[i] * x[i];
+    yy += y[i] * y[i];
+  }
+  return 1 - dot / Math.sqrt(xx * yy);
+}
+
+/**
+ * Loads sqlite-vec. Only its cosine distance is needed, so where it does not exist, a slower function
+ * takes its place. Search by words needs neither, and must not fail because of it.
+ */
+function loadVectorFunctions(db: Database.Database): void {
+  try {
+    sqliteVec.load(db);
+    hasSqliteVec = true;
+  } catch (err: any) {
+    hasSqliteVec = false;
+    db.function('vec_distance_cosine', { deterministic: true }, cosineDistance);
+    console.error(`[DB] Comparing vectors without sqlite-vec, which is slower: ${err.message}`);
+  }
+}
+
 /**
  * A manager for the in-process database.
  */
@@ -146,7 +180,7 @@ export class DatabaseManager {
 
       const db = DatabaseManager.openProjectDb();
       try {
-        sqliteVec.load(db);
+        loadVectorFunctions(db);
 
         // WAL lets several servers read while one writes
         DatabaseManager.enableWal(db, 'main');
@@ -392,9 +426,18 @@ export class DatabaseManager {
    */
   public static deleteLegacyVector(schema: VectorSchema, rowid: number | bigint): void {
     const db = DatabaseManager.getInstance();
-    if (db.prepare(`SELECT 1 FROM ${schema}.sqlite_master WHERE name = 'vec_memory'`).get()) {
+    if (DatabaseManager.hasLegacyVectors(schema)) {
       db.prepare(`DELETE FROM ${schema}.vec_memory WHERE rowid = ?`).run(BigInt(rowid));
     }
+  }
+
+  /** Only sqlite-vec can open that table, and older versions do not run without it either. */
+  private static hasLegacyVectors(schema: VectorSchema): boolean {
+    const db = DatabaseManager.getInstance();
+    return (
+      hasSqliteVec &&
+      Boolean(db.prepare(`SELECT 1 FROM ${schema}.sqlite_master WHERE name = 'vec_memory'`).get())
+    );
   }
 
   /**
@@ -477,9 +520,8 @@ export class DatabaseManager {
    * has checked once that the table exists, and could not store anything until its next start.
    */
   public static clearLegacyVectors(schema: VectorSchema = 'main'): void {
-    const db = DatabaseManager.getInstance();
-    if (db.prepare(`SELECT 1 FROM ${schema}.sqlite_master WHERE name = 'vec_memory'`).get()) {
-      db.exec(`DELETE FROM ${schema}.vec_memory`);
+    if (DatabaseManager.hasLegacyVectors(schema)) {
+      DatabaseManager.getInstance().exec(`DELETE FROM ${schema}.vec_memory`);
     }
   }
 

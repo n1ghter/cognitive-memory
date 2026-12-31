@@ -63,6 +63,7 @@ All notable changes to this project will be documented in this file.
 - **Docker keeps the notes and reaches Ollama:** The notes were written into the container and disappeared with every update of it. On Linux, the server could not reach the Ollama of the profile `with-ollama`, so it searched by words only. `docker-compose.yml` now keeps the notes in a volume, and `DOCKER_OLLAMA_URL` names the address. The README says how to connect an editor.
 - **The README no longer asks for a second model:** Nothing uses `llama3.2`.
 - **A Node.js that is too old is named:** With Node.js 20, or with 22 before 22.14, the server crashed at the start without a message, and editors only said that it did not start. It now says which version it needs. `setup` and npm warn as well.
+- **Starts on Windows on ARM and Alpine Linux:** The extension that compares vectors, `sqlite-vec`, does not exist for them, so the server stopped at the start, even for people who use no model. A function of our own takes its place there. It is about six times slower, but still compares 2,000 memories in less than 0.1 seconds.
 
 ### Security
 
