@@ -37,7 +37,7 @@ Native auto-memory in Claude Code, Cursor, Antigravity, and Windsurf locks your 
 
 ### Prerequisites
 
-- Node.js **v24+**
+- Node.js **v24+** (v22 works from 22.14 on)
 - `pnpm` **v9+** (for building from source)
 - **Optional** [Ollama](https://ollama.com/) on port `11434` to enable dense hybrid embeddings (completely optional — set `EMBEDDING_PROVIDER=none` for explicit lexical-only mode, or leave default `auto` for automatic fallback):
 

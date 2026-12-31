@@ -97,6 +97,20 @@ export function normalizeRecordId(id: any): string {
   return String(id);
 }
 
+/** The version of Node-API that better-sqlite3 is built for. */
+export const NODE_API = 10;
+
+/**
+ * Says what is wrong if this Node.js is too old for better-sqlite3. It would crash when the first
+ * database is opened, without a message, and editors would only report that the server did not start.
+ */
+export function nodeVersionProblem(
+  versions: { node: string; napi?: string } = process.versions
+): string | null {
+  if (Number(versions.napi) >= NODE_API) return null;
+  return `cognitive-memory needs Node.js 24, or at least 22.14, but this is ${versions.node}.`;
+}
+
 /**
  * A manager for the in-process database.
  */
@@ -117,6 +131,9 @@ export class DatabaseManager {
    */
   public static getInstance(): Database.Database {
     if (!DatabaseManager.instance) {
+      const problem = nodeVersionProblem();
+      if (problem) throw new Error(problem);
+
       const globalDbDir = path.dirname(GLOBAL_DB_PATH);
       if (GLOBAL_DB_PATH !== ':memory:' && !fs.existsSync(globalDbDir)) {
         fs.mkdirSync(globalDbDir, { recursive: true });

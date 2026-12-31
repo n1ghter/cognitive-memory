@@ -176,3 +176,22 @@ describe('Starting the server', () => {
     });
   });
 });
+
+describe('nodeVersionProblem', () => {
+  it('names a version that is too old', async () => {
+    const { nodeVersionProblem } = await import('../src/db.js');
+    expect(nodeVersionProblem({ node: '20.20.2', napi: '9' })).toContain('but this is 20.20.2');
+    expect(nodeVersionProblem({ node: '22.13.1', napi: '9' })).toContain('but this is 22.13.1');
+    expect(nodeVersionProblem({ node: '22.14.0', napi: '10' })).toBeNull();
+    expect(nodeVersionProblem()).toBeNull();
+  });
+
+  it('asks for what better-sqlite3 is built for', async () => {
+    const { NODE_API } = await import('../src/db.js');
+    const library = path.dirname(
+      createRequire(import.meta.url).resolve('better-sqlite3/package.json')
+    );
+    const build = fs.readFileSync(path.join(library, 'binding.gyp'), 'utf8');
+    expect(build.match(/NAPI_VERSION=(\d+)/)?.[1]).toBe(String(NODE_API));
+  });
+});

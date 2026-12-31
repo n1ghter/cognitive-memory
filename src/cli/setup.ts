@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { nodeVersionProblem } from '../db.js';
 
 const MCP_SERVER_NAME = 'cognitive-memory';
 
@@ -207,6 +208,11 @@ export async function runSetup(options: SetupOptions = {}): Promise<SetupResult>
     errors: [],
     dryRun,
   };
+
+  const problem = nodeVersionProblem();
+  if (problem) {
+    console.error(`${problem} An editor that uses this version cannot start the server.`);
+  }
 
   console.error('Scanning for installed AI agents and IDEs...');
 
