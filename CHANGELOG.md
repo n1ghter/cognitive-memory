@@ -64,6 +64,7 @@ All notable changes to this project will be documented in this file.
 - **The README no longer asks for a second model:** Nothing uses `llama3.2`.
 - **A Node.js that is too old is named:** With Node.js 20, or with 22 before 22.14, the server crashed at the start without a message, and editors only said that it did not start. It now says which version it needs. `setup` and npm warn as well.
 - **Starts on Windows on ARM and Alpine Linux:** The extension that compares vectors, `sqlite-vec`, does not exist for them, so the server stopped at the start, even for people who use no model. A function of our own takes its place there. It is about six times slower, but still compares 2,000 memories in less than 0.1 seconds.
+- **One repository has one memory:** A session that started in a subfolder or in a linked git worktree found an empty memory, and what it stored in a worktree was deleted with it. When the agent in Claude Code went to a subfolder, the hooks made a second database and a second notes folder there, and left the notes of the project out of date. Hooks of Antigravity, which runs commands in the folder `.agents`, did the same. All of them now use the memory of the main checkout. A `memory.sqlite` that is already in the folder where you start the editor stays in use there. The server now writes to its log which file it uses.
 
 ### Security
 

@@ -477,7 +477,8 @@ async function bootstrapStdio() {
   try {
     console.error('[MCP Server] Bootstrapping high-performance bridge on stdio...');
 
-    await DatabaseManager.getInstance();
+    const { name } = DatabaseManager.getInstance();
+    console.error(`[MCP Server] Project memories are in ${name}`);
     const server = createMcpServer();
     const transport = new StdioServerTransport();
     await server.connect(transport);
@@ -497,7 +498,8 @@ async function bootstrapHttp() {
     const { host, port, authToken, corsOrigin } = resolveHttpBindConfig(process.env);
     console.error(`[MCP Server] Bootstrapping Streamable HTTP/SSE daemon on ${host}:${port}...`);
 
-    await DatabaseManager.getInstance();
+    const { name } = DatabaseManager.getInstance();
+    console.error(`[MCP Server] Project memories are in ${name}`);
     const handle = createStreamableHttpServer({ authToken, corsOrigin });
 
     const server = handle.app.listen(port, host, (error?: Error) => {
@@ -573,7 +575,9 @@ if (['--help', '-h'].some((flag) => process.argv.includes(flag)) || process.argv
   import('./hooks/lifecycle.js')
     .then(async (m) => {
       const parsed = m.parseHookCliArgs(process.argv.slice(3));
-      const stdinPayload = parsed.client === 'antigravity' ? await m.readStdinJsonSafe() : null;
+      const antigravity = parsed.client === 'antigravity';
+      const stdinPayload = antigravity ? await m.readStdinJsonSafe() : null;
+      if (antigravity) m.enterWorkspace(stdinPayload);
       const res = await m.runLifecycleHook(parsed.event, {
         client: parsed.client,
         stdoutJson: parsed.stdoutJson,

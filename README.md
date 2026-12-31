@@ -83,9 +83,13 @@ With the hooks that `init` adds for Claude Code, every new session starts with t
 
 | What | Default location | Setting |
 | --- | --- | --- |
-| Project memories | `memory.sqlite` in the folder where the editor starts the server, usually the project | `MEMORY_DB_PATH` in the server's `env` |
+| Project memories | `memory.sqlite` in the project: the root of the git repository, or the folder where you start the editor if there is none | `MEMORY_DB_PATH` in the server's `env` |
 | Markdown notes | `memories_export/` in the same folder | `vaultPath` of a tool call |
 | Global memories | `~/.cognitive-memory/global-memory.sqlite` | `MEMORY_GLOBAL_DB_PATH` in the server's `env` |
+
+**One repository, one memory:** Sessions in a subfolder or in a linked git worktree use the memory of the main checkout. A submodule has its own. If version 2.0.0 made a `memory.sqlite` in the folder where you start the editor, it stays in use there.
+
+**Editors with one server for all projects:** Some editors, for example Cursor, Antigravity and Claude Desktop, start a server from the config that `setup` writes once for all windows and do not tell it which project you are in. All projects share one memory there, and the log of the server names its file. In Cursor, a project gets its own if you add the server to the `.cursor/mcp.json` of the project, with `"env": { "MEMORY_DB_PATH": "${workspaceFolder}/memory.sqlite" }`.
 
 If the server is started in the file system root, as Claude Desktop does on macOS, or in a folder where it cannot write, project memories and notes go to `~/.cognitive-memory/` as well.
 

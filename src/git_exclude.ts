@@ -12,23 +12,43 @@ export function findWorkTree(dir: string): string | null {
   return parent === dir ? null : findWorkTree(parent);
 }
 
-/** Returns the git folder that all worktrees of a clone share. */
-function findCommonGitDir(workTree: string): string {
+/** Returns the git folder of a checkout. In a submodule or a linked worktree, `.git` is a file that names it. */
+function findGitDir(workTree: string): string {
   const dotGit = path.join(workTree, '.git');
-  if (fs.statSync(dotGit).isDirectory()) return dotGit;
+  return fs.statSync(dotGit).isDirectory() ? dotGit : readPath(dotGit);
+}
 
-  // In a submodule or a linked worktree, `.git` is a file that names the folder
-  const gitDir = path.resolve(
-    workTree,
-    fs
-      .readFileSync(dotGit, 'utf-8')
-      .replace(/^gitdir:/, '')
-      .trim()
-  );
-  const commonDir = path.join(gitDir, 'commondir');
-  return fs.existsSync(commonDir)
-    ? path.resolve(gitDir, fs.readFileSync(commonDir, 'utf-8').trim())
-    : gitDir;
+/** Returns the git folder that all worktrees of a clone share. */
+function findCommonGitDir(gitDir: string): string {
+  const file = path.join(gitDir, 'commondir');
+  return fs.existsSync(file) ? readPath(file) : gitDir;
+}
+
+/** Reads a file of git that holds a path, which can be relative to the folder of the file. */
+function readPath(file: string): string {
+  const content = fs.readFileSync(file, 'utf-8').replace(/^gitdir:/, '');
+  return path.resolve(path.dirname(file), content.trim());
+}
+
+/**
+ * Returns the main checkout of the git repository that `dir` belongs to, or null. A submodule is a
+ * project of its own, and so is a worktree of a bare repository, which has no main checkout.
+ */
+export function findMainCheckout(dir: string): string | null {
+  const workTree = findWorkTree(dir);
+  if (!workTree) return null;
+
+  const gitDir = findGitDir(workTree);
+  const common = findCommonGitDir(gitDir);
+  // A downloaded folder can hold a `.git` file that names any repository of the user. A repository
+  // knows its real worktrees
+  const isLinkedWorktree =
+    path.basename(common) === '.git' &&
+    path.dirname(gitDir) === path.join(common, 'worktrees') &&
+    // Windows has several spellings of one path, and only the native function returns the same for all
+    fs.realpathSync.native(readPath(path.join(gitDir, 'gitdir'))) ===
+      fs.realpathSync.native(path.join(workTree, '.git'));
+  return isLinkedWorktree ? path.dirname(common) : workTree;
 }
 
 /** Returns the rules that hide a database and the files that SQLite creates beside it, and nothing else. */
@@ -70,7 +90,7 @@ export function excludeFromGit(file: string): void {
       .split(path.sep)
       .join('/')
       .replace(/[\\*?[\]]/g, '\\$&')}`;
-    const excludeFile = path.join(findCommonGitDir(workTree), 'info', 'exclude');
+    const excludeFile = path.join(findCommonGitDir(findGitDir(workTree)), 'info', 'exclude');
     if (addIgnoreRules(excludeFile, databaseRules(pattern))) {
       console.error(`[DB] git ignores ${file} from now on (${excludeFile})`);
     }

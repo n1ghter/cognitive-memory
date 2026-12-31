@@ -1,4 +1,7 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { DatabaseManager } from '../db.js';
+import { isInside } from '../paths.js';
 import { executeMemoryConsolidate } from '../tools/consolidate.js';
 import { executeMemoryExport } from '../tools/export.js';
 
@@ -199,6 +202,19 @@ export function formatGlobalMemories(): string {
   const more = texts.length - lines.length;
   if (more > 0) lines.push(`${more} more: call memory_search with scope "global".`);
   return `Stored for every project (cognitive-memory):\n${lines.join('\n')}\n`;
+}
+
+/**
+ * Goes to the project that a hook of Antigravity belongs to. Relative commands run in the folder of
+ * `hooks.json`, which is `.agents`, and the input of the hook lists the open projects. How it writes
+ * their paths on Windows is not documented.
+ */
+export function enterWorkspace(input: AntigravityHookInput | null): void {
+  const start = process.cwd();
+  const projects = (input?.workspacePaths ?? []).filter((dir) => fs.existsSync(dir));
+  const project = projects.find((dir) => isInside(start, dir)) ?? projects[0];
+  if (project) process.chdir(project);
+  else if (path.basename(start) === '.agents') process.chdir('..');
 }
 
 /**

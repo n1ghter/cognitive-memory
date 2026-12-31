@@ -73,10 +73,12 @@ describe('Keeping memories out of git', () => {
     expect(untracked(project)).toBe('?? memory.sqlite.md\n');
   });
 
+  // Version 2.0.0 made a database wherever a session started, and it stays in use there
   it('works in a subfolder with special characters in its name', async () => {
     git(project, 'init');
     const app = path.join(project, 'apps', 'web [old]');
     fs.mkdirSync(app, { recursive: true });
+    fs.writeFileSync(path.join(app, 'memory.sqlite'), '');
     await useMemory(app);
     expect(untracked(project)).toBe('');
   });
@@ -86,6 +88,7 @@ describe('Keeping memories out of git', () => {
     git(project, 'commit', '--allow-empty', '-m', 'first');
     const linked = path.join(dir, 'linked');
     git(project, 'worktree', 'add', linked);
+    fs.writeFileSync(path.join(linked, 'memory.sqlite'), '');
     await useMemory(linked);
     expect(untracked(linked)).toBe('');
   });
@@ -139,6 +142,22 @@ describe('Keeping memories out of git', () => {
     );
     await runInit({ cwd: project });
     expect(fs.readFileSync(gitignore)).toEqual(rules);
+  });
+
+  it('init adds the rules where the database is, also when it runs in a subfolder', async () => {
+    git(project, 'init');
+    const [app, old] = ['app', 'old'].map((name) => path.join(project, name));
+    for (const folder of [app, old]) fs.mkdirSync(folder);
+    fs.writeFileSync(path.join(old, 'memory.sqlite'), '');
+
+    for (const [cwd, folder] of [
+      [app, project],
+      [old, old],
+    ]) {
+      await runInit({ cwd });
+      expect(fs.readFileSync(path.join(folder, '.gitignore'), 'utf-8')).toContain('memory.sqlite');
+    }
+    expect(fs.existsSync(path.join(app, '.gitignore'))).toBe(false);
   });
 
   it('init leaves a .gitignore alone that git cannot read', async () => {

@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { addIgnoreRules, databaseRules, findWorkTree, NOTES_GITIGNORE } from '../git_exclude.js';
+import { projectDir } from '../paths.js';
 
 export type InitAgentTarget = 'antigravity' | 'claude' | 'cursor';
 
@@ -352,10 +353,12 @@ export async function runInit(options: InitOptions = {}): Promise<InitResult> {
   }
 
   // 4. The project's memories stay private
-  if (findWorkTree(cwd)) {
+  const workTree = findWorkTree(cwd);
+  if (workTree) {
     // The server hides its database in this clone (see `excludeFromGit`), but only this file reaches
     // the clones of others and `npm publish`
-    const gitignorePath = path.join(cwd, '.gitignore');
+    const databaseDir = projectDir(cwd) === cwd ? cwd : workTree;
+    const gitignorePath = path.join(databaseDir, '.gitignore');
     try {
       const changed = addIgnoreRules(gitignorePath, databaseRules('memory.sqlite'));
       result[changed ? 'createdOrUpdated' : 'unchanged'].push(gitignorePath);

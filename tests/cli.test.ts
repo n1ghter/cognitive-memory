@@ -421,10 +421,15 @@ describe('CLI Scripts', () => {
   it('ships the dashboard page in the npm package', () => {
     // The UI may not be built yet, so pack a stand-in with the real packaging rules
     const root = path.resolve(import.meta.dirname, '..');
-    for (const file of ['package.json', '.gitignore', 'ui/.gitignore']) {
+    for (const file of ['.gitignore', 'ui/.gitignore']) {
       fs.mkdirSync(path.dirname(path.join(tmpDir, file)), { recursive: true });
       fs.copyFileSync(path.join(root, file), path.join(tmpDir, file));
     }
+    // npm 10 runs the script `prepare` although it is told to ignore scripts
+    const { scripts, ...manifest } = JSON.parse(
+      fs.readFileSync(path.join(root, 'package.json'), 'utf-8')
+    );
+    fs.writeFileSync(path.join(tmpDir, 'package.json'), JSON.stringify(manifest));
     fs.mkdirSync(path.join(tmpDir, 'ui', 'dist'));
     fs.writeFileSync(path.join(tmpDir, 'ui', 'dist', 'index.html'), '');
 
@@ -714,9 +719,11 @@ describe('CLI Scripts', () => {
         const { answer, stderr } = startServer(root, tmpDir);
 
         expect(answer?.result?.serverInfo?.name, stderr).toBe('cognitive-memory');
-        expect(fs.readdirSync(path.join(tmpDir, '.cognitive-memory'))).toEqual(
+        const files = path.join(tmpDir, '.cognitive-memory');
+        expect(fs.readdirSync(files)).toEqual(
           expect.arrayContaining(['global-memory.sqlite', 'memory.sqlite'])
         );
+        expect(stderr).toContain(`memories are in ${path.join(files, 'memory.sqlite')}`);
       }
     );
 

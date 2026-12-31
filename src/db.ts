@@ -8,21 +8,16 @@ import { HOME_DIR, projectDir } from './paths.js';
 import { extractCodeTokens, extractMetadataSearchText } from './retrieval.js';
 import { HAS_INDEX_VARIANTS_GLOB, NEEDS_INDEX_VARIANTS_GLOB } from './wordforms.js';
 
-// In-process database file path
-const DB_PATH = process.env.MEMORY_DB_PATH || path.join(projectDir(), 'memory.sqlite');
-
 // Global database path
 const GLOBAL_DB_PATH =
   process.env.MEMORY_GLOBAL_DB_PATH || path.join(HOME_DIR, 'global-memory.sqlite');
 
-/** Holds the project's database and notes if the folder the server was started in is not writable. */
-let fallbackDir: string | undefined;
-
 /** The folder for Markdown notes when a tool is called without `vaultPath`. */
 export function getDefaultVaultPath(): string {
-  // Opening the database decides whether the current folder is writable
-  DatabaseManager.getInstance();
-  return path.join(fallbackDir ?? projectDir(), 'memories_export');
+  // The notes lie beside the database, unless the user named a file for that
+  const { name } = DatabaseManager.getInstance();
+  const dir = process.env.MEMORY_DB_PATH ? projectDir() : path.dirname(name);
+  return path.join(dir, 'memories_export');
 }
 
 /**
@@ -173,11 +168,6 @@ export class DatabaseManager {
         fs.mkdirSync(globalDbDir, { recursive: true });
       }
 
-      const dbDir = path.dirname(DB_PATH);
-      if (DB_PATH !== ':memory:' && !fs.existsSync(dbDir)) {
-        fs.mkdirSync(dbDir, { recursive: true });
-      }
-
       const db = DatabaseManager.openProjectDb();
       try {
         loadVectorFunctions(db);
@@ -209,17 +199,19 @@ export class DatabaseManager {
    * such as `/`; the database then lives in the home folder, unless `MEMORY_DB_PATH` names a file.
    */
   private static openProjectDb(): Database.Database {
+    const file = process.env.MEMORY_DB_PATH || path.join(projectDir(), 'memory.sqlite');
+    const dir = path.dirname(file);
+    if (file !== ':memory:' && !fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
     try {
-      return new Database(DB_PATH);
+      return new Database(file);
     } catch (err: any) {
       // Windows reports SQLITE_CANTOPEN_ISDIR for a folder of that name
       if (process.env.MEMORY_DB_PATH || !err.code?.startsWith('SQLITE_CANTOPEN')) throw err;
 
       fs.mkdirSync(HOME_DIR, { recursive: true });
       const db = new Database(path.join(HOME_DIR, 'memory.sqlite'));
-      fallbackDir = HOME_DIR;
       console.error(
-        `[DB] Cannot create ${DB_PATH}, using ${db.name}. Set MEMORY_DB_PATH to choose another file.`
+        `[DB] Cannot create ${file}, using ${db.name}. Set MEMORY_DB_PATH to choose another file.`
       );
       return db;
     }
