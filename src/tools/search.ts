@@ -2,6 +2,7 @@ import { EmbeddingCache } from '../cache.js';
 import {
   DatabaseManager,
   IS_HIDDEN,
+  isHiddenByItself,
   type MemoryScope,
   scopeToSchemas,
   type VectorSchema,
@@ -533,6 +534,20 @@ export async function executeMemorySearch(args: SearchArgs) {
       edges: [...edgeMap.values()],
       neighbors: [...neighborMap.values()],
     };
+  }
+
+  if (ranked.length === 0) {
+    // `npx` updates version 2.0.0 by itself, so its users may learn here that it hid their memories
+    const count = (schema: VectorSchema) =>
+      db
+        .prepare(`SELECT COUNT(*) FROM ${schema}.memory WHERE ${isHiddenByItself(schema)}`)
+        .pluck()
+        .get() as number;
+    const hidden = schemas.reduce((sum, schema) => sum + count(schema), 0);
+    if (hidden > 0) {
+      const hint = `Memories that are switched off although no deletion was recorded: ${hidden}. \`npx -y @cemised/cognitive-memory restore\`, run in the project folder, lists them.`;
+      warning = warning ? `${warning} ${hint}` : hint;
+    }
   }
 
   return {

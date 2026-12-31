@@ -92,7 +92,7 @@ If the server is started in the file system root, as Claude Desktop does on macO
 
 **Memories stay out of your commits:** The server adds its database to `.git/info/exclude`, and `init` adds it to `.gitignore`, which `npm publish` respects as well. The notes folder brings its own `.gitignore`. Delete that file if you want to share the notes with your team. Tools that ignore these rules, such as `docker build`, still see the files, so choose a path outside the project for them.
 
-**Switched off is not gone:** Version 2.0.0 let memories fade that nobody had used for some weeks. `npx -y @cemised/cognitive-memory restore`, run in the project, lists the memories that are off although nobody deleted them. `restore --all` switches them on again, and `restore <id>` also brings back a deleted one, unless it was a hard delete.
+**Switched off is not gone:** Version 2.0.0 switched memories off that nobody had deleted: all exported ones after a few syncs, and those that nobody had used for some weeks. `npx -y @cemised/cognitive-memory restore`, run in the project, lists such memories. `restore --all` switches them on again, and `restore <id>` also brings back a deleted one, unless it was a hard delete. Restart every editor after the update: a server of version 2.0.0 that is still running switches them off again with its next sync.
 
 ### Docker / Local HTTP SSE Mode
 

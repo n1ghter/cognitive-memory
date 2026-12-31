@@ -1088,6 +1088,41 @@ describe('Data safety regressions', () => {
     });
   });
 
+  describe('memories that version 2.0.0 switched off', () => {
+    it('come back with a sync if their notes are still there', async () => {
+      const backup = await store('The backup runs at three');
+      const port = await store('Port is 9100', { supersedes: await store('Port is 9000') });
+      const deleted = await store('The printer is on floor two');
+      await executeMemorySync({ vaultPath: vault });
+      // Its sync did this with all exported memories, and its memory_delete recorded nothing
+      DatabaseManager.getInstance().exec('UPDATE memory SET is_active = 0');
+      fade(deleted);
+
+      const result = await executeMemorySync({ vaultPath: vault });
+      expect(result).toMatchObject({ imported: 2, errors: [] });
+      const active = DatabaseManager.getInstance()
+        .prepare('SELECT id FROM memory WHERE is_active = 1 ORDER BY rowid')
+        .pluck();
+      expect(active.all()).toEqual([backup, port]);
+    });
+
+    it('are mentioned when a search finds nothing', async () => {
+      const backup = await store('The backup runs at three');
+      const everywhere = await store('Answer briefly', { scope: 'global' });
+      await store('Port is 9100', { supersedes: await store('Port is 9000') });
+      await executeMemoryDelete({ id: await store('The printer is on floor two') });
+      const search = async (query: string, scope: 'local' | 'all' = 'all') =>
+        (await executeMemorySearch({ query, scope })).warning;
+      expect(await search('unicorns')).toBeUndefined();
+
+      fade(backup);
+      fade(everywhere, 'global');
+      expect(await search('When does the backup run?')).toMatch(/: 2\. .*cognitive-memory restore/);
+      expect(await search('When does the backup run?', 'local')).toMatch(/: 1\. /);
+      expect(await search('Which port?')).toBeUndefined();
+    });
+  });
+
   describe('vectors', () => {
     it('can store after hard-deleting the newest memory', async () => {
       embedder.online = true;

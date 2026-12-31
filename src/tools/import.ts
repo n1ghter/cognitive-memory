@@ -1,7 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { EmbeddingCache } from '../cache.js';
-import { DatabaseManager, getDefaultVaultPath, normalizeRecordId } from '../db.js';
+import {
+  DatabaseManager,
+  getDefaultVaultPath,
+  isHiddenByItself,
+  normalizeRecordId,
+} from '../db.js';
 import {
   applyNoteRelations,
   findListed,
@@ -338,6 +343,8 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
   const idsOnDisk = new Set<string>();
   const parsedFiles: NoteToImport[] = [];
   const notes: NoteWithRelations[] = [];
+  /** Notes that show their memory as active although it is switched off. */
+  const switchedOff: { file: string; id: string }[] = [];
 
   // Phase 1: Parse and collect all valid IDs
   const readNotes = (search: FolderSearch): void => {
@@ -416,6 +423,7 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
       });
       if (row && !args.force && isOutdatedNote(parsed, row)) return;
       if (changed) parsedFiles.push({ file, mtimeMs, parsed, fullId: storedId, before: row });
+      else if (row && !row.is_active && parsed.is_active) switchedOff.push({ file, id: row.id });
     } catch (err: any) {
       unknownNotes++;
       errors.push(`Error processing ${file}: ${err.message}`);
@@ -547,6 +555,18 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
     } catch (err: any) {
       errors.push(`Error inserting node ${file}: ${err.message}`);
     }
+  }
+
+  // A memory that nobody deleted or replaced is as active as its note: either the user has put the
+  // note back, or a server of version 2.0.0 switched the memory off, which happened to all of them
+  // after a few syncs. In that version, an importance of 0 can also be the sign of a deletion.
+  const switchOn = db.prepare(
+    `UPDATE memory SET is_active = 1 WHERE id = ? AND importance > 0 AND ${isHiddenByItself('main')}`
+  );
+  for (const { file, id } of switchedOff) {
+    if (switchOn.run(id).changes === 0) continue;
+    importedFiles.push(file);
+    totalImported++;
   }
 
   // Phase 3: Take over the relations, now that all nodes are in the DB

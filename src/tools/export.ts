@@ -71,9 +71,10 @@ function findNotes(
   known: Map<string, ListedRelations>,
   usual: Set<string>
 ): NoteSearch {
-  let hadNote = new Set<string>();
+  // A note that the user has just put back is not among the exported ones
+  const hadNote = new Set([...known.values()].map(({ memoryId }) => memoryId));
   try {
-    hadNote = new Set(readExportedIds(vaultDir));
+    for (const id of readExportedIds(vaultDir) ?? []) hadNote.add(id);
   } catch (_e) {
     // The next sync reports the unreadable file
   }

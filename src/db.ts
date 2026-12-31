@@ -47,6 +47,11 @@ export const NOW_IN_MS = "strftime('%Y-%m-%d %H:%M:%f', 'now')";
 export const IS_HIDDEN = `is_active = 0 AND valid_until IS NULL AND superseded_by IS NULL
   AND COALESCE(json_extract(metadata, '$.is_external'), 0) != 1`;
 
+/** SQL condition for a hidden memory without a recorded deletion. Version 2.0.0 recorded none. */
+export function isHiddenByItself(schema: VectorSchema): string {
+  return `${IS_HIDDEN} AND id NOT IN (SELECT id FROM ${schema}.deleted_memory)`;
+}
+
 /**
  * Maps a memory scope to the SQLite schema names it covers.
  *

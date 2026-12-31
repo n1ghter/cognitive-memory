@@ -1,4 +1,4 @@
-import { DatabaseManager, IS_HIDDEN, scopeToSchemas } from '../db.js';
+import { DatabaseManager, IS_HIDDEN, isHiddenByItself, scopeToSchemas } from '../db.js';
 
 interface HiddenMemory {
   id: string;
@@ -22,7 +22,7 @@ export function runRestore(args: string[]): { restored: string[]; hidden: Hidden
           .prepare(
             `SELECT id, '${schema === 'main' ? 'local' : 'global'}' AS scope, text, updated_at
              FROM ${schema}.memory
-             WHERE ${IS_HIDDEN} AND id NOT IN (SELECT id FROM ${schema}.deleted_memory)
+             WHERE ${isHiddenByItself(schema)}
              ORDER BY updated_at DESC`
           )
           .all() as HiddenMemory[]

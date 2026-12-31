@@ -125,6 +125,17 @@ describe('Notes that the user renamed or moved to a folder', () => {
         expect(notes()).toEqual([usual(b), usual(c)].sort());
       });
 
+      it('switches the memory on again when the user puts it back', async () => {
+        move(place, 'removed.txt');
+        await sync();
+        expect(row(a)).toEqual(['Alpha is deployed by hand', 0]);
+
+        move('removed.txt', place);
+        await sync();
+        expect(row(a)).toEqual(['Alpha is deployed by hand', 1]);
+        expect(notes()).toEqual([usual(b), usual(c), place].sort());
+      });
+
       it('is read by a reindex', async () => {
         await relate(b, a);
         await exportNotes();
