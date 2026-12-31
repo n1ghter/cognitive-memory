@@ -43,7 +43,6 @@ Native auto-memory in Claude Code, Cursor, Antigravity, and Windsurf locks your 
 
   ```bash
   ollama pull qwen3-embedding:8b
-  ollama pull llama3.2
   ```
 
   To use another model, set `EMBEDDING_MODEL`. Your memories are then embedded again in the background; `cognitive-memory embed` does it at once.
@@ -94,12 +93,17 @@ If the server is started in the file system root, as Claude Desktop does on macO
 
 **Switched off is not gone:** Version 2.0.0 switched memories off that nobody had deleted: all exported ones after a few syncs, and those that nobody had used for some weeks. `npx -y @cemised/cognitive-memory restore`, run in the project, lists such memories. `restore --all` switches them on again, and `restore <id>` also brings back a deleted one, unless it was a hard delete. Restart every editor after the update: a server of version 2.0.0 that is still running switches them off again with its next sync.
 
-### Docker / Local HTTP SSE Mode
+### Docker / Local HTTP Mode
 
 ```bash
 MCP_AUTH_TOKEN="your-secret-token" docker compose up -d
+claude mcp add --scope user --transport http cognitive-memory http://127.0.0.1:3000/mcp \
+  --header "Authorization: Bearer your-secret-token"
 ```
-By default `--sse` binds strictly to `127.0.0.1:3000`. Binding to a non-loopback host (`MCP_HOST=0.0.0.0`) requires `MCP_AUTH_TOKEN`.
+
+The second command connects Claude Code. Other editors need the same address and header. All of them share one project database, so memories of different projects are not kept apart as they are with `setup`. The database and the notes are in Docker volumes; `docker-compose.yml` says how to use a folder of yours for the notes and how to add Ollama.
+
+Without Docker, `npx -y @cemised/cognitive-memory http` binds strictly to `127.0.0.1:3000`. Binding to a non-loopback host (`MCP_HOST=0.0.0.0`) requires `MCP_AUTH_TOKEN`.
 
 ---
 

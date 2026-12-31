@@ -60,6 +60,8 @@ All notable changes to this project will be documented in this file.
 
 - **Changing `EMBEDDING_MODEL` no longer mixes or blocks anything:** Vectors now carry the name of their model (table `memory_vector`), and so do cached ones. A new model of the same size used to be compared with the old vectors without a word, and one of another size stopped every global search and store. Search now only uses vectors of the current model, says how many memories still need one, and embeds them in the background; `cognitive-memory embed` does it at once for the project and the global database. Vectors of earlier versions are not reused, because their model is unknown.
 - **`pnpm seed` refuses real databases:** It wrote test memories with random vectors into whatever database was configured. It now needs `MEMORY_DB_PATH` and `MEMORY_GLOBAL_DB_PATH` to point to empty ones.
+- **Docker keeps the notes and reaches Ollama:** The notes were written into the container and disappeared with every update of it. On Linux, the server could not reach the Ollama of the profile `with-ollama`, so it searched by words only. `docker-compose.yml` now keeps the notes in a volume, and `DOCKER_OLLAMA_URL` names the address. The README says how to connect an editor.
+- **The README no longer asks for a second model:** Nothing uses `llama3.2`.
 
 ### Security
 
