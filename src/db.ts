@@ -53,15 +53,15 @@ export function generateId(): string {
 }
 
 /**
- * Normalizes the record ID by splitting it into parts and removing the first part if present.
+ * Normalizes the record ID by removing the `memory:` prefix. Other colons belong to the id: notes can
+ * bring their own, such as a date with a time.
  *
  * @param id The record ID to normalize. Can be a string or an object with an 'id' property.
  * @returns The normalized record ID as a string.
  */
 export function normalizeRecordId(id: any): string {
   if (typeof id === 'string') {
-    const parts = id.split(':');
-    return parts.length > 1 ? parts.slice(1).join(':') : id;
+    return id.replace(/^memory:/, '');
   }
   if (id && typeof id === 'object' && id.id) {
     return id.id;

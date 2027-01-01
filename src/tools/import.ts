@@ -4,6 +4,7 @@ import { EmbeddingCache } from '../cache.js';
 import { DatabaseManager, normalizeRecordId } from '../db.js';
 import {
   applyNoteRelations,
+  idFromNoteName,
   type NoteWithRelations,
   readListedRelations,
   saveListedRelations,
@@ -27,7 +28,7 @@ function sqliteTimeToMs(value: string | null | undefined): number {
 
 /** Resolves the memory id of a note from its frontmatter, falling back to its file name. */
 function resolveNoteId(file: string, parsed: ParsedMemory | null): string | null {
-  return parsed?.id || file.match(/^Memory_(.+)\.md$/)?.[1] || null;
+  return parsed?.id || idFromNoteName(file.match(/^Memory_(.+)\.md$/)?.[1] ?? '') || null;
 }
 
 /** Lists regular `.md` files in a vault directory (ignoring `.md` subdirectories). */

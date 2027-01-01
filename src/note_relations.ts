@@ -1,5 +1,6 @@
 import path from 'node:path';
 import type Database from 'better-sqlite3';
+import { normalizeRecordId } from './db.js';
 
 /** What a note listed when the server last read or wrote it. */
 export interface ListedRelations {
@@ -27,16 +28,35 @@ export function relationKey(source: string, type: string, target: string): Relat
   return JSON.stringify([source, type, target]);
 }
 
+/** Characters that file systems or [[wikilinks]] cannot hold, and `%`, which marks the encoded ones. */
+const NOT_IN_NOTE_NAMES = /[%\\/:*?"<>|#^[\]\p{Cc}]/gu;
+
+/** Names the note of a memory. Notes choose their own ids, so an id must never work as a path. */
+function noteName(id: string): string {
+  const name = normalizeRecordId(id).replace(
+    NOT_IN_NOTE_NAMES,
+    (char) => `%${char.charCodeAt(0).toString(16).padStart(2, '0')}`
+  );
+  return `Memory_${name}`;
+}
+
+/** Reads the memory id back from a note name without its `Memory_` prefix. */
+export function idFromNoteName(name: string): string {
+  return name.replace(/%([0-9a-f]{2})/g, (_, code) =>
+    String.fromCharCode(Number.parseInt(code, 16))
+  );
+}
+
 export function noteFileName(id: string): string {
-  return `Memory_${String(id).split(':')[1] || id}.md`;
+  return `${noteName(id)}.md`;
 }
 
 /** Writes a relation the way the note of one of its two memories lists it. */
 export function formatRelation(memoryId: string, relation: RelationKey): string {
   const [source, type, target] = JSON.parse(relation);
-  if (source !== memoryId) return `- ⬅️ **${type}** by [[${noteFileName(source).slice(0, -3)}]]`;
+  if (source !== memoryId) return `- ⬅️ **${type}** by [[${noteName(source)}]]`;
   if (isExternal(target)) return `- **${type}** ➡️ ${target}`;
-  return `- **${type}** ➡️ [[${noteFileName(target).slice(0, -3)}]]`;
+  return `- **${type}** ➡️ [[${noteName(target)}]]`;
 }
 
 /** Reads what each note listed, by file. Call it before reading the notes themselves. */
@@ -88,7 +108,7 @@ export function applyNoteRelations(
     stored.map(({ filePath, memoryId }) => [path.basename(filePath, '.md'), memoryId])
   );
   const findLinked = (link: string): string | undefined => {
-    const id = link.replace(/^Memory_/, '');
+    const id = idFromNoteName(link.replace(/^Memory_/, ''));
     return (findMemory.get(id, `memory:${id}`) as string | undefined) ?? idByFileName.get(link);
   };
   const parseRelation = (memoryId: string, line: string): RelationKey | null => {
