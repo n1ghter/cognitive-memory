@@ -320,6 +320,45 @@ describe('Data safety regressions', () => {
       expect(errors).toEqual([expect.stringContaining(copy)]);
     });
 
+    it.each([
+      ['sync', executeMemorySync],
+      ['reindex', executeMemoryReindex],
+    ])('keeps a note whose copy has got another text before a %s', async (_name, run) => {
+      const write = (name: string, content: string, hoursAgo: number) => {
+        const time = new Date(Date.now() - hoursAgo * HOUR);
+        fs.writeFileSync(
+          path.join(vault, name),
+          content.replace(/^updated_at: .*$/m, `updated_at: ${time.toISOString()}`)
+        );
+        fs.utimesSync(path.join(vault, name), time, time);
+      };
+      const id = await store('Port is 9000');
+      const note = `Memory_${id}.md`;
+      await executeMemorySync({ vaultPath: vault });
+      age(id, 3);
+      const original = fs.readFileSync(path.join(vault, note), 'utf-8');
+      write(note, original, 3);
+      // "Make a copy" in Obsidian. The copy has the id of the original
+      const copy = `Memory_${id} 1.md`;
+      const copied = original.replace('> Port is 9000', '> Ann knows the network');
+      write(copy, copied, 2);
+      const { errors } = await run({ vaultPath: vault });
+      expect(errors).toEqual([expect.stringContaining(`${copy} and ${note} have the same "id:"`)]);
+      expect(row(id).text).toBe('Ann knows the network');
+      const [kept] = fs.readdirSync(path.join(vault, '.trash'));
+      const text = fs.readFileSync(path.join(vault, '.trash', kept), 'utf-8');
+      expect(text).toContain('\n> Port is 9000\n');
+      expect((await executeMemorySync({ vaultPath: vault })).errors).toEqual([]);
+
+      // What the message advises
+      age(id, 1);
+      write(copy, copied.replace(`id: ${id}`, 'id: network'), 0);
+      write(note, original, 0);
+      expect((await executeMemorySync({ vaultPath: vault })).errors).toEqual([]);
+      expect(row(id).text).toBe('Port is 9000');
+      expect(row('network').text).toBe('Ann knows the network');
+    });
+
     it('makes no copy of an edit that a sync has read', async () => {
       const id = await store('Port is 9000');
       const other = await store('Ann knows the network');

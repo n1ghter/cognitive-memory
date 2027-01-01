@@ -315,6 +315,31 @@ export function pathInTrash(vaultDir: string, filePath: string): string {
   return inTrash(time);
 }
 
+/**
+ * Two notes have the id of one memory if the user has copied one, maybe to write another fact into it,
+ * or if a cloud drive has. When the memory takes the text of one, the next export overwrites the other.
+ * Keeps that note and returns what to tell the user.
+ */
+export function keepOtherNotes(
+  vaultDir: string,
+  { file, parsed, fullId, before }: NoteToImport,
+  notes: NoteToImport[]
+): string[] {
+  if (!parsed.is_exported || !before || hasSameText(parsed, before)) return [];
+  const others = notes.filter(
+    (other) =>
+      other.fullId === fullId && other.parsed.is_exported && hasSameText(other.parsed, before)
+  );
+  return others.map((other) => {
+    const kept = pathInTrash(vaultDir, other.file);
+    fs.copyFileSync(path.join(vaultDir, other.file), kept);
+    return (
+      `${file} and ${other.file} have the same "id:", so they belong to one memory, which now has the text of ${file}. ` +
+      `The other note was kept as ${kept}. To get two memories, give ${file} an "id:" of its own and copy the kept text back into ${other.file}.`
+    );
+  });
+}
+
 interface ParsedMemory {
   id: string | null;
   /** True for notes written by memory_export, false for the user's own notes. */
@@ -379,6 +404,7 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
   const notes: NoteWithRelations[] = [];
   /** Notes that show their memory as active although it is switched off. */
   const switchedOff: { file: string; id: string }[] = [];
+  const allNotes: NoteToImport[] = [];
 
   // Phase 1: Parse and collect all valid IDs
   const readNotes = (search: FolderSearch): void => {
@@ -452,8 +478,10 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
         existed: row !== undefined,
         changed,
       });
+      const memoryNote = { file, mtimeMs, parsed, fullId: storedId, before: row };
+      allNotes.push(memoryNote);
       if (row && !args.force && isOutdatedNote(parsed, row)) return;
-      if (changed) parsedFiles.push({ file, mtimeMs, parsed, fullId: storedId, before: row });
+      if (changed) parsedFiles.push(memoryNote);
       else if (row && !row.is_active && parsed.is_active) switchedOff.push({ file, id: row.id });
     } catch (err: any) {
       unknownNotes++;
@@ -503,8 +531,10 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
   // Phase 2: Upsert nodes and optionally fetch embeddings (zero-Ollama resilient)
   const provider = getEmbeddingProvider();
   const chosen = new Map(rankNotes(parsedFiles).map((note) => [note.fullId, note]));
-  for (const { file, mtimeMs, parsed, fullId, before } of chosen.values()) {
+  for (const note of chosen.values()) {
+    const { file, mtimeMs, parsed, fullId, before } = note;
     try {
+      errors.push(...keepOtherNotes(exportDir, note, allNotes));
       const importTx = db.transaction((): boolean => {
         // Deleted, replaced or changed while the other notes were read and embedded: the note is
         // outdated, and the next sync compares it again

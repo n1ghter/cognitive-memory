@@ -7,6 +7,7 @@ import { getEmbeddingProvider } from '../retrieval.js';
 import { parseDbTimestampMs } from './export.js';
 import {
   applyPreparedImportBatch,
+  keepOtherNotes,
   listVaultNotes,
   MTIME_TOLERANCE_MS,
   prepareReindexImport,
@@ -116,6 +117,10 @@ export async function executeMemoryReindex(args: ReindexArgs = {}): Promise<{
   const embedded = new Set(batch.map((item) => item.fullId));
   refuseToLose((id) => embedded.has(id));
 
+  // The last note of a memory counts
+  const chosen = new Map(batch.map((note) => [note.fullId, note]));
+  const errors = [...chosen.values()].flatMap((note) => keepOtherNotes(vaultDir, note, batch));
+
   // 2. Replace everything in one transaction
   let applied = { imported: 0, vectorCount: 0 };
   const swapTx = db.transaction(() => {
@@ -174,7 +179,7 @@ export async function executeMemoryReindex(args: ReindexArgs = {}): Promise<{
     vault_path: vaultDir,
     indexed_memories: applied.imported,
     indexed_vectors: applied.vectorCount,
-    errors: [],
+    errors,
     ...(getEmbeddingProvider() !== 'none' && withoutVector > 0
       ? {
           warning: `${withoutVector} of ${applied.imported} memories were indexed without a vector because the embedding model did not answer. Only lexical search finds them until the model answers again.`,
