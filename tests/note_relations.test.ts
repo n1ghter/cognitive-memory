@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DatabaseManager } from '../src/db.js';
+import { readListedRelations } from '../src/note_relations.js';
 import { executeMemoryClearAll } from '../src/tools/clear.js';
 import { executeMemoryDelete } from '../src/tools/delete.js';
 import { executeMemoryExport } from '../src/tools/export.js';
@@ -252,6 +253,22 @@ describe('Relations in notes', () => {
     await executeMemorySync({ vaultPath: vault });
     expect(relations()).toEqual(['links_to']);
     expect(read(note(`Memory_${a}`))).toContain('**links_to**');
+  });
+
+  it('recognizes the notes of a folder that Windows programs spell in different ways', async () => {
+    await relate('links_to');
+    await executeMemoryExport({ vaultPath: vault });
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform') as PropertyDescriptor;
+    Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
+    try {
+      // VS Code starts servers in c:\..., a terminal in C:\...
+      const listed = readListedRelations(db(), vault.toUpperCase());
+      expect([...listed.keys()].sort()).toEqual(
+        [a, b].map((id) => path.join(vault.toUpperCase(), `Memory_${id}.md`)).sort()
+      );
+    } finally {
+      Object.defineProperty(process, 'platform', platform);
+    }
   });
 
   it('keeps a relation to a renamed note that cannot be read right now', async () => {

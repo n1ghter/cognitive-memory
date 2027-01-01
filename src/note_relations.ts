@@ -1,6 +1,7 @@
 import path from 'node:path';
 import type Database from 'better-sqlite3';
 import { normalizeRecordId } from './db.js';
+import { pathKey } from './paths.js';
 
 /** What a note listed when the server last read or wrote it. */
 export interface ListedRelations {
@@ -230,8 +231,9 @@ export function readListedRelations(
   const listed = new Map<string, ListedRelations>();
   for (const [note, memoryId, exportedAt, relations] of rows) {
     // Without a memory, the entry comes from a version that did not save it
-    if (!memoryId || !note.startsWith(inVault)) continue;
-    listed.set(note, { memoryId, exportedAt, relations: new Set(JSON.parse(relations)) });
+    if (!memoryId || !pathKey(note).startsWith(pathKey(inVault))) continue;
+    const filePath = inVault + note.slice(inVault.length);
+    listed.set(filePath, { memoryId, exportedAt, relations: new Set(JSON.parse(relations)) });
   }
   return listed;
 }
