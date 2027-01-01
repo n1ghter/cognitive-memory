@@ -61,6 +61,10 @@ export function noteFileName(id: string): string {
 /** Stands in the note of a memory without relations. */
 export const NO_RELATIONS = '*No direct relations to other memories.*';
 
+/** The heading of a note, and what stands for no relations. They are no part of the memory. */
+export const GENERATED_LINE =
+  /^(# .* Memory \[.*\]|[*_]No direct relations to other memories\.[*_])\s*$/i;
+
 /**
  * Writes a relation the way the note of one of its two memories lists it.
  *
@@ -75,6 +79,27 @@ export function formatRelation(
   if (source !== memoryId) return `- ⬅️ **${type}** by [[${nameOf(source)}]]`;
   if (isExternal(target)) return `- **${type}** ➡️ ${target}`;
   return `- **${type}** ➡️ [[${nameOf(target)}]]`;
+}
+
+const BOLD = String.raw`(?:\*\*|__)(.+?)(?:\*\*|__)`;
+const OUTGOING = new RegExp(String.raw`^\s*[-*+]\s+${BOLD}\s*➡️\s*(.*)$`);
+const INCOMING = new RegExp(String.raw`^\s*[-*+]\s+⬅️\s*${BOLD}\s*by(?:\s+(.*))?$`);
+
+/**
+ * Returns a relation line as `formatRelation` writes it, or null if the line is none. Formatters such as
+ * Prettier choose other marks and spaces.
+ */
+export function readRelationLine(line: string): string | null {
+  const [, outgoing, target = ''] = line.match(OUTGOING) ?? [];
+  if (outgoing) return `- **${outgoing}** ➡️ ${target}`.trimEnd();
+  const [, incoming, source = ''] = line.match(INCOMING) ?? [];
+  if (incoming) return `- ⬅️ **${incoming}** by ${source}`.trimEnd();
+  return null;
+}
+
+/** True if a formatter has moved the link of a relation, or the rest of it, to the next line. */
+export function isWrappedRelation(line: string): boolean {
+  return /\*\* (➡️|by)( \[\[[^\]]*)?$/.test(line);
 }
 
 /** Links do not care about case, and macOS can store an accent as a character of its own. */

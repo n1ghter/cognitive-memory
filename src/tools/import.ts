@@ -10,10 +10,12 @@ import {
 import {
   applyNoteRelations,
   findListed,
+  GENERATED_LINE,
   idFromNoteName,
-  NO_RELATIONS,
+  isWrappedRelation,
   type NoteWithRelations,
   readListedRelations,
+  readRelationLine,
   saveListedRelations,
 } from '../note_relations.js';
 import { OllamaClient } from '../ollama.js';
@@ -738,6 +740,8 @@ export function parseMarkdownMemory(content: string): ParsedMemory | null {
     };
 
     for (const [i, line] of content.split(/\r?\n/).entries()) {
+      const relation = section === 'relations' ? readRelationLine(line) : null;
+      const isWrapped = section === 'relations' && isWrappedRelation(relationLines.at(-1) ?? '');
       if (i === 0 && line.trim() === '---') {
         section = 'frontmatter';
       } else if (section === 'frontmatter') {
@@ -753,20 +757,18 @@ export function parseMarkdownMemory(content: string): ParsedMemory | null {
       } else if (line.startsWith('<details>')) {
         section = 'details';
         isNewParagraph = true;
-      } else if (line.startsWith('## Graph Relations')) {
+      } else if (/^## Graph Relations/i.test(line)) {
         section = 'relations';
         isNewParagraph = true;
       } else if (line.startsWith('>')) {
         addText(line.replace(/^> ?/, ''));
       } else if (line.trim() === '') {
         isNewParagraph = true;
-      } else if (section === 'relations' && /^- (⬅️ )?\*\*/.test(line)) {
-        relationLines.push(line.trimEnd());
-      } else if (
-        frontmatter.type === 'agent_memory' &&
-        !/^# .* Memory \[.*\]$/.test(line) &&
-        !line.startsWith(NO_RELATIONS)
-      ) {
+      } else if (relation) {
+        relationLines.push(relation);
+      } else if (isWrapped && /^\s/.test(line)) {
+        relationLines.push(`${relationLines.pop()} ${line.trim()}`);
+      } else if (frontmatter.type === 'agent_memory' && !GENERATED_LINE.test(line)) {
         addText(line);
       }
     }

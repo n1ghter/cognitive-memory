@@ -107,6 +107,55 @@ describe('Relations in notes', () => {
       expect(relations()).toEqual(['only_here']);
     });
 
+    // `prettier --write .` also formats the notes of a project, and editors can do it when they save
+    it.each([
+      [
+        'Prettier',
+        (content: string) =>
+          content.replace('## Graph Relations', '$&\n').replace(/^\*(No direct .*)\*$/m, '_$1_'),
+      ],
+      ['Prettier 2 with four spaces', (content: string) => content.replace(/^- /gm, '-   ')],
+      [
+        'Prettier with short lines',
+        (content: string) =>
+          content.replace(/ (\[\[.*)/g, (_, link) => `\n  ${link.replace(/ /g, '\n  ')}`),
+      ],
+      [
+        'a linter that prefers other marks',
+        (content: string) =>
+          content
+            .replace(/^- /gm, '* ')
+            .replace(/\*\*(\w+)\*\*/g, '__$1__')
+            .replace('Graph Relations', 'Graph relations')
+            .replace(' Memory [', ' memory ['),
+      ],
+    ])('reads notes as before after %s', async (_formatter, format) => {
+      const alone = await store('Gamma stands alone');
+      await executeMemoryExport({ vaultPath: vault });
+      fs.renameSync(note(`Memory_${b}`), note('My VPN for Beta'));
+      await relate('depends_on');
+      await executeMemorySync({ vaultPath: vault });
+      const memories = () =>
+        db().prepare('SELECT id, text, metadata, is_active FROM memory ORDER BY id').all();
+      const before = memories();
+
+      const linked = read(note(`Memory_${a}`));
+      for (const name of [`Memory_${a}`, 'My VPN for Beta', `Memory_${alone}`]) {
+        edit(note(name), format);
+      }
+      expect(read(note(`Memory_${a}`))).not.toBe(linked);
+      await readNotes();
+      expect(memories()).toEqual(before);
+      expect(relations()).toEqual(['depends_on']);
+    });
+
+    it('takes a bold line that is no relation for a part of the text', async () => {
+      await executeMemoryExport({ vaultPath: vault });
+      edit(note(`Memory_${a}`), addLine('- **Important:** ask Ann first'));
+      await readNotes();
+      expect(text(a)).toBe('Alpha is deployed by hand\n\n- **Important:** ask Ann first');
+    });
+
     it('follows a note that was renamed in Obsidian', async () => {
       await relate('kept');
       await relate('removed');
