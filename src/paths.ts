@@ -48,3 +48,8 @@ export function isInside(dir: string, parent: string): boolean {
   const relative = path.relative(parent, dir);
   return relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
 }
+
+/** Returns a path for comparisons: Windows ignores case, and editors write drive letters as they like. */
+export function pathKey(file: string): string {
+  return process.platform === 'win32' ? file.toLowerCase() : file;
+}

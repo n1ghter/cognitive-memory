@@ -55,7 +55,7 @@ Auto-detects installed editors (Antigravity, Cursor, Claude Desktop, Claude Code
 npx -y @cemised/cognitive-memory setup
 ```
 
-Restart the editor afterwards. The editors then start the installed version, also without a network. To update it, run `setup` again.
+Restart the editor afterwards. The editors then start the installed version, also without a network. To update it, close your editors and run `setup` again: on Windows, npm cannot replace the files of a server that is running.
 
 ### 2. Initialize a Project (Optional)
 
@@ -94,6 +94,8 @@ With the hooks that `init` adds for Claude Code, every new session starts with t
 If the server is started in the file system root, as Claude Desktop does on macOS, or in a folder where it cannot write, project memories and notes go to `~/.cognitive-memory/` as well.
 
 **Memories stay out of your commits:** The server adds its database to `.git/info/exclude`, and `init` adds it to `.gitignore`, which `npm publish` respects as well. The notes folder brings its own `.gitignore`. Delete that file if you want to share the notes with your team. Tools that ignore these rules, such as `docker build`, still see the files, so choose a path outside the project for them.
+
+**Notes are memories:** `memory_sync` brings what you change in the notes into the memory, and the other way round. You can rename notes and move them to folders inside the notes folder. If you delete a note, its memory is switched off. Put the note back, and it is on again. A copy of a note belongs to the same memory, so keep backups and archives outside of the notes folder, or in a folder whose name starts with a dot. Every project needs a notes folder of its own.
 
 **Switched off is not gone:** Version 2.0.0 switched memories off that nobody had deleted: all exported ones after a few syncs, and those that nobody had used for some weeks. `npx -y @cemised/cognitive-memory restore`, run in the project, lists such memories. `restore --all` switches them on again, and `restore <id>` also brings back a deleted one, unless it was a hard delete. Restart every editor after the update: a server of version 2.0.0 that is still running switches them off again with its next sync.
 

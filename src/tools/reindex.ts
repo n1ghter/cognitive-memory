@@ -67,7 +67,8 @@ export async function executeMemoryReindex(args: ReindexArgs = {}): Promise<{
   const rows = db
     .prepare(
       `SELECT id, is_active, updated_at,
-              is_active = 0 AND (valid_until IS NOT NULL OR superseded_by IS NOT NULL) AS replaced
+              is_active = 0 AND (valid_until IS NOT NULL OR superseded_by IS NOT NULL) AS replaced,
+              is_active = 0 AND importance = 0 AS devalued
        FROM main.memory`
     )
     .all() as {
@@ -75,6 +76,7 @@ export async function executeMemoryReindex(args: ReindexArgs = {}): Promise<{
     is_active: number;
     updated_at: string | null;
     replaced: number;
+    devalued: number;
   }[];
   // A note written before its memory changed would bring back the old metadata
   const outdated = rows.filter(
@@ -92,12 +94,13 @@ export async function executeMemoryReindex(args: ReindexArgs = {}): Promise<{
   // Notes carry ids without their prefix; without this map every id would change
   const originalIds = new Map(rows.map(({ id }) => [normalizeRecordId(id), id]));
   // Replaced memories stay as they are here: export writes no note for them, and an older note still
-  // shows them as active. Only an edit made since then, or `force`, brings them back.
+  // shows them as active. So do those that version 2.0.0 deleted, which left no other sign than an
+  // importance of 0. Only an edit made since then, or `force`, brings them back.
   const history = new Set(
     rows
-      .filter(({ id, replaced }) => {
+      .filter(({ id, replaced, devalued }) => {
         const isBackByEdit = hasActiveNote(id) && (args.force || onDisk.get(id)?.hasNewEdit);
-        return replaced && !isBackByEdit;
+        return (replaced || devalued) && !isBackByEdit;
       })
       .map(({ id }) => id)
   );

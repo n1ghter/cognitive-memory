@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { DatabaseManager } from '../db.js';
+import { DatabaseManager, metadataField } from '../db.js';
 import { isInside } from '../paths.js';
 import { executeMemoryConsolidate } from '../tools/consolidate.js';
 import { executeMemoryExport } from '../tools/export.js';
@@ -182,7 +182,7 @@ export function formatGlobalMemories(): string {
     .prepare(
       `SELECT text FROM global.memory
        WHERE is_active = 1 AND valid_until IS NULL
-         AND COALESCE(json_extract(metadata, '$.profile'), 'user') != 'working'
+         AND COALESCE(${metadataField('profile')}, 'user') != 'working'
        ORDER BY importance DESC, created_at DESC`
     )
     .pluck()

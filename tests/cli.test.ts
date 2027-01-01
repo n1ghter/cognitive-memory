@@ -403,7 +403,9 @@ describe('CLI Scripts', () => {
 
     it('restore lists hidden memories and says when an id is wrong', async () => {
       const list = await run(['restore']);
-      expect(JSON.parse(list.output)).toEqual({ restored: [], hidden: [] });
+      const database = expect.stringMatching(/\.sqlite$/);
+      const result = { databases: [database, database], restored: [], hidden: [] };
+      expect(JSON.parse(list.output)).toEqual(result);
       expect(list.code).toBe(0);
       const wrong = await run(['restore', 'missing']);
       expect(wrong.output).toMatch(/^Restore failed: 'missing' .*\n$/);

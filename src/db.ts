@@ -35,12 +35,17 @@ export type VectorSchema = 'main' | 'global';
  */
 export const NOW_IN_MS = "strftime('%Y-%m-%d %H:%M:%f', 'now')";
 
+/** SQL for a field of the metadata, or NULL if they are broken: one such row must not stop a query. */
+export function metadataField(name: string): string {
+  return `CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.${name}') END`;
+}
+
 /**
  * SQL condition for a memory that is switched off: deleted without `hard`, faded in version 2.0.0 or
  * left without its note. Replaced memories are history, and links to external notes no memories.
  */
 export const IS_HIDDEN = `is_active = 0 AND valid_until IS NULL AND superseded_by IS NULL
-  AND COALESCE(json_extract(metadata, '$.is_external'), 0) != 1`;
+  AND COALESCE(${metadataField('is_external')}, 0) != 1`;
 
 /** SQL condition for a hidden memory without a recorded deletion. Version 2.0.0 recorded none. */
 export function isHiddenByItself(schema: VectorSchema): string {
@@ -222,6 +227,11 @@ export class DatabaseManager {
     }
   }
 
+  /** Returns the file of a database. */
+  public static fileOf(schema: VectorSchema): string {
+    return schema === 'global' ? GLOBAL_DB_PATH : DatabaseManager.getInstance().name;
+  }
+
   /**
    * Switches a database to WAL. The first switch needs the file for itself, and SQLite does not wait
    * for that: when two servers create a database at the same moment, one of them has to try again.
@@ -289,10 +299,12 @@ export class DatabaseManager {
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP
       );
 
+      -- vault: the folder from which the user deleted the note, NULL after memory_delete
       CREATE TABLE IF NOT EXISTS ${schemaName}.deleted_memory (
         id TEXT PRIMARY KEY,
         deleted_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-        is_hard INTEGER DEFAULT 0
+        is_hard INTEGER DEFAULT 0,
+        vault TEXT
       );
 
       CREATE TABLE IF NOT EXISTS ${schemaName}.vault_note (
@@ -326,6 +338,7 @@ export class DatabaseManager {
       `ALTER TABLE ${schemaName}.memory ADD COLUMN superseded_by TEXT`,
       `ALTER TABLE ${schemaName}.edges ADD COLUMN is_external INTEGER DEFAULT 0`,
       `ALTER TABLE ${schemaName}.deleted_memory ADD COLUMN is_hard INTEGER DEFAULT 0`,
+      `ALTER TABLE ${schemaName}.deleted_memory ADD COLUMN vault TEXT`,
       `ALTER TABLE ${schemaName}.vault_note ADD COLUMN memory_id TEXT`,
     ]) {
       try {

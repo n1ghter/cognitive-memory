@@ -19,6 +19,7 @@ import {
   saveListedRelations,
 } from '../note_relations.js';
 import { OllamaClient } from '../ollama.js';
+import { pathKey } from '../paths.js';
 import { getEmbeddingProvider } from '../retrieval.js';
 import { saveVector } from '../vectors.js';
 
@@ -155,16 +156,26 @@ export function isOutdatedNote(
   return isFromBefore && hasSameText(parsed, row);
 }
 
+interface Deletion {
+  deleted_at: string;
+  is_hard: number;
+  /** The vault from which the user deleted the note, or null after `memory_delete`. */
+  vault: string | null;
+}
+
 /**
- * True if the user changed a note after its memory was deleted, and so wants it back. A note of their
- * own is about more than the memory taken from it, so there only another text counts.
+ * True if the user wants a deleted memory back: they have put the note that they had deleted back into
+ * this vault, or have changed a note since. A note of their own is about more than the memory taken from
+ * it, so there only another text counts.
  */
-function isEditedAfter(
-  { deleted_at }: { deleted_at: string },
+function isWantedBack(
+  { deleted_at, vault }: Deletion,
+  vaultDir: string,
   mtimeMs: number,
   parsed: ParsedMemory,
   row: StoredMemory | undefined
 ): boolean {
+  if (vault && pathKey(vault) === pathKey(vaultDir)) return true;
   return isNewer(mtimeMs, deleted_at) && (parsed.is_exported || !hasSameText(parsed, row));
 }
 
@@ -309,16 +320,19 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
   success: true;
   imported_files: string[];
   total_imported: number;
+  /** The memories that were switched off because the user had deleted their notes. */
+  removed: string[];
   errors: string[];
 }> {
   const exportDir = args.vaultPath ? path.resolve(args.vaultPath) : getDefaultVaultPath();
 
   if (!fs.existsSync(exportDir)) {
-    return { success: true, imported_files: [], total_imported: 0, errors: [] };
+    return { success: true, imported_files: [], total_imported: 0, removed: [], errors: [] };
   }
 
   const db = DatabaseManager.getInstance();
   const importedFiles: string[] = [];
+  const removed: string[] = [];
   const errors: string[] = [];
   let totalImported = 0;
 
@@ -385,21 +399,18 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
       // Read before its deletion, so that one in between is noticed here or when the note is imported
       const row = findStored.get(shortId, fullId) as StoredMemory | undefined;
       const deletion = db
-        .prepare('SELECT deleted_at, is_hard FROM deleted_memory WHERE id = ? OR id = ?')
-        .get(shortId, fullId) as { deleted_at: string; is_hard: number } | undefined;
-      if (deletion) {
-        if (!isEditedAfter(deletion, mtimeMs, parsed, row)) {
-          // The agent deleted this memory and the user has not touched the note since.
-          // Sync mirrors the deletion on disk; a reindex only skips the note. Only a hard delete
-          // erases the note: after memory_clear_all the vault can hold the last copy of the others.
-          // A note the user wrote themselves holds more than the memory taken from it, so it stays.
-          if (!args.force && parsed.is_exported) {
-            if (deletion.is_hard) fs.unlinkSync(filePath);
-            else fs.renameSync(filePath, pathInTrash(exportDir, filePath));
-          }
-          return;
+        .prepare('SELECT deleted_at, is_hard, vault FROM deleted_memory WHERE id = ? OR id = ?')
+        .get(shortId, fullId) as Deletion | undefined;
+      if (deletion && !isWantedBack(deletion, exportDir, mtimeMs, parsed, row)) {
+        // The memory was deleted, and the user has not touched the note since.
+        // Sync mirrors the deletion on disk; a reindex only skips the note. Only a hard delete
+        // erases the note: after memory_clear_all the vault can hold the last copy of the others.
+        // A note the user wrote themselves holds more than the memory taken from it, so it stays.
+        if (!args.force && parsed.is_exported) {
+          if (deletion.is_hard) fs.unlinkSync(filePath);
+          else fs.renameSync(filePath, pathInTrash(exportDir, filePath));
         }
-        db.prepare('DELETE FROM deleted_memory WHERE id = ? OR id = ?').run(shortId, fullId);
+        return;
       }
 
       const changed = args.force || !row || isNewer(mtimeMs, row.updated_at);
@@ -457,10 +468,18 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
         'Use memory_delete to remove memories on purpose.'
     );
   } else {
-    for (const id of missing) {
-      // File was exported but is no longer on disk -> User deleted it!
-      db.prepare('UPDATE memory SET is_active = 0 WHERE id = ?').run(id);
-    }
+    // Exported but no longer on disk: the user deleted the note. That counts for their other vaults too
+    const switchOff = db.prepare('UPDATE memory SET is_active = 0 WHERE id = ? AND is_active = 1');
+    const remember = db.prepare(
+      'INSERT OR REPLACE INTO deleted_memory (id, is_hard, vault) VALUES (?, 0, ?)'
+    );
+    db.transaction(() => {
+      for (const id of missing) {
+        if (switchOff.run(id).changes === 0) continue;
+        remember.run(id, exportDir);
+        removed.push(id);
+      }
+    }).immediate();
   }
 
   // Phase 2: Upsert nodes and optionally fetch embeddings (zero-Ollama resilient)
@@ -518,6 +537,10 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
             parsed.superseded_by ?? null
           );
         }
+        db.prepare('DELETE FROM deleted_memory WHERE id IN (?, ?)').run(
+          fullId,
+          normalizeRecordId(fullId)
+        );
         // Embedding can take minutes. If the sync is stopped before it gets to the relations, the next
         // one must still find them new, not already taken over
         const filePath = path.join(exportDir, file);
@@ -563,10 +586,15 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
   // note back, or a server of version 2.0.0 switched the memory off, which happened to all of them
   // after a few syncs. In that version, an importance of 0 can also be the sign of a deletion.
   const switchOn = db.prepare(
-    `UPDATE memory SET is_active = 1 WHERE id = ? AND importance > 0 AND ${isHiddenByItself('main')}`
+    `UPDATE memory SET is_active = 1
+     WHERE id = ? AND (importance > 0 OR ?) AND ${isHiddenByItself('main')}`
+  );
+  const putBack = db.prepare('DELETE FROM deleted_memory WHERE id = ? AND vault IS NOT NULL');
+  const switchOnTx = db.transaction(
+    (id: string) => switchOn.run(id, putBack.run(id).changes).changes > 0
   );
   for (const { file, id } of switchedOff) {
-    if (switchOn.run(id).changes === 0) continue;
+    if (!switchOnTx.immediate(id)) continue;
     importedFiles.push(file);
     totalImported++;
   }
@@ -579,7 +607,13 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
     errors.push(`Error updating relations: ${err.message}`);
   }
 
-  return { success: true, imported_files: importedFiles, total_imported: totalImported, errors };
+  return {
+    success: true,
+    imported_files: importedFiles,
+    total_imported: totalImported,
+    removed,
+    errors,
+  };
 }
 
 export interface PreparedImportItem extends NoteToImport {
@@ -628,9 +662,9 @@ export async function prepareReindexImport(
 
     const before = findStored.get(fullId) as StoredMemory | undefined;
     const deletion = db
-      .prepare('SELECT deleted_at FROM deleted_memory WHERE id = ? OR id = ?')
-      .get(shortId, fullId) as { deleted_at: string } | undefined;
-    if (deletion && !isEditedAfter(deletion, mtimeMs, parsed, before)) continue;
+      .prepare('SELECT deleted_at, is_hard, vault FROM deleted_memory WHERE id = ? OR id = ?')
+      .get(shortId, fullId) as Deletion | undefined;
+    if (deletion && !isWantedBack(deletion, vaultDir, mtimeMs, parsed, before)) continue;
 
     let embedding: number[] | null = null;
     if (provider !== 'none') {

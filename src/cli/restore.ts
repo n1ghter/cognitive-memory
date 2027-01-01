@@ -1,4 +1,11 @@
-import { DatabaseManager, IS_HIDDEN, isHiddenByItself, scopeToSchemas } from '../db.js';
+import {
+  DatabaseManager,
+  IS_HIDDEN,
+  isHiddenByItself,
+  normalizeRecordId,
+  scopeToSchemas,
+  type VectorSchema,
+} from '../db.js';
 
 interface HiddenMemory {
   id: string;
@@ -8,32 +15,46 @@ interface HiddenMemory {
 }
 
 /**
- * Switches memories on again, and lists those that are off although `memory_delete` was not used:
- * version 2.0.0 let unused memories fade, and sync switches a memory off when its note is gone.
+ * Switches memories on again, and lists those that are off although nobody deleted them or their note:
+ * version 2.0.0 let unused memories fade, and switched off all exported ones after a few syncs.
  *
  * @param args Ids of memories, or `--all` for every listed one. Without them, nothing changes.
  */
-export function runRestore(args: string[]): { restored: string[]; hidden: HiddenMemory[] } {
+export function runRestore(args: string[]): {
+  databases: string[];
+  restored: string[];
+  hidden: HiddenMemory[];
+} {
   const db = DatabaseManager.getInstance();
-  const listHidden = () =>
-    scopeToSchemas('all').flatMap(
+  const schemas = scopeToSchemas('all');
+  const find = (where: (schema: VectorSchema) => string, ...params: string[]) =>
+    schemas.flatMap(
       (schema) =>
         db
           .prepare(
             `SELECT id, '${schema === 'main' ? 'local' : 'global'}' AS scope, text, updated_at
              FROM ${schema}.memory
-             WHERE ${isHiddenByItself(schema)}
+             WHERE ${where(schema)}
              ORDER BY updated_at DESC`
           )
-          .all() as HiddenMemory[]
+          .all(...params) as HiddenMemory[]
     );
+  const findById = (id: string) => {
+    const ids = [id, normalizeRecordId(id), `memory:${id}`];
+    const found = find(() => `id IN (?, ?, ?) AND ${IS_HIDDEN}`, ...ids);
+    if (found.length === 0) {
+      throw new Error(`'${id}' is no hidden memory. Nothing was restored.`);
+    }
+    return found;
+  };
 
-  const ids = args.includes('--all')
-    ? listHidden().map(({ id }) => id)
-    : args.filter((arg) => !arg.startsWith('--'));
+  const restored: string[] = [];
   db.transaction(() => {
-    for (const id of ids) {
-      const { schema, id: storedId } = DatabaseManager.findMemory(id) ?? { schema: 'main', id };
+    const chosen = args.includes('--all')
+      ? find(isHiddenByItself)
+      : args.filter((arg) => !arg.startsWith('--')).flatMap(findById);
+    for (const { id, scope } of chosen) {
+      const [schema] = scopeToSchemas(scope);
       // The importance from before is not known: fading and deleting both set it to 0
       const { changes } = db
         .prepare(
@@ -41,10 +62,15 @@ export function runRestore(args: string[]): { restored: string[]; hidden: Hidden
            SET is_active = 1, importance = MAX(importance, 0.5), updated_at = CURRENT_TIMESTAMP
            WHERE id = ? AND ${IS_HIDDEN}`
         )
-        .run(storedId);
-      if (changes === 0) throw new Error(`'${id}' is no hidden memory. Nothing was restored.`);
-      db.prepare(`DELETE FROM ${schema}.deleted_memory WHERE id = ?`).run(storedId);
+        .run(id);
+      if (changes === 0) continue; // Named twice
+      db.prepare(`DELETE FROM ${schema}.deleted_memory WHERE id = ?`).run(id);
+      restored.push(id);
     }
   }).immediate();
-  return { restored: ids, hidden: listHidden() };
+  return {
+    databases: schemas.map((schema) => DatabaseManager.fileOf(schema)),
+    restored,
+    hidden: find(isHiddenByItself),
+  };
 }

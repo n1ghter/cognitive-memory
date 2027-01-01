@@ -14,6 +14,8 @@ export async function executeMemorySync(args: SyncArgs = {}): Promise<{
   success: true;
   imported: number;
   exported: number;
+  /** The memories that were switched off because the user had deleted their notes, if there are any. */
+  removed?: string[];
   errors: string[];
   ref_drift?: CheckRefDriftResult['summary'];
 }> {
@@ -32,6 +34,7 @@ export async function executeMemorySync(args: SyncArgs = {}): Promise<{
     success: true,
     imported: importResult.total_imported,
     exported: exportResult.total_exported,
+    ...(importResult.removed.length > 0 ? { removed: importResult.removed } : {}),
     errors: [...importResult.errors, ...exportResult.errors],
     ...(refDrift ? { ref_drift: refDrift } : {}),
   };
