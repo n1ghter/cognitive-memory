@@ -10,6 +10,11 @@ interface GraphData {
   links: any[];
 }
 
+/** The graph libraries insert tooltips as HTML, so memory text must not reach them unescaped. */
+function escapeHtml(text: string): string {
+  return text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+}
+
 export default function MemoryGraph() {
   const [data, setData] = useState<GraphData>({ nodes: [], links: [] });
   const [isLoading, setIsLoading] = useState(true);
@@ -535,7 +540,7 @@ export default function MemoryGraph() {
                 <span class="tooltip-dot" style="background: ${badgeColor};"></span>
                 ${typeLabel}
               </div>
-              <div class="tooltip-title">${node.name}</div>
+              <div class="tooltip-title">${escapeHtml(String(node.name ?? ''))}</div>
             </div>
           `;
         }}

@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import ForceGraph3D from 'react-force-graph-3d';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import MemoryGraph from './MemoryGraph';
 
@@ -73,6 +74,26 @@ describe('MemoryGraph', () => {
       expect(screen.queryByText('RECONSTRUCTING MEMORY LINKS...')).not.toBeInTheDocument();
     });
     expect(screen.getByText('Showing 2 / 2 nodes')).toBeInTheDocument();
+  });
+
+  it('shows memory text in the tooltip as text, not as HTML', async () => {
+    const name = `<b title="x">5 > 3</b> & 'quoted'`;
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({ nodes: [{ id: '1', name, sourceDb: 'local' }], links: [] }),
+    }) as any;
+
+    render(<MemoryGraph />);
+    await waitFor(() => {
+      expect(screen.getByText('Showing 1 / 1 nodes')).toBeInTheDocument();
+    });
+
+    const [props] = vi.mocked(ForceGraph3D).mock.lastCall as any[];
+    const tooltip = document.createElement('div');
+    tooltip.innerHTML = props.nodeLabel({ id: '1', name, sourceDb: 'local' });
+    const title = tooltip.querySelector('.tooltip-title');
+    expect(title?.textContent).toBe(name);
+    expect(title?.children).toHaveLength(0);
   });
 
   it('handles keyboard shortcuts (Ctrl+K and Escape)', () => {

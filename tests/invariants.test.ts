@@ -106,8 +106,23 @@ describe('Repository engineering invariants (AGENTS.md / ADR 0002 / ADR 0004)', 
 
   it('enforces public repository hygiene (zero personal paths, secrets, or unexpected Cyrillic)', () => {
     const tracked = getTrackedFiles();
-    const rootDocs = new Set(['AGENTS.md', 'CONTRIBUTING.md', 'README.md', 'ROADMAP.md']);
-    const scopedPrefixes = ['src/', 'tests/', 'scripts/', 'evals/', '.github/', 'docs/'];
+    const rootDocs = new Set([
+      'AGENTS.md',
+      'CLAUDE.md',
+      'CONTRIBUTING.md',
+      'README.md',
+      'ROADMAP.md',
+    ]);
+    const scopedPrefixes = [
+      'src/',
+      'tests/',
+      'scripts/',
+      'evals/',
+      '.github/',
+      'docs/',
+      '.agents/',
+      '.claude/',
+    ];
     const cyrillicAllowlist = new Set([
       'evals/dataset.json',
       'evals/multilingual/heldout.json',
@@ -181,14 +196,20 @@ describe('Repository engineering invariants (AGENTS.md / ADR 0002 / ADR 0004)', 
     expect(process.env.MEMORY_GLOBAL_DB_PATH).toBe(':memory:');
   });
 
-  it('enforces doc <-> package.json script parity for AGENTS.md and CONTRIBUTING.md', () => {
+  it('enforces doc <-> package.json script parity for contributor docs and agent skills', () => {
     const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8')) as {
       scripts?: Record<string, string>;
     };
     const declaredScripts = new Set(Object.keys(pkg.scripts ?? {}));
     const missing: string[] = [];
 
-    for (const docFile of ['AGENTS.md', 'CONTRIBUTING.md']) {
+    for (const docFile of [
+      'AGENTS.md',
+      'CONTRIBUTING.md',
+      '.agents/skills/pr-preflight/SKILL.md',
+      '.claude/skills/adversarial-review/SKILL.md',
+      '.claude/skills/ratchet-fix/SKILL.md',
+    ]) {
       const content = fs.readFileSync(path.join(REPO_ROOT, docFile), 'utf8');
       const referenced = extractPnpmScriptInvocations(content);
       expect(referenced.length).toBeGreaterThan(0);
@@ -229,6 +250,37 @@ describe('Repository engineering invariants (AGENTS.md / ADR 0002 / ADR 0004)', 
     expect(pkg.bin?.['cognitive-memory']).toBe('./dist/index.js');
     expect(pkg.devDependencies?.tsx).toBeDefined();
     expect(pkg.devDependencies?.['ts-node']).toBeUndefined();
+  });
+
+  it('keeps .agents/skills/pr-preflight/SKILL.md concise (<= 35 lines)', () => {
+    const skill = fs.readFileSync(
+      path.join(REPO_ROOT, '.agents', 'skills', 'pr-preflight', 'SKILL.md'),
+      'utf8'
+    );
+    expect(skill).toContain('pnpm verify');
+    expect(skill.trimEnd().split(/\r?\n/).length).toBeLessThanOrEqual(35);
+  });
+
+  it('imports AGENTS.md from CLAUDE.md, because Claude Code skips AGENTS.md once a CLAUDE.md exists', () => {
+    const claudeMd = fs.readFileSync(path.join(REPO_ROOT, 'CLAUDE.md'), 'utf8');
+    expect(claudeMd).toMatch(/^@AGENTS\.md\r?$/m);
+  });
+
+  it('tracks only shared agents and skills under .claude/ and ignores local Claude Code state', () => {
+    const tracked = getTrackedFiles().filter((f) => f.startsWith('.claude/'));
+    expect(tracked.filter((f) => !/^\.claude\/(agents|skills)\/.+\.md$/.test(f))).toEqual([]);
+
+    const local = [
+      '.claude/settings.json',
+      '.claude/settings.local.json',
+      '.claude/worktrees/x/README.md',
+      'CLAUDE.local.md',
+    ];
+    const ignored = execFileSync('git', ['check-ignore', '--no-index', ...local], {
+      cwd: REPO_ROOT,
+      encoding: 'utf8',
+    });
+    expect(ignored.trim().split(/\r?\n/)).toEqual(local);
   });
 });
 

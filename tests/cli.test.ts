@@ -23,6 +23,7 @@ import {
   runLifecycleHook,
   shouldSkipHookForInput,
 } from '../src/hooks/lifecycle.js';
+import { projectDir } from '../src/paths.js';
 
 describe('CLI Scripts', () => {
   let tmpDir: string;
@@ -354,5 +355,100 @@ describe('CLI Scripts', () => {
       expect(res.errors.length).toBeGreaterThan(0);
       expect(console.error).toHaveBeenCalled();
     });
+
+    it.skipIf(process.platform === 'win32')(
+      'keeps the permissions of a config that may hold API keys',
+      async () => {
+        const configPath = path.join(
+          tmpDir,
+          'Library',
+          'Application Support',
+          'Claude',
+          'claude_desktop_config.json'
+        );
+        fs.mkdirSync(path.dirname(configPath), { recursive: true });
+        fs.writeFileSync(configPath, '{}', { mode: 0o600 });
+
+        const res = await runSetup({ homedir: tmpDir, platform: 'darwin' });
+
+        expect(res.configured).toEqual(['Claude Desktop']);
+        expect(fs.statSync(configPath).mode & 0o777).toBe(0o600);
+      }
+    );
+
+    it.skipIf(process.platform === 'win32')(
+      'writes to the target of a symlinked config instead of replacing the link',
+      async () => {
+        const target = path.join(tmpDir, 'dotfiles', 'claude.json');
+        const link = path.join(tmpDir, '.claude.json');
+        fs.mkdirSync(path.dirname(target));
+        fs.writeFileSync(target, '{}');
+        fs.symlinkSync(target, link);
+
+        await runSetup({ homedir: tmpDir, platform: 'darwin' });
+
+        expect(fs.lstatSync(link).isSymbolicLink()).toBe(true);
+        expect(JSON.parse(fs.readFileSync(target, 'utf-8')).mcpServers).toHaveProperty(
+          'cognitive-memory'
+        );
+      }
+    );
+  });
+
+  describe('start without a project (Claude Desktop)', () => {
+    const root = path.parse(process.cwd()).root;
+    const distIndex = path.resolve(import.meta.dirname, '..', 'dist', 'index.js');
+
+    /** Starts the compiled server as a desktop app does and returns its answer to `initialize`. */
+    function startServer(cwd: string, home: string): { answer: any; stderr: string } {
+      const { MEMORY_DB_PATH, MEMORY_GLOBAL_DB_PATH, NODE_ENV, VITEST, ...env } = process.env;
+      const proc = spawnSync(process.execPath, [distIndex], {
+        cwd,
+        input: `${JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'initialize',
+          params: {
+            protocolVersion: '2025-06-18',
+            capabilities: {},
+            clientInfo: { name: 'test', version: '1' },
+          },
+        })}\n`,
+        encoding: 'utf-8',
+        env: { ...env, HOME: home, USERPROFILE: home, EMBEDDING_PROVIDER: 'none' },
+        timeout: 10000,
+      });
+      return { answer: proc.stdout ? JSON.parse(proc.stdout) : null, stderr: proc.stderr };
+    }
+
+    it('keeps project files in the project, but not in the file system root', () => {
+      const project = path.join(root, 'work', 'project');
+      expect(projectDir(project, tmpDir)).toBe(project);
+      expect(projectDir(root, tmpDir)).toBe(path.join(tmpDir, '.cognitive-memory'));
+    });
+
+    it.skipIf(!fs.existsSync(distIndex) && process.env.REQUIRE_DIST_E2E !== '1')(
+      'answers when it is started in the file system root, which is read-only on macOS',
+      () => {
+        const { answer, stderr } = startServer(root, tmpDir);
+
+        expect(answer?.result?.serverInfo?.name, stderr).toBe('cognitive-memory');
+        expect(fs.readdirSync(path.join(tmpDir, '.cognitive-memory'))).toEqual(
+          expect.arrayContaining(['global-memory.sqlite', 'memory.sqlite'])
+        );
+      }
+    );
+
+    it.skipIf(!fs.existsSync(distIndex) && process.env.REQUIRE_DIST_E2E !== '1')(
+      'answers when the path of the global database contains a quote',
+      () => {
+        const home = path.join(tmpDir, "o'brien");
+        fs.mkdirSync(home);
+
+        const { answer, stderr } = startServer(tmpDir, home);
+
+        expect(answer?.result?.serverInfo?.name, stderr).toBe('cognitive-memory');
+      }
+    );
   });
 });

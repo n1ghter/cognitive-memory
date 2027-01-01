@@ -52,11 +52,16 @@ describe('Memory scope (local / global / all)', () => {
     );
   });
 
-  it('searches local only by default, global only, or both', async () => {
+  it('searches both by default, or only one of them', async () => {
     await executeMemoryStore({ text: 'Project fact' });
     await executeMemoryStore({ text: 'User-wide fact', scope: 'global' });
 
-    const local = await executeMemorySearch({ query: 'fact', threshold: 0, limit: 10 });
+    const local = await executeMemorySearch({
+      query: 'fact',
+      threshold: 0,
+      limit: 10,
+      scope: 'local',
+    });
     expect(local.results.map((r) => r.text)).toEqual(['Project fact']);
     expect(local.results[0].scope).toBe('local');
 
@@ -69,7 +74,7 @@ describe('Memory scope (local / global / all)', () => {
     expect(global.results.map((r) => r.text)).toEqual(['User-wide fact']);
     expect(global.results[0].scope).toBe('global');
 
-    const all = await executeMemorySearch({ query: 'fact', threshold: 0, limit: 10, scope: 'all' });
+    const all = await executeMemorySearch({ query: 'fact', threshold: 0, limit: 10 });
     expect(all.results.map((r) => r.scope).sort()).toEqual(['global', 'local']);
   });
 
