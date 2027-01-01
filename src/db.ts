@@ -233,16 +233,17 @@ export class DatabaseManager {
   }
 
   /**
-   * Switches a database to WAL. The first switch needs the file for itself, and SQLite does not wait
-   * for that: when two servers create a database at the same moment, one of them has to try again.
+   * Switches a database to WAL. The first switch needs the file for itself, and SQLite does not always
+   * wait for that: when two servers create a database at the same moment, one of them has to try again.
    */
   private static enableWal(db: Database.Database, schema: VectorSchema): void {
-    for (let attempts = 500; ; attempts--) {
+    const deadline = Date.now() + 5000;
+    for (;;) {
       try {
         db.pragma(`${schema}.journal_mode = WAL`);
         return;
       } catch (err: any) {
-        if (err.code !== 'SQLITE_BUSY' || attempts <= 0) throw err;
+        if (err.code !== 'SQLITE_BUSY' || Date.now() > deadline) throw err;
         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
       }
     }
@@ -343,8 +344,8 @@ export class DatabaseManager {
     ]) {
       try {
         db.exec(ddl);
-      } catch (_e) {
-        // Column already exists or table doesn't exist yet
+      } catch (err: any) {
+        if (!err.message.includes('duplicate column name')) throw err;
       }
     }
   }

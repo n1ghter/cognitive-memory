@@ -92,6 +92,18 @@ describe('Starting the server', () => {
       expect(await find('lamp')).toEqual(['The harbour lamp is green']);
     });
 
+    it('does not start with half of the columns when a migration fails', async () => {
+      const exec = Database.prototype.exec;
+      vi.spyOn(Database.prototype, 'exec').mockImplementation(function (
+        this: Database.Database,
+        sql
+      ) {
+        if (sql.includes('ADD COLUMN superseded_by')) throw new Error('database is locked');
+        return exec.call(this, sql);
+      });
+      await expect(start()).rejects.toThrow('database is locked');
+    });
+
     it('fills the word index that an earlier build left empty', async () => {
       const db = await start();
       db.exec("DELETE FROM fts_memory WHERE rowid = (SELECT rowid FROM memory WHERE id = 'lamp')");
