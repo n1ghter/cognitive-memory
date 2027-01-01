@@ -80,7 +80,7 @@ Search uses it from then on. Larger models find more, or return less that does n
 
 The numbers come from the held-out questions of the [evals](evals/README.md#track-f-languages), in six languages ([more](docs/adr/0007-small-default-model-and-model-profiles.md#consequences)). A strong computer has a graphics card with 8 GB, or Apple Silicon and 16 GB; `setup` names the models that suit yours. Both Giga-Embeddings are by Sber, and their files for Ollama are community builds.
 
-To use another model, pull it and name it once for all editors. Restart them afterwards:
+To use another model, pull it. Then close your editors and name it once for all of them:
 
 ```bash
 npx -y @cemised/cognitive-memory setup --model qwen3-embedding:8b
