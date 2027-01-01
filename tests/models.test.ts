@@ -200,6 +200,18 @@ describe('which model is used', () => {
     expect(names()).toEqual([FORMER]);
   });
 
+  it('does not hide the vectors of the former default from the first call after a start', async () => {
+    installed = [FORMER];
+    const { executeMemoryStore } = await import('../src/tools/store.js');
+    await executeMemoryStore({ text: 'The harbour lamp is green' });
+    await executeMemoryStore({ text: 'Nachts leuchtet am Kai etwas' });
+
+    // Nothing has asked Ollama yet, so the server does not know which of the two it will use
+    await start();
+    const { executeMemoryConsolidate } = await import('../src/tools/consolidate.js');
+    expect((await executeMemoryConsolidate()).suggestions).toHaveLength(1);
+  });
+
   it('names the vectors and the cache of the former default as version 2.1 did', async () => {
     installed = [FORMER];
     await EmbeddingCache.getEmbedding('a');

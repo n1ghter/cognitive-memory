@@ -100,7 +100,14 @@ export function toModelInput(text: string, role: TextRole, model = getEmbeddingM
  * Names what made the vectors of memories: the model, and the prefix it got. Vectors with another
  * name are never compared, so a version that changes a prefix embeds the memories again.
  */
-export function getVectorName(): string {
-  const prefix = toModelInput('', 'memory');
-  return prefix ? `${getEmbeddingModel()} with "${prefix}"` : getEmbeddingModel();
+export function getVectorName(model = getEmbeddingModel()): string {
+  const prefix = toModelInput('', 'memory', model);
+  return prefix ? `${model} with "${prefix}"` : model;
+}
+
+/** Like `getVectorName`, but names both defaults while no request has shown which one is installed. */
+export function getPossibleVectorNames(): string[] {
+  const isDecided = getChosenModel() || settledDefault;
+  const models = isDecided ? [getEmbeddingModel()] : [DEFAULT_MODEL, FORMER_DEFAULT_MODEL];
+  return models.map((model) => getVectorName(model));
 }
