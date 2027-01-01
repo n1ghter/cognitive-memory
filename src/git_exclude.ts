@@ -90,7 +90,10 @@ export function excludeFromGit(file: string): void {
       .split(path.sep)
       .join('/')
       .replace(/[\\*?[\]]/g, '\\$&')}`;
-    const excludeFile = path.join(findCommonGitDir(findGitDir(workTree)), 'info', 'exclude');
+    const gitDir = findCommonGitDir(findGitDir(workTree));
+    // The `.git` file of a downloaded folder can name any folder
+    if (!fs.existsSync(path.join(gitDir, 'HEAD'))) throw new Error(`${gitDir} is no git folder`);
+    const excludeFile = path.join(gitDir, 'info', 'exclude');
     if (addIgnoreRules(excludeFile, databaseRules(pattern))) {
       console.error(`[DB] git ignores ${file} from now on (${excludeFile})`);
     }

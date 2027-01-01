@@ -111,6 +111,14 @@ describe('Keeping memories out of git', () => {
     expect(untracked(project)).toBe('');
   });
 
+  it('writes nothing into a folder that is no git folder, whatever a `.git` file says', async () => {
+    const other = path.join(dir, 'other');
+    fs.mkdirSync(other);
+    fs.writeFileSync(path.join(project, '.git'), `gitdir: ${other}`);
+    await useMemory(project);
+    expect(fs.readdirSync(other)).toEqual([]);
+  });
+
   it('writes no rules for notes into a vault that the user named', async () => {
     git(project, 'init');
     const vault = path.join(project, 'vault');
@@ -176,23 +184,43 @@ describe('Keeping memories out of git', () => {
     expect(console.error).toHaveBeenCalledWith(expect.stringContaining('not UTF-8'));
   });
 
-  it('init ignores notes of earlier versions, but not notes that the project shares', async () => {
-    // A git hook that runs these tests sets variables that point to its own repository
-    for (const name of Object.keys(process.env)) {
-      if (name.startsWith('GIT_')) vi.stubEnv(name, undefined);
-    }
-    git(project, 'init');
-    const notes = path.join(project, 'memories_export');
-    fs.mkdirSync(notes);
-    fs.writeFileSync(path.join(notes, 'Memory_1.md'), '> The door code is 4711');
+  describe('init and the notes of earlier versions', () => {
+    let notes: string;
 
-    git(project, 'add', 'memories_export');
-    await runInit({ cwd: project });
-    expect(untracked(project)).toContain('A  memories_export/Memory_1.md');
+    beforeEach(() => {
+      // A git hook that runs these tests sets variables that point to its own repository
+      for (const name of Object.keys(process.env)) {
+        if (name.startsWith('GIT_')) vi.stubEnv(name, undefined);
+      }
+      git(project, 'init');
+      notes = path.join(project, 'memories_export');
+      fs.mkdirSync(notes);
+      fs.writeFileSync(path.join(notes, 'Memory_1.md'), '> The door code is 4711');
+    });
 
-    git(project, 'rm', '--cached', 'memories_export/Memory_1.md');
-    expect(untracked(project)).toContain('?? memories_export/Memory_1.md');
-    await runInit({ cwd: project });
-    expect(untracked(project)).not.toContain('memories_export');
+    it('ignores them, but not notes that the project shares', async () => {
+      git(project, 'add', 'memories_export');
+      await runInit({ cwd: project });
+      expect(untracked(project)).toContain('A  memories_export/Memory_1.md');
+
+      git(project, 'rm', '--cached', 'memories_export/Memory_1.md');
+      expect(untracked(project)).toContain('?? memories_export/Memory_1.md');
+      await runInit({ cwd: project });
+      expect(untracked(project)).not.toContain('memories_export');
+    });
+
+    it('ignores them also when it runs in a subfolder', async () => {
+      const app = path.join(project, 'app');
+      fs.mkdirSync(app);
+      await runInit({ cwd: app });
+      expect(untracked(project)).not.toContain('memories_export');
+    });
+
+    it.runIf(process.platform === 'win32')('asks the git of the system about them', async () => {
+      // Windows looks for a program in the current folder first
+      fs.copyFileSync(process.execPath, path.join(notes, 'git.exe'));
+      await runInit({ cwd: project });
+      expect(fs.existsSync(path.join(notes, '.gitignore'))).toBe(true);
+    });
   });
 });
