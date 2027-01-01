@@ -1283,24 +1283,36 @@ describe('Data safety regressions', () => {
       expect(row(current).is_active).toBe(1);
     });
 
-    it('replaces the current fact when the named one was replaced before', async () => {
+    it('stores nothing when the named fact was replaced before, and says by what', async () => {
+      const deploys = await store("Deploys run on Fridays and need Ann's approval");
+      const days = await store('Deploys run on Mondays', { supersedes: deploys });
+
+      const approval = (extra = {}) => store("Deploys need Bob's approval", extra);
+      const refused = new RegExp(`'${days}': "Deploys run on Mondays".*Nothing was stored`);
+      await expect(approval({ supersedes: deploys })).rejects.toThrow(refused);
+      expect(row(deploys)).toMatchObject({ is_active: 0, superseded_by: days });
+      expect(row(days).is_active).toBe(1);
+
+      // Only the agent can tell whether the new fact replaces that one or stands beside it
+      const beside = await approval();
+      await expect(approval({ supersedes: deploys })).rejects.toThrow(refused);
+      expect(await approval({ supersedes: days })).toBe(beside);
+      expect(row(days)).toMatchObject({ is_active: 0, superseded_by: beside });
+    });
+
+    it('finds the current fact at the end of the chain, in either database', async () => {
       const first = await store('Port is 9000');
       const second = await store('Port is 9100', { supersedes: first, scope: 'global' });
       const third = await store('Port is 9200', { supersedes: second });
+      expect(row(third, 'global').is_active).toBe(1);
+      await expect(store('Port is 9300', { supersedes: first })).rejects.toThrow(
+        `'${third}': "Port is 9200"`
+      );
 
-      const { record, superseded_id } = await executeMemoryStore({
-        text: 'Port is 9300',
-        supersedes: first,
-      });
-      expect(superseded_id).toBe(third);
-      expect(row(first)).toMatchObject({ is_active: 0, superseded_by: second });
-      expect(row(second, 'global')).toMatchObject({ is_active: 0, superseded_by: third });
-      expect(row(third, 'global')).toMatchObject({ is_active: 0, superseded_by: record.id });
-
-      // Storing the current fact again replaces nothing
-      const again = await executeMemoryStore({ text: 'Port is 9300', supersedes: first });
-      expect(again.superseded_id).toBeNull();
-      expect(row(record.id, 'global').is_active).toBe(1);
+      // A call that is repeated, for example after a timeout, finds its work done
+      const again = await executeMemoryStore({ text: 'Port is 9200', supersedes: first });
+      expect(again).toMatchObject({ superseded_id: null, record: { id: third } });
+      expect(row(third, 'global').is_active).toBe(1);
     });
 
     it('accepts a chain without an active end', async () => {
