@@ -29,7 +29,7 @@ describe('Hooks Bootstrap', () => {
     exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => {}) as any);
     consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     mockExecuteMemoryConsolidate.mockReset();
-    mockExecuteMemoryExport.mockReset();
+    mockExecuteMemoryExport.mockReset().mockResolvedValue({ errors: [] });
     mockDatabaseManagerClose.mockReset();
   });
 

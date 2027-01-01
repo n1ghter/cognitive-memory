@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { EmbeddingCache } from '../cache.js';
-import { DatabaseManager } from '../db.js';
+import { DatabaseManager, normalizeRecordId } from '../db.js';
 import { applyNoteRelations, readListedRelations } from '../note_relations.js';
 import { getEmbeddingProvider } from '../retrieval.js';
 import { parseDbTimestampMs } from './export.js';
@@ -92,7 +92,7 @@ export async function executeMemoryReindex(args: ReindexArgs = {}): Promise<{
     );
   }
   // Notes carry ids without their prefix; without this map every id would change
-  const originalIds = new Map(rows.map(({ id }) => [String(id).split(':')[1] || id, id]));
+  const originalIds = new Map(rows.map(({ id }) => [normalizeRecordId(id), id]));
   // Replaced memories stay as they are here: export writes no note for them, and an older note still
   // shows them as active. Only an edit made since then, or `force`, brings them back.
   const history = new Set(
