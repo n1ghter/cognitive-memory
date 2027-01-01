@@ -4,10 +4,11 @@ import os from 'node:os';
 import path from 'node:path';
 import Database from 'better-sqlite3';
 import * as sqliteVec from 'sqlite-vec';
+import { projectDir } from './paths.js';
 import { extractCodeTokens, extractMetadataSearchText } from './retrieval.js';
 
 // In-process database file path
-const DB_PATH = process.env.MEMORY_DB_PATH || path.join(process.cwd(), 'memory.sqlite');
+const DB_PATH = process.env.MEMORY_DB_PATH || path.join(projectDir(), 'memory.sqlite');
 
 // Global database path
 const GLOBAL_DB_PATH =
@@ -117,8 +118,8 @@ export class DatabaseManager {
       DatabaseManager.initSchema(db, 'main');
 
       // Attach global DB
-      // Note: we replace backward slashes with forward slashes for SQLite ATTACH path safely
-      const safeGlobalPath = GLOBAL_DB_PATH.replace(/\\/g, '/');
+      // Note: forward slashes work on every system; a quote in the path has to be doubled in SQL
+      const safeGlobalPath = GLOBAL_DB_PATH.replace(/\\/g, '/').replace(/'/g, "''");
       db.exec(`ATTACH DATABASE '${safeGlobalPath}' AS global;`);
 
       // Setup schema for global DB

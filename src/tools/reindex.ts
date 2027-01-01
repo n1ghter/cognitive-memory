@@ -3,6 +3,7 @@ import path from 'node:path';
 import { EmbeddingCache } from '../cache.js';
 import { DatabaseManager, normalizeRecordId } from '../db.js';
 import { applyNoteRelations, readListedRelations } from '../note_relations.js';
+import { projectDir } from '../paths.js';
 import { getEmbeddingProvider } from '../retrieval.js';
 import { parseDbTimestampMs } from './export.js';
 import {
@@ -36,7 +37,7 @@ export async function executeMemoryReindex(args: ReindexArgs = {}): Promise<{
 }> {
   const vaultDir = args.vaultPath
     ? path.resolve(args.vaultPath)
-    : path.join(process.cwd(), 'memories_export');
+    : path.join(projectDir(), 'memories_export');
 
   if (!fs.existsSync(vaultDir)) {
     throw new Error(`Markdown vault directory does not exist: ${vaultDir}`);

@@ -10,6 +10,7 @@ import {
   saveListedRelations,
 } from '../note_relations.js';
 import { OllamaClient } from '../ollama.js';
+import { projectDir } from '../paths.js';
 import { getEmbeddingProvider, isEmbeddingDimensionError } from '../retrieval.js';
 
 interface ImportArgs {
@@ -146,7 +147,7 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
 }> {
   const exportDir = args.vaultPath
     ? path.resolve(args.vaultPath)
-    : path.join(process.cwd(), 'memories_export');
+    : path.join(projectDir(), 'memories_export');
 
   if (!fs.existsSync(exportDir)) {
     return { success: true, imported_files: [], total_imported: 0, errors: [] };
