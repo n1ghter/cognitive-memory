@@ -10,7 +10,7 @@ export type HookClient = 'generic' | 'claude' | 'antigravity';
 
 export interface AntigravityHookInput {
   conversationId?: string;
-  workspacePaths?: string[];
+  workspacePaths?: string | string[];
   hookEventName?: string;
   cwd?: string;
   terminationReason?: string;
@@ -211,7 +211,7 @@ export function formatGlobalMemories(): string {
  */
 export function enterWorkspace(input: AntigravityHookInput | null): void {
   const start = process.cwd();
-  const projects = (input?.workspacePaths ?? []).filter((dir) => fs.existsSync(dir));
+  const projects = [input?.workspacePaths ?? []].flat().filter((dir) => fs.existsSync(dir));
   const project = projects.find((dir) => isInside(start, dir)) ?? projects[0];
   if (project) process.chdir(project);
   else if (path.basename(start) === '.agents') process.chdir('..');
