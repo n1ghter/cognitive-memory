@@ -517,8 +517,9 @@ describe('Data safety regressions', () => {
       edit(file, /^updated_at: .*/m, `updated_at: ${anHourAgo}`);
       age(fact, 1);
       const successor = await store('Port is 9001', { supersedes: fact });
-      // Only an export that is at least a millisecond later shows that it knew of that
-      await new Promise((resolve) => setTimeout(resolve, 5));
+      // Only an export with a later time shows that it knew of that. On Windows, the clock of SQLite
+      // moves in steps of up to 16 ms
+      await new Promise((resolve) => setTimeout(resolve, 30));
       edit(file, NO_RELATIONS, '- **about** ➡️ [[Ports]]');
       await sync();
       expect(row(fact)).toMatchObject({ is_active: 0, superseded_by: successor });
@@ -558,7 +559,10 @@ describe('Data safety regressions', () => {
         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
         return listFolder(...args);
       }) as typeof listFolder);
+      // On Windows, the clock of Node.js can be up to 16 ms ahead of the one that SQLite reads
+      vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 16 });
       await executeMemoryExport({ vaultPath: vault });
+      vi.useRealTimers();
       vi.restoreAllMocks();
       const file = `Memory_${fact}.md`;
       expect(fs.readFileSync(path.join(vault, file), 'utf-8')).toContain('status: active');
