@@ -108,7 +108,7 @@ export async function executeMemorySearch(args: SearchArgs) {
     query,
     limit = 5,
     threshold = 0.6,
-    scope = 'local',
+    scope = 'all',
     profile = 'all',
     mode = 'hybrid',
     includeSuperseded = false,

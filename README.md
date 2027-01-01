@@ -62,6 +62,8 @@ cd my-project
 npx -y @cemised/cognitive-memory init
 ```
 
+With the hooks that `init` adds for Claude Code, every new session starts with the memories stored for all projects (`scope: "global"`, at most 20).
+
 ### Manual MCP Configuration
 
 ```json
@@ -88,7 +90,7 @@ By default `--sse` binds strictly to `127.0.0.1:3000`. Binding to a non-loopback
 
 | Tool                 | Purpose                                                                                                                                                                                                             |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `memory_search`      | Hybrid FTS5 BM25 + optional dense RRF search (`mode: hybrid \| bm25 \| vector`), `scope` (`local` \| `global` \| `all`), `profile`, `includeSuperseded`, and bounded 1–2 hop `includeGraph` (`graphDepth: 1 \| 2`). |
+| `memory_search`      | Hybrid FTS5 BM25 + optional dense RRF search (`mode: hybrid \| bm25 \| vector`), `scope` (`all` by default, or `local` \| `global`), `profile`, `includeSuperseded`, and bounded 1–2 hop `includeGraph` (`graphDepth: 1 \| 2`). |
 | `memory_store`       | Store a memory (zero-Ollama safe) with exact deduplication, `scope`, `profile`, `importance`, zero-copy `metadata.ref` pointers, and `supersedes` temporal versioning.                                              |
 | `memory_relate`      | Create a typed graph edge between two memory nodes or link a memory to an external `obsidian://` / `vault://` URI (`grounded_in`, `references`).                                                                    |
 | `memory_sync`        | Bidirectional sync between local Markdown/Obsidian notes and SQLite.                                                                                                                                                |

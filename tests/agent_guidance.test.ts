@@ -1,0 +1,164 @@
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DatabaseManager } from '../src/db.js';
+import { runLifecycleHook } from '../src/hooks/lifecycle.js';
+import { createMcpServer } from '../src/index.js';
+import { executeMemoryDelete } from '../src/tools/delete.js';
+import { executeMemoryStore } from '../src/tools/store.js';
+
+describe('What an agent learns about the memory without asking', () => {
+  let tmpDir: string;
+
+  beforeEach(() => {
+    vi.stubEnv('EMBEDDING_PROVIDER', 'none');
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cognitive-memory-guidance-'));
+  });
+
+  afterEach(() => {
+    DatabaseManager.close();
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  const storeGlobal = async (text: string, more: object = {}): Promise<string> =>
+    (await executeMemoryStore({ text, scope: 'global', ...more })).record.id;
+
+  const startSession = async () =>
+    (await runLifecycleHook('SessionStart', { vaultPath: tmpDir })).context;
+
+  describe('MCP server', () => {
+    async function connect(): Promise<Client> {
+      const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+      const client = new Client({ name: 'test', version: '1' });
+      await Promise.all([createMcpServer().connect(serverSide), client.connect(clientSide)]);
+      return client;
+    }
+
+    it('says at the start when to search and when to save', async () => {
+      const instructions = (await connect()).getInstructions();
+
+      expect(instructions).toMatch(/before you answer a question.*call memory_search/is);
+      expect(instructions).toMatch(/decision.*correction.*call memory_store/is);
+    });
+
+    it('finds a memory for every project if the agent names no scope', async () => {
+      const client = await connect();
+      await storeGlobal('The user prefers pnpm over npm.');
+
+      const answer = await client.callTool({
+        name: 'memory_search',
+        arguments: { query: 'pnpm or npm' },
+      });
+
+      expect(JSON.stringify(answer.content)).toContain('The user prefers pnpm over npm.');
+    });
+  });
+
+  describe('SessionStart hook', () => {
+    it('lists the memories for every project, the most important first', async () => {
+      await storeGlobal('Short answers,\n  without lists.', { importance: 0.4 });
+      await storeGlobal('pnpm instead of npm.', { importance: 0.9 });
+
+      expect(await startSession()).toBe(
+        'Stored for every project (cognitive-memory):\n- pnpm instead of npm.\n- Short answers, without lists.\n'
+      );
+    });
+
+    it('leaves out what is replaced, deleted or temporary, and everything of the project itself', async () => {
+      const old = await storeGlobal('Tabs.');
+      await storeGlobal('Spaces.', { supersedes: old });
+      await executeMemoryDelete({ id: await storeGlobal('Deleted wish.') });
+      await storeGlobal('Working note.', { metadata: { profile: 'working' } });
+      const ended = await storeGlobal('Wish with an end date.');
+      DatabaseManager.getInstance()
+        .prepare(`UPDATE global.memory SET valid_until = '2026-01-01' WHERE id = ?`)
+        .run(ended);
+      await executeMemoryStore({ text: 'From a note of a cloned repository.', scope: 'local' });
+
+      expect(await startSession()).toBe(
+        'Stored for every project (cognitive-memory):\n- Spaces.\n'
+      );
+    });
+
+    it.each([
+      { memories: 'short', text: (i: number) => `Wish ${i}.`, listed: 20 },
+      { memories: 'long', text: (i: number) => `Wish ${i}: ${`w${i} `.repeat(200)}`, listed: 6 },
+    ])('lists $listed of 30 $memories memories and says that there are more', async (example) => {
+      for (let i = 0; i < 30; i++) await storeGlobal(example.text(i));
+
+      const lines = (await startSession())?.trimEnd().split('\n').slice(1) ?? [];
+
+      expect(lines).toHaveLength(example.listed + 1);
+      expect(lines.at(-1)).toBe(
+        `${30 - example.listed} more: call memory_search with scope "global".`
+      );
+      expect(lines.join('\n').length).toBeLessThan(2100);
+    });
+
+    it('marks a memory that it cuts, so that half a rule does not look like the whole one', async () => {
+      await storeGlobal(`Never deploy on Friday, ${'unless Anna agrees, '.repeat(30)}`);
+
+      const line = (await startSession())?.split('\n')[1];
+
+      expect(line).toHaveLength('- '.length + 300 + '…'.length);
+      expect(line).toMatch(/^- Never deploy on Friday, unless .*…$/);
+    });
+
+    it('still exports the notes if the list cannot be read', async () => {
+      vi.spyOn(DatabaseManager, 'getInstance').mockImplementationOnce(() => {
+        throw new Error('malformed JSON');
+      });
+
+      const result = await runLifecycleHook('SessionStart', { vaultPath: tmpDir });
+
+      expect(result).toMatchObject({ exported: true, errors: [] });
+      expect(result.context).toBeUndefined();
+    });
+
+    it('says nothing if there are no such memories, and nothing at other events', async () => {
+      expect(await startSession()).toBe('');
+      await storeGlobal('pnpm instead of npm.');
+      expect((await runLifecycleHook('Stop', { vaultPath: tmpDir })).context).toBeUndefined();
+    });
+
+    const distIndex = path.resolve(import.meta.dirname, '..', 'dist', 'index.js');
+
+    it.skipIf(!fs.existsSync(distIndex) && process.env.REQUIRE_DIST_E2E !== '1')(
+      'prints the list for Claude Code, but only JSON for Antigravity',
+      () => {
+        const { MEMORY_DB_PATH, MEMORY_GLOBAL_DB_PATH, NODE_ENV, VITEST, ...env } = process.env;
+        const run = (args: string[], input = '') =>
+          spawnSync(process.execPath, [distIndex, ...args], {
+            cwd: tmpDir,
+            input,
+            encoding: 'utf-8',
+            env: { ...env, HOME: tmpDir, USERPROFILE: tmpDir, EMBEDDING_PROVIDER: 'none' },
+            timeout: 10000,
+          }).stdout;
+        const message = (id: number, method: string, params: object) =>
+          `${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`;
+        const start = { protocolVersion: '2025-06-18', capabilities: {} };
+        run(
+          [],
+          message(1, 'initialize', { ...start, clientInfo: { name: 'test', version: '1' } }) +
+            message(2, 'tools/call', {
+              name: 'memory_store',
+              arguments: { text: 'pnpm instead of npm.', scope: 'global' },
+            })
+        );
+
+        expect(run(['hook', 'SessionStart'])).toBe(
+          'Stored for every project (cognitive-memory):\n- pnpm instead of npm.\n'
+        );
+        expect(run(['hook', 'SessionStart', '--client', 'antigravity'], '{}')).toBe('{}\n');
+      }
+    );
+  });
+});

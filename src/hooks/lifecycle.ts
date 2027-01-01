@@ -1,3 +1,4 @@
+import { DatabaseManager } from '../db.js';
 import { executeMemoryConsolidate } from '../tools/consolidate.js';
 import { executeMemoryExport } from '../tools/export.js';
 
@@ -26,8 +27,15 @@ export interface LifecycleHookResult {
   exported: boolean;
   consolidated: boolean;
   skipped?: boolean;
+  /** Text for the agent: the memories that hold in every project (`SessionStart` only). */
+  context?: string;
   errors: string[];
 }
+
+/** Limits of the text that a new session starts with. */
+const CONTEXT_MAX_MEMORIES = 20;
+const CONTEXT_MAX_CHARS = 2000;
+const CONTEXT_MAX_LINE = 300;
 
 export interface ParsedHookCliArgs {
   event: LifecycleEvent;
@@ -160,8 +168,42 @@ export async function readStdinJsonSafe(timeoutMs = 200): Promise<AntigravityHoo
 }
 
 /**
+ * Lists the memories that hold in every project, so that a new session knows them without a search.
+ * It reads the global database only. Notes of a cloned repository end up in the project database, and the
+ * text of a stranger must not reach the agent unasked.
+ *
+ * @returns One memory per line, most important first, or an empty string if there are none.
+ */
+export function formatGlobalMemories(): string {
+  const texts = DatabaseManager.getInstance()
+    .prepare(
+      `SELECT text FROM global.memory
+       WHERE is_active = 1 AND valid_until IS NULL
+         AND COALESCE(json_extract(metadata, '$.profile'), 'user') != 'working'
+       ORDER BY importance DESC, created_at DESC`
+    )
+    .pluck()
+    .all() as string[];
+
+  const lines: string[] = [];
+  let length = 0;
+  for (const text of texts) {
+    const whole = text.replace(/\s+/g, ' ').trim();
+    const line = `- ${whole.length > CONTEXT_MAX_LINE ? `${whole.slice(0, CONTEXT_MAX_LINE)}…` : whole}`;
+    if (lines.length >= CONTEXT_MAX_MEMORIES || length + line.length > CONTEXT_MAX_CHARS) break;
+    lines.push(line);
+    length += line.length;
+  }
+  if (lines.length === 0) return '';
+
+  const more = texts.length - lines.length;
+  if (more > 0) lines.push(`${more} more: call memory_search with scope "global".`);
+  return `Stored for every project (cognitive-memory):\n${lines.join('\n')}\n`;
+}
+
+/**
  * Executes deterministic, zero-Ollama-safe lifecycle maintenance hooks:
- * - `SessionStart`: refreshes Markdown vault export incrementally.
+ * - `SessionStart`: refreshes Markdown vault export incrementally and lists the memories for every project.
  * - `PreCompact`: runs zero-LLM Auto-Dream consolidation before context compaction.
  * - `Stop`: exports active memories incrementally without consolidation (fast-skips canceled/error turns in Antigravity).
  * - `AutoDream`: runs consolidation and refreshes Markdown export (suitable for scheduled passes).
@@ -200,6 +242,15 @@ export async function runLifecycleHook(
     result.exported = true;
     result.errors.push(...errors);
   };
+
+  if (event === 'SessionStart') {
+    try {
+      result.context = formatGlobalMemories();
+    } catch (err) {
+      // The session starts without the list; the export below must still run
+      console.error('[Hooks] Could not list the global memories:', err);
+    }
+  }
 
   try {
     if (event === 'SessionStart' || event === 'Stop') {
