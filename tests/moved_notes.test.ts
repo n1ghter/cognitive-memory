@@ -273,6 +273,47 @@ describe('Notes that the user renamed or moved to a folder', () => {
     );
   });
 
+  it('gets no second note while it cannot be read', async () => {
+    move(usual(a), 'Projects/How we deploy.md');
+    await sync();
+    change(a, 'Alpha is deployed by a script');
+    const readFile = fs.readFileSync;
+    const lock = vi.spyOn(fs, 'readFileSync').mockImplementation(((
+      ...args: Parameters<typeof readFile>
+    ) => {
+      if (String(args[0]).endsWith('How we deploy.md')) throw new Error('EBUSY simulated');
+      return readFile(...args);
+    }) as typeof readFile);
+    expect((await exportNotes()).errors).toEqual([expect.stringContaining('EBUSY simulated')]);
+    lock.mockRestore();
+    expect(notes()).toEqual(['Projects/How we deploy.md', usual(b), usual(c)].sort());
+
+    await exportNotes();
+    expect(read('Projects/How we deploy.md')).toContain('> Alpha is deployed by a script\n');
+  });
+
+  it('is not searched for at every export after its memory was replaced and it was deleted', async () => {
+    fs.mkdirSync(path.join(vault, 'Diary'));
+    await store('Alpha is deployed by a script', a);
+    await exportNotes();
+    fs.unlinkSync(path.join(vault, usual(a)));
+    const readFolder = vi.spyOn(fs, 'readdirSync');
+    await exportNotes();
+    expect(readFolder.mock.calls.map(([folder]) => String(folder))).toEqual([vault]);
+  });
+
+  it('is synced although a link beside it cannot be read', async () => {
+    fs.symlinkSync(vault, path.join(vault, 'linked'), 'junction');
+    const stat = fs.lstatSync;
+    vi.spyOn(fs, 'lstatSync').mockImplementation(((...args: Parameters<typeof stat>) => {
+      if (String(args[0]).endsWith('linked')) throw new Error('EACCES simulated');
+      return stat(...args);
+    }) as typeof stat);
+    edit(usual(a), (content) => content.replace('by hand', 'on Fridays'));
+    await sync();
+    expect(row(a)).toEqual(['Alpha is deployed on Fridays', 1]);
+  });
+
   it('is not replaced by the empty note that Obsidian creates for an old link', async () => {
     move(usual(a), 'How we deploy.md');
     fs.writeFileSync(path.join(vault, usual(a)), '');

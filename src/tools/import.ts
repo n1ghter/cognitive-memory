@@ -13,6 +13,7 @@ import {
   GENERATED_LINE,
   idFromNoteName,
   isWrappedRelation,
+  type ListedRelations,
   type NoteWithRelations,
   readListedRelations,
   readRelationLine,
@@ -54,10 +55,20 @@ function resolveNoteId(file: string, parsed: ParsedMemory | null): string | null
 export type FolderSearch = 'none' | 'named' | 'all';
 
 /** What an earlier sync or export has saved about notes, by file. */
-type KnownNotes = Pick<Map<string, unknown>, 'has'>;
+type KnownNotes = ReadonlyMap<string, Pick<ListedRelations, 'memoryId' | 'exportedAt'>>;
 
 /** Hidden and system folders, which hold no notes and can often not be read. */
 const SKIPPED_FOLDERS = /^[.$]|^(node_modules|lost\+found|System Volume Information)$/;
+
+/** Windows can list the files of a cloud folder as links, although they are none. */
+function typeOf(entry: fs.Dirent, filePath: string): fs.Dirent | fs.Stats | undefined {
+  if (!entry.isSymbolicLink()) return entry;
+  try {
+    return fs.lstatSync(filePath, { throwIfNoEntry: false });
+  } catch (_e) {
+    return entry;
+  }
+}
 
 /**
  * Lists the `.md` files of a vault that can be notes of memories, relative to it, and the folders that
@@ -76,10 +87,7 @@ function listMarkdownFiles(
       .readdirSync(path.join(vaultDir, folder), { withFileTypes: true })
       .map((entry) => {
         const file = path.join(folder, entry.name);
-        // Windows can list the files of a cloud folder as links, although they are none
-        const type = entry.isSymbolicLink()
-          ? fs.lstatSync(path.join(vaultDir, file), { throwIfNoEntry: false })
-          : entry;
+        const type = typeOf(entry, path.join(vaultDir, file));
         // Reading it tells what became of a file that is gone by now
         const isFile = type?.isFile() ?? true;
         if (type?.isSymbolicLink() && !SKIPPED_FOLDERS.test(entry.name)) links.push(file);
@@ -244,7 +252,8 @@ export interface VaultNote {
 }
 
 /**
- * Finds the readable notes of stored memories in a vault. If a memory has several, the newest comes last.
+ * Finds the notes of stored memories in a vault. If a memory has several, the newest comes last, and
+ * one that cannot be read comes first.
  *
  * @param skip Files that are not of interest.
  */
@@ -265,7 +274,16 @@ export function listVaultNotes(
     try {
       note = readNote(filePath);
     } catch (_e) {}
-    if (!note) continue;
+    if (!note) {
+      // Locked or being written right now. It still is the note of its memory, which needs no second one
+      const last = known.get(filePath);
+      if (last && fs.existsSync(filePath)) {
+        const isExported = last.exportedAt !== null;
+        const unread = { mtimeMs: 0, active: false, hasNewEdit: false };
+        notes.push({ memoryId: last.memoryId, filePath, isExported, ...unread });
+      }
+      continue;
+    }
     const { content, mtimeMs } = note;
     const parsed = parseMarkdownMemory(content);
     const id = resolveNoteId(file, parsed);
@@ -633,7 +651,7 @@ export async function prepareReindexImport(
   replacedIds: Set<string>
 ): Promise<PreparedImportItem[]> {
   const db = DatabaseManager.getInstance();
-  const { files, unreadable } = listMarkdownFiles(vaultDir, 'all', new Set());
+  const { files, unreadable } = listMarkdownFiles(vaultDir, 'all', new Map());
   if (unreadable.length > 0) throw new Error(`Could not read the folder ${unreadable[0]}`);
   const findStored = db.prepare('SELECT * FROM main.memory WHERE id = ?');
   const provider = getEmbeddingProvider();

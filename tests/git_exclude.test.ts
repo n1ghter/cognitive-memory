@@ -105,6 +105,12 @@ describe('Keeping memories out of git', () => {
     expect(console.error).toHaveBeenCalledWith(expect.stringContaining('out of git'));
   });
 
+  it('hides the notes also when the agent names their usual folder', async () => {
+    git(project, 'init');
+    await useMemory(project, './memories_export');
+    expect(untracked(project)).toBe('');
+  });
+
   it('writes no rules for notes into a vault that the user named', async () => {
     git(project, 'init');
     const vault = path.join(project, 'vault');

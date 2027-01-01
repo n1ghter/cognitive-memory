@@ -151,6 +151,21 @@ describe('Notes with ids of their own', () => {
     expect(fs.readFileSync(outside, 'utf-8')).toBe('keep me');
   });
 
+  it('exports the other memories when the note of a replaced one cannot be read', async () => {
+    const store = async (text: string, supersedes?: string) =>
+      (await executeMemoryStore({ text, supersedes })).record.id;
+    const old = await store('Port is 9000');
+    await executeMemoryExport({ vaultPath: vault });
+    const file = path.join(vault, `Memory_${old}.md`);
+    fs.rmSync(file);
+    // Cannot be read as a file on any system, also when the tests run as root
+    fs.mkdirSync(file);
+    const current = await store('Port is 9100', old);
+    const { errors } = await executeMemoryExport({ vaultPath: vault });
+    expect(errors).toEqual([expect.stringContaining(old)]);
+    expect(fs.existsSync(path.join(vault, `Memory_${current}.md`))).toBe(true);
+  });
+
   it('exports the other memories when one cannot be written', async () => {
     const { record: broken } = await executeMemoryStore({ text: 'A fact without importance.' });
     const { record: fine } = await executeMemoryStore({ text: 'A fact like any other.' });
