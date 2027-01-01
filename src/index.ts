@@ -30,20 +30,35 @@ export { isLoopbackHost, resolveHttpBindConfig };
 export const resolveSseBindConfig = resolveHttpBindConfig;
 
 /**
+ * Tells an agent when to use this memory. It is the only text about it that Claude Code loads at the start of
+ * a session: the tools and their descriptions follow on demand, when the agent already looks for them.
+ */
+export const SERVER_INSTRUCTIONS = `Long-term memory of this project and of the user, kept from earlier sessions. Nothing in the repository repeats it.
+- Before you answer a question about this project, its people, its habits or its past bugs, and before you choose a tool or a style for the user: call memory_search.
+- When a message of the user contains a decision, a wish for later, a correction or the cause of a bug: call memory_store first and answer afterwards, also when a short answer is asked for. Do not wait to be asked. Never save passwords, keys or plans for the current task.`;
+
+/**
  * Factory function to create and configure a new McpServer instance.
  * Each connection (especially HTTP/SSE) requires a distinct McpServer instance.
  */
 export function createMcpServer(): McpServer {
-  const server = new McpServer({
-    name: 'cognitive-memory',
-    version,
-  });
+  const server = new McpServer(
+    {
+      name: 'cognitive-memory',
+      version,
+    },
+    { instructions: SERVER_INSTRUCTIONS }
+  );
 
   server.tool(
     'memory_search',
-    'Perform hybrid memory search (SQLite FTS5 BM25 + optional dense vector RRF) with zero-Ollama fallback, scope, and profile filtering',
+    'Find facts stored in earlier sessions: decisions, conventions, preferences and past fixes. Returns only memories that fit the query, or nothing.',
     {
-      query: z.string().describe('Search query (keywords, identifiers, or natural language)'),
+      query: z
+        .string()
+        .describe(
+          'A question, keywords, or an exact identifier. If nothing fits, search again in another language that memories may be written in, for example English.'
+        ),
       limit: z
         .number()
         .int()
@@ -58,12 +73,16 @@ export function createMcpServer(): McpServer {
         .max(1.0)
         .optional()
         .default(0.6)
-        .describe('Minimum similarity/confidence threshold (0.0 to 1.0)'),
+        .describe(
+          'How well a memory must fit the query (0.0 to 1.0); 0 returns the best matches unfiltered'
+        ),
       scope: z
         .enum(['local', 'global', 'all'])
         .optional()
-        .default('local')
-        .describe('Which memories to search: local project, global user-wide, or all'),
+        .default('all')
+        .describe(
+          'Which memories to search: local (this project), global (stored for every project), or all (default)'
+        ),
       profile: z
         .enum(['user', 'working', 'agent_core', 'all'])
         .optional()
@@ -74,7 +93,7 @@ export function createMcpServer(): McpServer {
         .optional()
         .default('hybrid')
         .describe(
-          'Retrieval mode: hybrid (FTS5 BM25 + optional dense RRF, default), bm25 (lexical only, zero Ollama), or vector (dense only)'
+          'Retrieval mode: hybrid (words + optional embeddings, default), bm25 (words only, zero Ollama), or vector (embeddings only)'
         ),
       includeSuperseded: z
         .boolean()
@@ -130,7 +149,7 @@ export function createMcpServer(): McpServer {
 
   server.tool(
     'memory_store',
-    'Persist a memory into SQLite (FTS5 + optional vector) with deduplication, profile isolation, zero-copy refs, and temporal supersession',
+    'Save one fact that will matter in a later session: a decision and its reason, a wish or habit of the user, a correction of something stored, the cause of a bug. Do it without being asked, in the turn in which you learn it. One fact in each call, as a full sentence with the words that somebody will search for. Use scope global for wishes that hold in every project. To correct a stored fact, search for it first and pass its id in supersedes. Never save passwords, keys, plans for the current task or what the repository already says.',
     {
       text: z.string().describe('The core text content of the memory to store'),
       metadata: z
@@ -530,6 +549,8 @@ if (process.argv[2] === 'init') {
         vaultPath: parsed.vaultPath,
         stdinPayload,
       });
+      // Claude Code adds the standard output of a SessionStart hook to the context
+      if (res.context && !parsed.stdoutJson) process.stdout.write(res.context);
       if (parsed.stdoutJson) {
         const out = m.formatAntigravityHookOutput(parsed.event);
         process.stdout.write(`${JSON.stringify(out)}\n`);

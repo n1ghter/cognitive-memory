@@ -1,6 +1,6 @@
 # ADR 0001: Markdown-First Canonical Store & Zero-Ollama Hybrid Retrieval
 
-- **Status:** Accepted
+- **Status:** Accepted; decision 3 (RRF) replaced by [ADR 0006](0006-relevance-over-background-and-any-language.md)
 - **Date:** 2026-11-25
 - **Related:** [docs/RESEARCH_2026.md](../RESEARCH_2026.md), [docs/ARCHITECTURE_V2.md](../ARCHITECTURE_V2.md), Issues `#129`, `#130`, `#131`
 

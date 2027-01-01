@@ -18,7 +18,7 @@ flowchart TB
 
     subgraph Server["Cognitive Memory MCP Server (stdio or Hardened Local HTTP)"]
         API["MCP Tools: search · store · relate · sync · reindex · consolidate · delete"]
-        RRF["Hybrid Retrieval Engine (Reciprocal Rank Fusion)"]
+        SEARCH["Hybrid Retrieval Engine (Relevance Over Background)"]
         DREAM["Zero-LLM / Optional-LLM Consolidation (Auto Dream)"]
     end
 
@@ -33,12 +33,12 @@ flowchart TB
     end
 
     Clients <--> API
-    API <--> RRF
+    API <--> SEARCH
     API <--> MD
     MD <-->|"reindex / sync"| Index
-    RRF --> FTS
-    RRF -.->|"when embedder online"| VEC
-    RRF -->|"1-2 hop CTE subgraph"| META
+    SEARCH --> FTS
+    SEARCH -.->|"when embedder online"| VEC
+    SEARCH -->|"1-2 hop CTE subgraph"| META
     DREAM --> META
     DREAM --> MD
 ```
@@ -53,13 +53,14 @@ flowchart TB
 - **Zero-Copy Grounding:** Memories may attach a validated `ref` pointer (`vault_path`, `wikilink`, `source_hash`, `section`) and external `grounded_in` / `references` edges (`obsidian://`, `vault://`) so agents can jump straight back to raw source files instead of relying solely on lossy summaries.
 - **Disposable Index:** `cognitive-memory reindex` reconstructs `memory`, `fts_memory`, `edges`, and (if an embedder is enabled) `memory_vector` cleanly from Markdown files without data loss.
 
-### Pillar 2: Zero-Ollama Hybrid Retrieval (`FTS5` BM25 + Optional Dense RRF)
+### Pillar 2: Zero-Ollama Hybrid Retrieval (`FTS5` BM25 + Optional Embeddings)
 
 - **Always-On Lexical Engine:** Every active memory (`is_active = 1` and not temporally superseded) is indexed in SQLite `FTS5` across both `main` (project-local) and `global` (`~/.cognitive-memory`) schemas.
 - **Graceful Degradation:** If Ollama is stopped, unreachable, or disabled (`EMBEDDING_PROVIDER=none`), `memory_store` and `memory_search` **never fail** — they operate instantaneously in pure BM25/FTS5 mode.
-- **Hybrid RRF Fusion:** When embeddings are available (Ollama or pluggable provider), `memory_search` runs both `FTS5` BM25 and single-pass CTE `sqlite-vec` cosine search and merges candidates via **Reciprocal Rank Fusion**:
-  $$\text{RRF}(d) = \sum_{r \in \{\text{bm25}, \text{vec}\}} \frac{w_r}{k + \text{rank}_r(d)}$$
-  capturing exact identifiers/error codes (BM25) _and_ conceptual paraphrases / cross-lingual queries (dense vectors).
+- **Any Language:** Word forms are joined by their shared beginning, and text without spaces is split into pairs of characters, so search needs no stemmer or setting per language.
+- **Relevance Over Background:** When embeddings are available (Ollama or pluggable provider), `memory_search` scores each memory by how far its similarity rises above the background, i.e. the mean similarity of the query to the other memories, plus a bonus for matching words:
+  $$\text{relevance}(d) = \frac{\text{sim}(d) - \text{background}}{1 - \text{background}} + 0.2 \cdot \text{coverage}(d)$$
+  One threshold therefore fits different embedding models and languages, and `memory_search` returns nothing when no memory stands out. See [ADR 0006](adr/0006-relevance-over-background-and-any-language.md).
 
 ### Pillar 3: Temporal Supersession & Bounded Graph (1–2 Hops)
 
@@ -79,5 +80,5 @@ flowchart TB
 ### Pillar 6: Continuous Harness Engineering
 
 - **Single local/CI verification command:** `pnpm verify` (Biome + root `tsc` + build + unit/integration tests + offline eval gate + UI build/tests).
-- **Eval Tracks (`evals/`):** Benchmarks `bm25` vs. `dense` vs. `hybrid-rrf`, temporal contradiction resolution, distractor noise stress tests, and Markdown round-trip invariants.
+- **Eval Tracks (`evals/`):** Benchmarks `bm25` vs. `vector` vs. `hybrid`, six languages over recorded embeddings, temporal contradiction resolution, distractor noise stress tests, and Markdown round-trip invariants.
 - **3D Web UI (`ui/`):** Frozen as an optional read-only visualization companion; core engineering investment stays on retrieval quality, storage integrity, and cross-tool ergonomics.

@@ -1,6 +1,6 @@
 ---
 name: memory-auto-capture
-description: "Autonomous local-first memory management skill using cognitive-memory v2.1 MCP (SQLite FTS5 porter BM25 + optional Hybrid RRF, temporal supersession, zero-copy ref drift checks, Markdown-first canonical storage). Works completely offline without Ollama."
+description: "Autonomous local-first memory management skill using cognitive-memory v2.1 MCP (SQLite FTS5 BM25 + optional embeddings, temporal supersession, zero-copy ref drift checks, Markdown-first canonical storage). Works completely offline without Ollama."
 ---
 
 # Memory Auto-Capture Skill (`cognitive-memory` v2.1)

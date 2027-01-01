@@ -30,7 +30,7 @@ body:
     attributes:
       label: Subsystem
       options:
-        - Engine (FTS5 / RRF / Cache / Consolidate)
+        - Engine (Search / Cache / Consolidate)
         - Storage (SQLite / Markdown Sync / Reindex / Temporal)
         - Cross-Tool CLI (`setup` / `init` / Importers)
         - Transport & Security (Stdio / SSE / Docker)

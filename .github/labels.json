@@ -7,7 +7,7 @@
   {
     "name": "area:engine",
     "color": "0075ca",
-    "description": "Core retrieval (FTS5/RRF), caching, and consolidation engine"
+    "description": "Core retrieval (words and embeddings), caching, and consolidation engine"
   },
   {
     "name": "area:storage",

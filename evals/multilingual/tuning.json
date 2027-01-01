@@ -1,0 +1,2298 @@
+{
+  "memories": [
+    {
+      "key": "db-main",
+      "tags": ["database", "postgres", "port"],
+      "ru": "Основная база данных — PostgreSQL 16, она слушает порт 5433.",
+      "en": "The main database is PostgreSQL 16, listening on port 5433.",
+      "lv": "Galvenā datubāze ir PostgreSQL 16, tā klausās portu 5433.",
+      "de": "Die Hauptdatenbank ist PostgreSQL 16, sie lauscht auf Port 5433.",
+      "zh": "主数据库是 PostgreSQL 16，监听端口 5433。",
+      "ja": "メインのデータベースは PostgreSQL 16 で、ポート 5433 で待ち受けています。"
+    },
+    {
+      "key": "db-replica",
+      "tags": ["replica", "reports", "read-only"],
+      "ru": "Реплика для отчётов живёт на порту 5434 и открыта только на чтение.",
+      "en": "The reporting replica lives on port 5434 and is read-only.",
+      "lv": "Atskaišu replika darbojas portā 5434 un ir pieejama tikai lasīšanai.",
+      "de": "Die Replik für Berichte läuft auf Port 5434 und ist nur lesbar.",
+      "zh": "报表副本运行在端口 5434，只能读取。",
+      "ja": "レポート用のレプリカはポート 5434 で動いていて、読み取り専用です。"
+    },
+    {
+      "key": "redis-carts",
+      "tags": ["redis", "cart", "expiry"],
+      "ru": "Корзины покупателей лежат в Redis и исчезают через двое суток.",
+      "en": "Shopping carts are kept in Redis and disappear after two days."
+    },
+    {
+      "key": "api-port",
+      "tags": ["api", "port"],
+      "ru": "API магазина отвечает на порту 8081.",
+      "en": "The shop API responds on port 8081.",
+      "lv": "Veikala API atbild portā 8081.",
+      "de": "Die API des Shops antwortet auf Port 8081.",
+      "zh": "商店 API 在端口 8081 上响应。",
+      "ja": "ショップの API はポート 8081 で応答します。"
+    },
+    {
+      "key": "admin-port",
+      "tags": ["admin panel", "port", "office network"],
+      "ru": "Админка открывается на порту 8090 и только из офисной сети.",
+      "en": "The admin panel opens on port 8090 and only from the office network."
+    },
+    {
+      "key": "deploy-prod",
+      "tags": ["deploy", "production", "schedule"],
+      "ru": "На прод выкатываемся по вторникам и четвергам до обеда.",
+      "en": "We roll out to production on Tuesdays and Thursdays before lunch.",
+      "lv": "Produkcijā izvietojam otrdienās un ceturtdienās pirms pusdienām.",
+      "de": "In Produktion gehen wir dienstags und donnerstags vor dem Mittagessen.",
+      "zh": "我们每周二和周四午饭前发布到生产环境。",
+      "ja": "本番環境へのリリースは火曜日と木曜日の昼食前に行います。"
+    },
+    {
+      "key": "deploy-staging",
+      "tags": ["staging", "deploy", "automatic"],
+      "ru": "На стейджинг попадает каждый коммит из main, руками ничего делать не надо.",
+      "en": "Every commit from main goes to staging, nothing has to be done by hand."
+    },
+    {
+      "key": "no-friday",
+      "tags": ["release", "friday", "rule"],
+      "ru": "По пятницам релизы запрещены, кроме срочных исправлений.",
+      "en": "Releases are forbidden on Fridays, except for urgent fixes.",
+      "lv": "Piektdienās laidieni ir aizliegti, izņemot steidzamus labojumus.",
+      "de": "Freitags sind Veröffentlichungen verboten, außer bei dringenden Korrekturen.",
+      "zh": "周五禁止发布，紧急修复除外。",
+      "ja": "金曜日のリリースは禁止です。緊急の修正だけは例外です。"
+    },
+    {
+      "key": "rollback",
+      "tags": ["rollback", "command", "image"],
+      "ru": "Чтобы откатиться, запускаем make rollback: команда вернёт предыдущий образ.",
+      "en": "To roll back, run make rollback: the command restores the previous image.",
+      "lv": "Lai atgrieztos pie iepriekšējās versijas, palaižam make rollback: komanda atjauno iepriekšējo attēlu.",
+      "de": "Zum Zurückrollen starten wir make rollback: Der Befehl stellt das vorherige Image wieder her.",
+      "zh": "需要回滚时运行 make rollback，该命令会恢复上一个镜像。",
+      "ja": "元に戻すときは make rollback を実行すると、前のイメージが復元されます。"
+    },
+    {
+      "key": "backup-db",
+      "tags": ["backup", "database dump", "retention"],
+      "ru": "Дамп базы снимается каждую ночь в три часа и хранится две недели.",
+      "en": "A database dump is taken every night at three o'clock and kept for two weeks.",
+      "lv": "Datubāzes kopiju veidojam katru nakti trijos un glabājam divas nedēļas.",
+      "de": "Ein Datenbankabzug wird jede Nacht um drei Uhr erstellt und zwei Wochen aufbewahrt.",
+      "zh": "数据库转储每天凌晨三点生成，保留两周。",
+      "ja": "データベースのダンプは毎晩三時に取得し、二週間保管します。"
+    },
+    {
+      "key": "backup-img",
+      "tags": ["backup", "product photos", "supplier"],
+      "ru": "Фотографии товаров в резервную копию не входят: их можно заново скачать у поставщика.",
+      "en": "Product photos are not included in the backup: they can be downloaded again from the supplier.",
+      "lv": "Preču fotogrāfijas rezerves kopijā neiekļaujam: tās var no jauna lejupielādēt no piegādātāja.",
+      "de": "Produktfotos sind nicht in der Sicherung enthalten: Man kann sie erneut beim Lieferanten herunterladen.",
+      "zh": "商品照片不包含在备份中，可以从供应商那里重新下载。",
+      "ja": "商品写真はバックアップに含まれません。仕入先から再ダウンロードできます。"
+    },
+    {
+      "key": "cdn",
+      "tags": ["cdn", "static files", "cache"],
+      "ru": "Статика раздаётся через CDN, кэш живёт семь дней.",
+      "en": "Static files are served through a CDN, the cache lives for seven days."
+    },
+    {
+      "key": "tls",
+      "tags": ["tls", "certificate", "certbot"],
+      "ru": "Сертификат TLS обновляет certbot, продлевать вручную ничего не нужно.",
+      "en": "The TLS certificate is renewed by certbot, nothing has to be extended manually."
+    },
+    {
+      "key": "logs",
+      "tags": ["logs", "loki", "retention"],
+      "ru": "Логи собираются в Loki и удаляются через месяц.",
+      "en": "Logs are collected in Loki and deleted after a month.",
+      "lv": "Žurnāli tiek vākti Loki un dzēsti pēc mēneša.",
+      "de": "Protokolle werden in Loki gesammelt und nach einem Monat gelöscht.",
+      "zh": "日志收集到 Loki，一个月后删除。",
+      "ja": "ログは Loki に集めて、一か月後に削除します。"
+    },
+    {
+      "key": "alert-queue",
+      "tags": ["alert", "order queue", "on-call"],
+      "ru": "Дежурному приходит звонок, если очередь заказов растёт дольше десяти минут.",
+      "en": "The person on duty gets a call if the order queue grows for longer than ten minutes."
+    },
+    {
+      "key": "oncall",
+      "tags": ["on-call", "handover", "schedule"],
+      "ru": "Дежурство передаём по понедельникам в десять утра.",
+      "en": "On-call duty is handed over on Mondays at ten in the morning."
+    },
+    {
+      "key": "money",
+      "tags": ["money", "price", "integer"],
+      "ru": "Цены храним в копейках целым числом, дробные типы для денег не используем.",
+      "en": "Prices are stored in kopecks as integers, we do not use fractional types for money.",
+      "lv": "Cenas glabājam centos kā veselus skaitļus, daļskaitļu tipus naudai neizmantojam.",
+      "de": "Preise speichern wir als Ganzzahl in Cent, Bruchtypen verwenden wir für Geld nicht.",
+      "zh": "价格以分为单位按整数存储，金额不使用小数类型。",
+      "ja": "価格は整数で保存し、お金に小数型は使いません。"
+    },
+    {
+      "key": "utc",
+      "tags": ["time zone", "utc", "database"],
+      "ru": "Время в базе всегда в UTC, в часовой пояс покупателя переводим только на экране.",
+      "en": "Time in the database is always in UTC, we convert to the customer's time zone only on screen."
+    },
+    {
+      "key": "unit-tests",
+      "tags": ["unit tests", "commit"],
+      "ru": "Модульные тесты запускаются перед каждым коммитом.",
+      "en": "Unit tests run before every commit.",
+      "lv": "Vienībtesti tiek palaisti pirms katra komita.",
+      "de": "Unit-Tests laufen vor jedem Commit.",
+      "zh": "每次提交前都会运行单元测试。",
+      "ja": "単体テストはコミットのたびに事前に実行されます。"
+    },
+    {
+      "key": "e2e-tests",
+      "tags": ["e2e tests", "nightly"],
+      "ru": "Сквозные тесты идут только ночью, потому что занимают сорок минут.",
+      "en": "End-to-end tests run only at night because they take forty minutes.",
+      "lv": "Pilna cikla testi notiek tikai naktī, jo tie aizņem četrdesmit minūtes.",
+      "de": "Durchgängige Tests laufen nur nachts, weil sie vierzig Minuten dauern.",
+      "zh": "端到端测试只在夜间运行，因为要花四十分钟。",
+      "ja": "結合テストは四十分かかるため、夜間だけ実行します。"
+    },
+    {
+      "key": "flaky",
+      "tags": ["flaky test", "timeout", "payment sandbox"],
+      "ru": "Тест checkout_spec иногда падает из-за таймаута платёжной песочницы, это не наша ошибка.",
+      "en": "The checkout_spec test sometimes fails because of a payment sandbox timeout, it is not our bug."
+    },
+    {
+      "key": "branches",
+      "tags": ["git branch", "naming", "task number"],
+      "ru": "Ветку называем по номеру задачи, например LST-214.",
+      "en": "A branch is named after the task number, for example LST-214."
+    },
+    {
+      "key": "review",
+      "tags": ["code review", "merge", "approvals"],
+      "ru": "Для слияния нужны два одобрения, одно из них от владельца модуля.",
+      "en": "Merging requires two approvals, one of them from the module owner.",
+      "lv": "Sapludināšanai vajag divus apstiprinājumus, vienu no tiem no moduļa īpašnieka.",
+      "de": "Für das Zusammenführen braucht es zwei Freigaben, eine davon vom Modulverantwortlichen.",
+      "zh": "合并需要两个批准，其中一个来自模块负责人。",
+      "ja": "マージには承認が二つ必要で、一つはモジュールの担当者のものです。"
+    },
+    {
+      "key": "migrations",
+      "tags": ["migrations", "forward-only"],
+      "ru": "Миграции пишем только вперёд, обратных миграций в проекте нет.",
+      "en": "We write forward-only migrations, there are no down migrations in the project."
+    },
+    {
+      "key": "raw-sql",
+      "tags": ["raw sql", "orm", "drizzle"],
+      "ru": "Сырой SQL разрешён только в отчётах, в остальном коде ходим через Drizzle.",
+      "en": "Raw SQL is allowed only in reports, the rest of the code goes through Drizzle."
+    },
+    {
+      "key": "lead",
+      "tags": ["team lead", "architecture"],
+      "ru": "Тимлид команды — Вера, по архитектурным вопросам идти к ней.",
+      "en": "The team lead is Vera, go to her with architecture questions.",
+      "lv": "Komandas vadītāja ir Vera, ar arhitektūras jautājumiem jāiet pie viņas.",
+      "de": "Teamleiterin ist Vera, mit Architekturfragen geht man zu ihr.",
+      "zh": "团队负责人是薇拉，架构问题找她。",
+      "ja": "チームリーダーはヴェラです。設計の質問は彼女に聞いてください。"
+    },
+    {
+      "key": "designer",
+      "tags": ["design", "mockups", "figma"],
+      "ru": "Макеты рисует Тимур, исходники лежат в Figma.",
+      "en": "Timur draws the mockups, the source files are in Figma."
+    },
+    {
+      "key": "support",
+      "tags": ["support", "complaints"],
+      "ru": "Жалобы покупателей разбирает Лена из поддержки.",
+      "en": "Lena from support handles customer complaints.",
+      "lv": "Pircēju sūdzības izskata Lena no atbalsta dienesta.",
+      "de": "Beschwerden der Kunden bearbeitet Lena vom Support.",
+      "zh": "客户投诉由客服部的莲娜处理。",
+      "ja": "お客様の苦情はサポートのレナが対応します。"
+    },
+    {
+      "key": "supplier",
+      "tags": ["box supplier", "contact", "email"],
+      "ru": "Контакт у поставщика коробок — Артём, отвечает только по почте.",
+      "en": "The contact at the box supplier is Artyom, he replies only by email."
+    },
+    {
+      "key": "vera-short",
+      "tags": ["summary", "list", "preference"],
+      "ru": "Вера просит присылать итоги списком, без длинных вступлений.",
+      "en": "Vera asks for summaries as a list, without long introductions."
+    },
+    {
+      "key": "vera-calls",
+      "tags": ["calls", "preference", "chat"],
+      "ru": "Вера не любит созвоны и просит решать вопросы в переписке.",
+      "en": "Vera does not like calls and asks to settle questions in writing.",
+      "lv": "Verai nepatīk zvani, viņa lūdz jautājumus risināt sarakstē.",
+      "de": "Vera mag keine Anrufe und bittet, Fragen schriftlich zu klären.",
+      "zh": "薇拉不喜欢开电话会议，希望用文字沟通。",
+      "ja": "ヴェラは通話が嫌いで、文章でのやり取りを希望しています。"
+    },
+    {
+      "key": "timur-calls",
+      "tags": ["calls", "preference", "chat"],
+      "ru": "Тимур, наоборот, предпочитает созвон долгой переписке.",
+      "en": "Timur, on the contrary, prefers a call to a long exchange of messages.",
+      "lv": "Timurs, gluži pretēji, dod priekšroku zvanam, nevis garai sarakstei.",
+      "de": "Timur dagegen zieht einen Anruf einem langen Schriftwechsel vor.",
+      "zh": "帖木儿则相反，比起长时间打字更喜欢电话会议。",
+      "ja": "逆にティムールは、長い文章のやり取りより通話を好みます。"
+    },
+    {
+      "key": "no-emoji",
+      "tags": ["commit message", "emoji"],
+      "ru": "В сообщениях коммитов смайлики не ставим.",
+      "en": "We do not put emoji in commit messages."
+    },
+    {
+      "key": "free-delivery",
+      "tags": ["free delivery", "order amount"],
+      "ru": "Доставка бесплатна для заказов дороже трёх тысяч рублей.",
+      "en": "Delivery is free for orders over three thousand roubles.",
+      "lv": "Piegāde ir bezmaksas pasūtījumiem virs trīsdesmit eiro.",
+      "de": "Die Lieferung ist für Bestellungen über dreißig Euro kostenlos.",
+      "zh": "订单满三百元免运费。",
+      "ja": "五千円以上の注文は送料が無料です。"
+    },
+    {
+      "key": "abroad",
+      "tags": ["shipping abroad", "countries"],
+      "ru": "За границу магазин не отправляет, исключения — Казахстан и Армения.",
+      "en": "The shop does not ship abroad, the exceptions are Kazakhstan and Armenia."
+    },
+    {
+      "key": "returns",
+      "tags": ["returns", "refund", "period"],
+      "ru": "Вернуть игру можно в течение четырнадцати дней, если плёнка не снята.",
+      "en": "A game can be returned within fourteen days if the shrink wrap is intact.",
+      "lv": "Spēli var atgriezt četrpadsmit dienu laikā, ja plēve nav noņemta.",
+      "de": "Ein Spiel kann innerhalb von vierzehn Tagen zurückgegeben werden, wenn die Folie unversehrt ist.",
+      "zh": "塑封未拆的游戏可以在十四天内退货。",
+      "ja": "ゲームは未開封なら十四日以内に返品できます。"
+    },
+    {
+      "key": "promo",
+      "tags": ["promo code", "discount"],
+      "ru": "Промокоды не складываются: к заказу применяется только один.",
+      "en": "Promo codes do not stack: only one is applied to an order.",
+      "lv": "Atlaižu kodi nesummējas: pasūtījumam tiek piemērots tikai viens.",
+      "de": "Gutscheincodes lassen sich nicht kombinieren: Pro Bestellung gilt nur einer.",
+      "zh": "优惠码不能叠加，每个订单只能使用一个。",
+      "ja": "クーポンコードは併用できません。一つの注文に使えるのは一つだけです。"
+    },
+    {
+      "key": "payments",
+      "tags": ["payment provider", "paypal"],
+      "ru": "Оплату принимаем через ЮKassa, PayPal отключили весной.",
+      "en": "We accept payments through YooKassa, PayPal was switched off in spring.",
+      "lv": "Maksājumus pieņemam caur Stripe, PayPal atslēdzām pavasarī.",
+      "de": "Zahlungen nehmen wir über Stripe an, PayPal wurde im Frühjahr abgeschaltet.",
+      "zh": "我们通过支付宝收款，春天停用了 PayPal。",
+      "ja": "支払いは Stripe で受け付けていて、PayPal は春に停止しました。"
+    },
+    {
+      "key": "bug-cart",
+      "tags": ["bug", "cart", "sign-in"],
+      "ru": "Корзина терялась при входе в аккаунт: гостевой идентификатор не переносился.",
+      "en": "The cart was lost on sign-in: the guest identifier was not carried over."
+    },
+    {
+      "key": "bug-double-mail",
+      "tags": ["bug", "duplicate email", "webhook"],
+      "ru": "Письма уходили дважды, потому что обработчик webhook не был идемпотентным.",
+      "en": "Emails were sent twice because the webhook handler was not idempotent."
+    },
+    {
+      "key": "incident-disk",
+      "tags": ["incident", "outage", "disk full"],
+      "ru": "Ноябрьский сбой случился из-за переполненного диска на db-1.",
+      "en": "The November outage was caused by a full disk on db-1."
+    },
+    {
+      "key": "err-402",
+      "tags": ["error code", "card declined"],
+      "ru": "Ошибка PAY-402 означает, что банк отклонил карту.",
+      "en": "Error PAY-402 means that the bank declined the card.",
+      "lv": "Kļūda PAY-402 nozīmē, ka banka noraidīja karti.",
+      "de": "Der Fehler PAY-402 bedeutet, dass die Bank die Karte abgelehnt hat.",
+      "zh": "错误 PAY-402 表示银行拒绝了银行卡。",
+      "ja": "エラー PAY-402 は、銀行がカードを拒否したという意味です。"
+    },
+    {
+      "key": "err-409",
+      "tags": ["error code", "duplicate payment"],
+      "ru": "Ошибка PAY-409 означает повторную оплату того же заказа.",
+      "en": "Error PAY-409 means a repeated payment for the same order."
+    },
+    {
+      "key": "ci-windows",
+      "tags": ["ci", "runners", "windows"],
+      "ru": "CI крутится на своих раннерах, задаче под Windows разрешено падать.",
+      "en": "CI runs on self-hosted runners; the Windows job is allowed to fail.",
+      "lv": "CI darbojas uz mūsu pašu serveriem, Windows uzdevumam ir atļauts neizdoties.",
+      "de": "Die CI läuft auf eigenen Rechnern, der Windows-Job darf fehlschlagen.",
+      "zh": "CI 在自有服务器上运行，Windows 任务允许失败。",
+      "ja": "CI は自前のサーバーで動いていて、Windows のジョブは失敗しても構いません。"
+    },
+    {
+      "key": "node",
+      "tags": ["node version", "storefront"],
+      "ru": "Витрине нужен Node 22 из-за потоковой загрузки файлов через fetch.",
+      "en": "The storefront needs Node 22 because of streaming file uploads through fetch."
+    },
+    {
+      "key": "secrets",
+      "tags": ["secrets", "vault"],
+      "ru": "Секреты лежат в Vault и никогда не попадают в репозиторий.",
+      "en": "Secrets live in Vault and never get into the repository.",
+      "lv": "Noslēpumi glabājas Vault un nekad nenonāk repozitorijā.",
+      "de": "Geheimnisse liegen in Vault und landen nie im Repository.",
+      "zh": "密钥存放在 Vault 中，绝不进入代码仓库。",
+      "ja": "秘密情報は Vault に置き、リポジトリには絶対に入れません。"
+    },
+    {
+      "key": "rate-limit",
+      "tags": ["rate limit", "public api"],
+      "ru": "Публичный API ограничен: 120 запросов в минуту на ключ.",
+      "en": "The public API is limited to 120 requests per minute per key."
+    },
+    {
+      "key": "docker-tags",
+      "tags": ["docker images", "buildx", "tags"],
+      "ru": "Образы Docker собираем через buildx и никогда не ставим тег latest.",
+      "en": "Docker images are built with buildx and never tagged latest."
+    },
+    {
+      "key": "k8s-memory",
+      "tags": ["kubernetes", "memory limit", "workers"],
+      "ru": "У воркеров в Kubernetes лимит 512 МБ, при превышении под перезапускается.",
+      "en": "Workers in Kubernetes have a 512 MB limit, the pod restarts when it is exceeded."
+    },
+    {
+      "key": "no-graphql",
+      "tags": ["graphql", "rest", "decision"],
+      "ru": "GraphQL попробовали и отказались, остались на REST.",
+      "en": "We tried GraphQL and gave it up, staying with REST."
+    },
+    {
+      "key": "ts-strict",
+      "tags": ["typescript", "strict", "any type"],
+      "ru": "В tsconfig включён strict, тип any разрешён только в тестах.",
+      "en": "strict is enabled in tsconfig, the any type is allowed only in tests."
+    },
+    {
+      "key": "ui-label",
+      "tags": ["button label", "cart", "wording"],
+      "ru": "Кнопка в корзине называется «Оформить заказ», слово «Купить» юристы забраковали.",
+      "en": "The button in the cart is labelled \"Place order\"; the lawyers rejected the word \"Buy\"."
+    },
+    {
+      "key": "season",
+      "tags": ["code freeze", "holiday season"],
+      "ru": "Перед Новым годом заказов втрое больше, поэтому с 15 декабря код заморожен.",
+      "en": "Before New Year there are three times more orders, so the code is frozen from December 15."
+    },
+    {
+      "key": "search-yo",
+      "tags": ["site search", "letter normalization"],
+      "ru": "Поиск по сайту не различает «е» и «ё» после нормализации букв.",
+      "en": "The site search does not distinguish \"е\" and \"ё\" after letter normalization."
+    },
+    {
+      "key": "stock-sync",
+      "tags": ["warehouse stock", "sync", "1c"],
+      "ru": "Остатки на складе сверяем с 1С каждые пятнадцать минут.",
+      "en": "Warehouse stock is reconciled with 1C every fifteen minutes."
+    },
+    {
+      "key": "img-format",
+      "tags": ["image format", "avif", "jpeg"],
+      "ru": "Картинки на сайте отдаём в AVIF, для старых браузеров остаётся JPEG.",
+      "en": "Images on the site are served as AVIF, JPEG stays for old browsers."
+    },
+    {
+      "key": "a11y",
+      "tags": ["accessibility", "contrast", "axe"],
+      "ru": "Контраст текста должен быть не ниже 4.5:1, это проверяет axe в CI.",
+      "en": "Text contrast must be at least 4.5:1, axe checks this in CI."
+    },
+    {
+      "key": "analytics",
+      "tags": ["web analytics", "traffic", "plausible"],
+      "ru": "Google Analytics сняли, посещаемость считаем в Plausible.",
+      "en": "Google Analytics was removed, we count traffic in Plausible."
+    },
+    {
+      "key": "newsletter",
+      "tags": ["newsletter", "schedule"],
+      "ru": "Рассылка уходит раз в месяц, по первым средам.",
+      "en": "The newsletter goes out once a month, on first Wednesdays."
+    },
+    {
+      "key": "loyalty",
+      "tags": ["loyalty points", "reviews"],
+      "ru": "За каждый отзыв начисляем покупателю пятьдесят баллов.",
+      "en": "We give the customer fifty points for every review."
+    },
+    {
+      "key": "nas",
+      "tags": ["home server", "ip address"],
+      "ru": "Домашний сервер стоит в кладовке, его адрес 192.168.1.40.",
+      "en": "The home server stands in the storage room, its address is 192.168.1.40.",
+      "lv": "Mājas serveris stāv pieliekamajā, tā adrese ir 192.168.1.40.",
+      "de": "Der Heimserver steht in der Abstellkammer, seine Adresse ist 192.168.1.40.",
+      "zh": "家用服务器放在储藏室，地址是 192.168.1.40。",
+      "ja": "自宅サーバーは物置にあり、アドレスは 192.168.1.40 です。"
+    },
+    {
+      "key": "nas-raid",
+      "tags": ["raid", "disks", "home server"],
+      "ru": "Диски в домашнем сервере зеркалируются, один можно вынуть на ходу.",
+      "en": "The disks in the home server are mirrored, one can be pulled out while it runs."
+    },
+    {
+      "key": "ha-lights",
+      "tags": ["smart home", "light", "motion sensor"],
+      "ru": "Свет в коридоре включается по датчику движения только после заката.",
+      "en": "The hallway light is switched on by the motion sensor only after sunset.",
+      "lv": "Gaisma gaitenī ieslēdzas pēc kustības sensora tikai pēc saulrieta.",
+      "de": "Das Licht im Flur geht per Bewegungsmelder erst nach Sonnenuntergang an.",
+      "zh": "走廊的灯只有在日落后才会由运动传感器打开。",
+      "ja": "廊下の照明は、日没後だけ人感センサーで点灯します。"
+    },
+    {
+      "key": "ha-heating",
+      "tags": ["heating", "temperature", "night"],
+      "ru": "Ночью отопление опускается до восемнадцати градусов.",
+      "en": "At night the heating drops to eighteen degrees."
+    },
+    {
+      "key": "router",
+      "tags": ["guest wifi", "password"],
+      "ru": "Гостевой вайфай изолирован от домашней сети, пароль меняем каждый квартал.",
+      "en": "Guest Wi-Fi is isolated from the home network, the password is changed every quarter."
+    },
+    {
+      "key": "printer",
+      "tags": ["printer", "laptop", "phone"],
+      "ru": "Принтер печатает только с ноутбука, с телефона он не виден.",
+      "en": "The printer prints only from the laptop, it is not visible from the phone."
+    },
+    {
+      "key": "plants",
+      "tags": ["plants", "watering"],
+      "ru": "Фикус поливаем раз в неделю, кактус раз в месяц.",
+      "en": "The ficus is watered once a week, the cactus once a month.",
+      "lv": "Fikusu laistām reizi nedēļā, kaktusu reizi mēnesī.",
+      "de": "Den Ficus gießen wir einmal pro Woche, den Kaktus einmal im Monat.",
+      "zh": "榕树每周浇一次水，仙人掌每月浇一次。",
+      "ja": "フィカスには週に一度、サボテンには月に一度水をやります。"
+    },
+    {
+      "key": "car-service",
+      "tags": ["car service", "oil change"],
+      "ru": "Машину возим на обслуживание в апреле, масло меняем каждые десять тысяч километров.",
+      "en": "The car goes for service in April, the oil is changed every ten thousand kilometres.",
+      "lv": "Mašīnu vedam uz apkopi aprīlī, eļļu mainām ik pēc desmit tūkstošiem kilometru.",
+      "de": "Das Auto kommt im April zur Wartung, das Öl wechseln wir alle zehntausend Kilometer.",
+      "zh": "汽车四月份去保养，每一万公里换一次机油。",
+      "ja": "車は四月に点検に出し、オイルは一万キロごとに交換します。"
+    },
+    {
+      "key": "vpn",
+      "tags": ["vpn", "wireguard", "port"],
+      "ru": "Снаружи к дому подключаемся через WireGuard, порт 51820.",
+      "en": "From outside we connect to the home through WireGuard, port 51820."
+    },
+    {
+      "key": "photos",
+      "tags": ["family photos", "cloud backup"],
+      "ru": "Семейные фотографии дублируются в облако каждое воскресенье.",
+      "en": "Family photos are duplicated to the cloud every Sunday.",
+      "lv": "Ģimenes fotogrāfijas tiek dublētas mākonī katru svētdienu.",
+      "de": "Familienfotos werden jeden Sonntag in die Cloud kopiert.",
+      "zh": "家庭照片每周日备份到云端。",
+      "ja": "家族の写真は毎週日曜日にクラウドへ複製されます。"
+    },
+    {
+      "key": "answer-lang",
+      "tags": ["reply language", "code comments"],
+      "ru": "Отвечать на русском, а комментарии в коде писать на английском.",
+      "en": "Reply in Russian, but write code comments in English."
+    },
+    {
+      "key": "editor",
+      "tags": ["indentation", "code style"],
+      "ru": "Отступы — два пробела, табуляцию не используем.",
+      "en": "Indentation is two spaces, we do not use tabs."
+    },
+    {
+      "key": "no-force-push",
+      "tags": ["git", "force push", "rule"],
+      "ru": "В общие ветки нельзя делать force push.",
+      "en": "Force push to shared branches is not allowed."
+    },
+    {
+      "key": "ask-before-delete",
+      "tags": ["rule", "delete files", "permission"],
+      "ru": "Перед удалением файлов обязательно спросить разрешения.",
+      "en": "Always ask for permission before deleting files.",
+      "lv": "Pirms failu dzēšanas obligāti jāprasa atļauja.",
+      "de": "Vor dem Löschen von Dateien immer um Erlaubnis fragen.",
+      "zh": "删除文件之前必须先征得同意。",
+      "ja": "ファイルを削除する前に必ず許可を取ってください。"
+    },
+    {
+      "key": "theme",
+      "tags": ["theme", "editor", "documentation"],
+      "ru": "В редакторе стоит тёмная тема, а для документации нужна светлая.",
+      "en": "The editor uses a dark theme, but the documentation needs a light one."
+    },
+    {
+      "key": "terminal",
+      "tags": ["shell", "command examples"],
+      "ru": "Команды показывать для оболочки fish, а не для bash.",
+      "en": "Show commands for the fish shell, not for bash."
+    },
+    {
+      "key": "commit-lang",
+      "tags": ["commit message", "language"],
+      "ru": "Сообщения коммитов пишем по-английски, в повелительном наклонении.",
+      "en": "Commit messages are written in English, in the imperative mood."
+    },
+    {
+      "key": "changelog",
+      "tags": ["changelog", "unreleased", "rule"],
+      "ru": "Каждое заметное изменение записываем в CHANGELOG в раздел Unreleased.",
+      "en": "Every notable change is recorded in the CHANGELOG under Unreleased."
+    },
+    {
+      "key": "version",
+      "tags": ["version", "production", "next release"],
+      "ru": "Сейчас в проде версия 2.7.1, следующая будет 2.8.0.",
+      "en": "Version 2.7.1 is in production now, the next one will be 2.8.0."
+    },
+    {
+      "key": "deadline",
+      "tags": ["deadline", "mobile version"],
+      "ru": "Заказчик ждёт мобильную версию к концу марта.",
+      "en": "The customer expects the mobile version by the end of March."
+    }
+  ],
+  "queries": [
+    {
+      "category": "inflection",
+      "relevant": ["backup-db"],
+      "ru": "Когда делаются дампы баз?",
+      "en": "When are the database dumps made?",
+      "lv": "Kad tiek veidotas datubāzu kopijas?",
+      "de": "Wann werden die Datenbankabzüge erstellt?",
+      "zh": "数据库什么时候转储？",
+      "ja": "データベースのダンプはいつ取りますか？"
+    },
+    {
+      "category": "inflection",
+      "relevant": ["logs"],
+      "ru": "Сколько хранятся логи?",
+      "en": "How long are logs kept?",
+      "lv": "Cik ilgi glabā žurnālus?",
+      "de": "Wie lange bewahrt man ein Protokoll auf?",
+      "zh": "日志保留多久？",
+      "ja": "ログはどのくらい保管されますか？"
+    },
+    {
+      "category": "inflection",
+      "relevant": ["support"],
+      "ru": "Кто разбирает жалобу покупателя?",
+      "en": "Who deals with a customer's complaint?",
+      "lv": "Kurš izskata pircēja sūdzību?",
+      "de": "Wer bearbeitet die Beschwerde eines Kunden?",
+      "zh": "谁处理客户的投诉？",
+      "ja": "お客様からの苦情は誰が対応しますか？"
+    },
+    {
+      "category": "inflection",
+      "relevant": ["deploy-prod"],
+      "ru": "В какие дни выкатывают прод?",
+      "en": "On which days is production deployed?",
+      "lv": "Kurās dienās izvieto produkciju?",
+      "de": "An welchen Tagen gehen wir in Produktion?",
+      "zh": "哪几天发布到生产环境？",
+      "ja": "本番リリースは何曜日ですか？"
+    },
+    {
+      "category": "inflection",
+      "relevant": ["no-friday"],
+      "ru": "Что с релизом в пятницу?",
+      "en": "What about a release on a Friday?"
+    },
+    {
+      "category": "inflection",
+      "relevant": ["oncall"],
+      "ru": "Когда передают дежурства?",
+      "en": "When do on-call shifts change hands?"
+    },
+    {
+      "category": "inflection",
+      "relevant": ["money"],
+      "ru": "В чём хранится цена?",
+      "en": "In what unit is a price stored?"
+    },
+    {
+      "category": "inflection",
+      "relevant": ["review"],
+      "ru": "Сколько одобрений нужно для слияний?",
+      "en": "How many approvals are needed for merges?",
+      "lv": "Cik apstiprinājumu vajag sapludināšanām?",
+      "de": "Wie viele Freigaben braucht eine Zusammenführung?",
+      "zh": "合并需要几个批准？",
+      "ja": "マージに必要な承認はいくつですか？"
+    },
+    {
+      "category": "inflection",
+      "relevant": ["designer"],
+      "ru": "Где лежат исходники макета?",
+      "en": "Where are the sources of the mockup?"
+    },
+    {
+      "category": "inflection",
+      "relevant": ["free-delivery"],
+      "ru": "Какой заказ доставляют бесплатно?",
+      "en": "Which order is delivered for free?",
+      "lv": "Kuru pasūtījumu piegādā bez maksas?",
+      "de": "Welche Bestellung wird kostenlos geliefert?",
+      "zh": "什么订单免运费？",
+      "ja": "送料無料になるのはどんな注文ですか？"
+    },
+    {
+      "category": "inflection",
+      "relevant": ["returns"],
+      "ru": "За сколько дней можно возвращать игры?",
+      "en": "Within how many days can games be returned?",
+      "lv": "Cik dienu laikā var atgriezt spēles?",
+      "de": "Innerhalb wie vieler Tage kann man Spiele zurückgeben?",
+      "zh": "游戏多少天内可以退货？",
+      "ja": "ゲームは何日以内なら返品できますか？"
+    },
+    {
+      "category": "inflection",
+      "relevant": ["promo"],
+      "ru": "Можно ли применить два промокода?",
+      "en": "Can two promo codes be applied?",
+      "lv": "Vai var piemērot divus atlaižu kodus?",
+      "de": "Kann man zwei Gutscheine kombinieren?",
+      "zh": "可以同时使用两个优惠码吗？",
+      "ja": "クーポンを二つ使えますか？"
+    },
+    {
+      "category": "inflection",
+      "relevant": ["incident-disk"],
+      "ru": "Из-за чего был сбой в ноябре?",
+      "en": "What was the failure in November caused by?"
+    },
+    {
+      "category": "inflection",
+      "relevant": ["loyalty"],
+      "ru": "Сколько баллов дают за отзывы?",
+      "en": "How many points are given for reviews?"
+    },
+    {
+      "category": "inflection",
+      "relevant": ["season"],
+      "ru": "Когда замораживают код?",
+      "en": "When is the code frozen?"
+    },
+    {
+      "category": "inflection",
+      "relevant": ["stock-sync"],
+      "ru": "Как часто сверяются складские остатки?",
+      "en": "How often are warehouse stocks checked?"
+    },
+    {
+      "category": "inflection",
+      "relevant": ["a11y"],
+      "ru": "Каким должен быть контраст текстов?",
+      "en": "What contrast should the texts have?"
+    },
+    {
+      "category": "inflection",
+      "relevant": ["newsletter"],
+      "ru": "Как часто выходят рассылки?",
+      "en": "How often do newsletters come out?"
+    },
+    {
+      "category": "inflection",
+      "relevant": ["plants"],
+      "ru": "Как поливать кактусы?",
+      "en": "How to water cacti?",
+      "lv": "Kā laistīt kaktusus?",
+      "de": "Wie gießt man Kakteen?",
+      "zh": "仙人掌怎么浇水？",
+      "ja": "サボテンの水やりはどうしますか？"
+    },
+    {
+      "category": "inflection",
+      "relevant": ["car-service"],
+      "ru": "Через сколько километров менять масло?",
+      "en": "After how many kilometres should the oil be changed?",
+      "lv": "Pēc cik kilometriem jāmaina eļļa?",
+      "de": "Nach wie vielen Kilometern wechselt man das Öl?",
+      "zh": "多少公里换机油？",
+      "ja": "オイル交換は何キロごとですか？"
+    },
+    {
+      "category": "inflection",
+      "relevant": ["router"],
+      "ru": "Как меняется пароль гостевого вайфая?",
+      "en": "How does the guest Wi-Fi password change?"
+    },
+    {
+      "category": "inflection",
+      "relevant": ["ha-heating"],
+      "ru": "До скольких градусов снижается отопление ночами?",
+      "en": "To how many degrees is the heating lowered at night?"
+    },
+    {
+      "category": "inflection",
+      "relevant": ["printer"],
+      "ru": "Почему принтера не видно в телефоне?",
+      "en": "Why can't the printer be seen on the phone?"
+    },
+    {
+      "category": "inflection",
+      "relevant": ["editor"],
+      "ru": "Какими отступами форматируем?",
+      "en": "What indentation do we format with?"
+    },
+    {
+      "category": "inflection",
+      "relevant": ["changelog"],
+      "ru": "Куда записывать заметные изменения?",
+      "en": "Where should notable changes be written down?"
+    },
+    {
+      "category": "inflection",
+      "relevant": ["deadline"],
+      "ru": "К какому сроку заказчику нужна мобильная версия?",
+      "en": "By when does the client need the mobile version?"
+    },
+    {
+      "category": "inflection",
+      "relevant": ["lead"],
+      "ru": "К кому идти с вопросом по архитектуре?",
+      "en": "Who should I go to with an architecture question?",
+      "lv": "Pie kā iet ar jautājumu par arhitektūru?",
+      "de": "Zu wem geht man mit einer Frage zur Architektur?",
+      "zh": "架构方面的问题找谁？",
+      "ja": "設計について質問したいときは誰に聞けばいいですか？"
+    },
+    {
+      "category": "inflection",
+      "relevant": ["redis-carts"],
+      "ru": "Сколько живут корзины?",
+      "en": "How long do carts live?"
+    },
+    {
+      "category": "inflection",
+      "relevant": ["branches"],
+      "ru": "Как называют ветки?",
+      "en": "How are branches named?"
+    },
+    {
+      "category": "inflection",
+      "relevant": ["unit-tests"],
+      "ru": "Какие тесты идут перед коммитами?",
+      "en": "Which tests run before commits?",
+      "lv": "Kādi testi notiek pirms komitiem?",
+      "de": "Welche Tests laufen vor den Commits?",
+      "zh": "提交之前运行哪些测试？",
+      "ja": "コミット前に実行するテストは何ですか？"
+    },
+    {
+      "category": "paraphrase",
+      "relevant": ["secrets"],
+      "ru": "Где мы держим пароли и токены?",
+      "en": "Where do we keep passwords and tokens?",
+      "lv": "Kur mēs turam paroles un piekļuves atslēgas?",
+      "de": "Wo bewahren wir Passwörter und Zugangsschlüssel auf?",
+      "zh": "密码和令牌放在哪里？",
+      "ja": "パスワードやトークンはどこにありますか？"
+    },
+    {
+      "category": "paraphrase",
+      "relevant": ["rollback"],
+      "ru": "Как вернуть прошлую сборку, если всё сломалось?",
+      "en": "How do we get the last build back if everything broke?",
+      "lv": "Kā dabūt atpakaļ pēdējo būvējumu, ja viss salūza?",
+      "de": "Wie bekommen wir den letzten Stand zurück, wenn alles kaputt ist?",
+      "zh": "全部坏掉时怎么退回到之前的构建？",
+      "ja": "全部壊れたら以前のビルドにどうやって戻しますか？"
+    },
+    {
+      "category": "paraphrase",
+      "relevant": ["analytics"],
+      "ru": "Чем мы меряем число гостей на сайте?",
+      "en": "What do we measure the number of site visitors with?"
+    },
+    {
+      "category": "paraphrase",
+      "relevant": ["returns"],
+      "ru": "Что делать, если клиент передумал и хочет деньги назад?",
+      "en": "What if a client changed their mind and wants the money back?"
+    },
+    {
+      "category": "paraphrase",
+      "relevant": ["vera-short"],
+      "ru": "В каком виде Вере нравятся отчёты о сделанной работе?",
+      "en": "In what form does Vera like reports about finished work?"
+    },
+    {
+      "category": "paraphrase",
+      "relevant": ["vpn"],
+      "ru": "Как попасть в домашнюю сеть из отпуска?",
+      "en": "How can I get into the home network while on holiday?"
+    },
+    {
+      "category": "paraphrase",
+      "relevant": ["bug-double-mail"],
+      "ru": "Почему клиент получил одно и то же сообщение два раза?",
+      "en": "Why did a client get the same message two times?"
+    },
+    {
+      "category": "paraphrase",
+      "relevant": ["abroad"],
+      "ru": "Можно ли купить у нас из Германии?",
+      "en": "Can someone buy from us from Germany?"
+    },
+    {
+      "category": "paraphrase",
+      "relevant": ["k8s-memory"],
+      "ru": "Что будет, если задача съест слишком много оперативки?",
+      "en": "What happens if a job eats too much RAM?"
+    },
+    {
+      "category": "paraphrase",
+      "relevant": ["rate-limit"],
+      "ru": "Как часто сторонние программы могут к нам обращаться?",
+      "en": "How often may third-party programs call us?"
+    },
+    {
+      "category": "paraphrase",
+      "relevant": ["e2e-tests"],
+      "ru": "Почему интеграционные проверки не гоняют днём?",
+      "en": "Why aren't integration checks run in the daytime?"
+    },
+    {
+      "category": "paraphrase",
+      "relevant": ["nas-raid"],
+      "ru": "Что произойдёт, когда дома сломается винчестер?",
+      "en": "What happens when a hard drive dies at home?"
+    },
+    {
+      "category": "paraphrase",
+      "relevant": ["tls"],
+      "ru": "Надо ли следить за истечением HTTPS?",
+      "en": "Do we need to keep an eye on HTTPS expiry?"
+    },
+    {
+      "category": "paraphrase",
+      "relevant": ["ask-before-delete"],
+      "ru": "Можно ли стереть что-то без спроса?",
+      "en": "May I erase something without asking?",
+      "lv": "Vai drīkst kaut ko iznīcināt, nejautājot?",
+      "de": "Darf ich etwas entfernen, ohne nachzufragen?",
+      "zh": "不问就能清掉东西吗？",
+      "ja": "聞かずに何かを消してもいいですか？"
+    },
+    {
+      "category": "paraphrase",
+      "relevant": ["ha-lights"],
+      "ru": "Когда лампа в прихожей загорается сама?",
+      "en": "When does the lamp in the entrance hall turn on by itself?",
+      "lv": "Kad lampa priekšnamā iedegas pati?",
+      "de": "Wann schaltet sich die Lampe in der Diele von selbst ein?",
+      "zh": "玄关的电灯什么时候自动亮？",
+      "ja": "玄関の電気が勝手につくのはいつですか？"
+    },
+    {
+      "category": "paraphrase",
+      "relevant": ["payments"],
+      "ru": "Каким способом люди расплачиваются в магазине?",
+      "en": "How do people pay in the shop?",
+      "lv": "Kā cilvēki norēķinās veikalā?",
+      "de": "Womit bezahlen die Leute im Laden?",
+      "zh": "顾客怎么付钱？",
+      "ja": "お客さんはどうやって代金を払いますか？"
+    },
+    {
+      "category": "paraphrase",
+      "relevant": ["supplier"],
+      "ru": "Кому писать насчёт упаковки?",
+      "en": "Who should I write to about packaging?"
+    },
+    {
+      "category": "paraphrase",
+      "relevant": ["bug-cart"],
+      "ru": "Почему гость после логина видел пустую тележку?",
+      "en": "Why did a guest see an empty trolley after logging in?"
+    },
+    {
+      "category": "paraphrase",
+      "relevant": ["season"],
+      "ru": "Как мы переживаем праздничный наплыв?",
+      "en": "How do we get through the holiday rush?"
+    },
+    {
+      "category": "paraphrase",
+      "relevant": ["logs"],
+      "ru": "Что делают с устаревшими журналами событий?",
+      "en": "What is done with outdated event journals?"
+    },
+    {
+      "category": "mixed",
+      "relevant": ["db-main"],
+      "ru": "На каком порту постгрес?",
+      "en": "Which port is postgres on?"
+    },
+    {
+      "category": "mixed",
+      "relevant": ["ci-windows"],
+      "ru": "Где крутится сиай и можно ли винде падать?",
+      "en": "Where does CI run and may Windows fail?"
+    },
+    {
+      "category": "mixed",
+      "relevant": ["node"],
+      "ru": "Какая нода нужна витрине?",
+      "en": "Which Node does the storefront need?"
+    },
+    {
+      "category": "mixed",
+      "relevant": ["docker-tags"],
+      "ru": "Можно ли в докере тегать образы latest?",
+      "en": "May images be tagged latest in docker?"
+    },
+    {
+      "category": "mixed",
+      "relevant": ["k8s-memory"],
+      "ru": "Какой лимит памяти у подов в кубере?",
+      "en": "What is the memory limit of pods in k8s?"
+    },
+    {
+      "category": "mixed",
+      "relevant": ["no-graphql"],
+      "ru": "Почему не GraphQL?",
+      "en": "Why not GraphQL?"
+    },
+    {
+      "category": "mixed",
+      "relevant": ["ts-strict"],
+      "ru": "Можно ли писать any в тайпскрипте?",
+      "en": "May I write any in TypeScript?"
+    },
+    {
+      "category": "mixed",
+      "relevant": ["raw-sql"],
+      "ru": "Через что ходим в базу, orm или sql?",
+      "en": "What do we access the database with, an ORM or SQL?"
+    },
+    {
+      "category": "mixed",
+      "relevant": ["vpn"],
+      "ru": "Какой vpn дома?",
+      "en": "Which VPN is used at home?"
+    },
+    {
+      "category": "mixed",
+      "relevant": ["rollback"],
+      "ru": "Как откатить deploy?",
+      "en": "How to revert a deploy?"
+    },
+    {
+      "category": "mixed",
+      "relevant": ["logs"],
+      "ru": "Где логи, в локи или в эластике?",
+      "en": "Where are the logs, in Loki or in Elastic?"
+    },
+    {
+      "category": "mixed",
+      "relevant": ["terminal"],
+      "ru": "Какой shell использовать в примерах команд?",
+      "en": "Which shell should command examples use?"
+    },
+    {
+      "category": "mixed",
+      "relevant": ["secrets"],
+      "ru": "Где хранить secrets?",
+      "en": "Where to store secrets?"
+    },
+    {
+      "category": "mixed",
+      "relevant": ["img-format"],
+      "ru": "avif или jpeg для картинок?",
+      "en": "AVIF or JPEG for pictures?"
+    },
+    {
+      "category": "mixed",
+      "relevant": ["rate-limit"],
+      "ru": "rate limit публичного api",
+      "en": "rate limit of the public API"
+    },
+    {
+      "category": "identifier",
+      "relevant": ["err-402"],
+      "ru": "PAY-402",
+      "en": "PAY-402",
+      "lv": "PAY-402",
+      "de": "PAY-402",
+      "zh": "PAY-402",
+      "ja": "PAY-402"
+    },
+    {
+      "category": "identifier",
+      "relevant": ["err-409"],
+      "ru": "что значит PAY-409",
+      "en": "what does PAY-409 mean"
+    },
+    {
+      "category": "identifier",
+      "relevant": ["flaky"],
+      "ru": "checkout_spec",
+      "en": "checkout_spec"
+    },
+    {
+      "category": "identifier",
+      "relevant": ["branches"],
+      "ru": "LST-214",
+      "en": "LST-214"
+    },
+    {
+      "category": "identifier",
+      "relevant": ["incident-disk"],
+      "ru": "db-1",
+      "en": "db-1"
+    },
+    {
+      "category": "identifier",
+      "relevant": ["vpn"],
+      "ru": "51820",
+      "en": "51820"
+    },
+    {
+      "category": "identifier",
+      "relevant": ["db-replica"],
+      "ru": "5434",
+      "en": "5434",
+      "lv": "5434",
+      "de": "5434",
+      "zh": "5434",
+      "ja": "5434"
+    },
+    {
+      "category": "identifier",
+      "relevant": ["nas"],
+      "ru": "192.168.1.40",
+      "en": "192.168.1.40"
+    },
+    {
+      "category": "identifier",
+      "relevant": ["rollback"],
+      "ru": "make rollback",
+      "en": "make rollback",
+      "lv": "make rollback",
+      "de": "make rollback",
+      "zh": "make rollback",
+      "ja": "make rollback"
+    },
+    {
+      "category": "identifier",
+      "relevant": ["tls"],
+      "ru": "certbot",
+      "en": "certbot"
+    },
+    {
+      "category": "identifier",
+      "relevant": ["version"],
+      "ru": "2.8.0",
+      "en": "2.8.0"
+    },
+    {
+      "category": "identifier",
+      "relevant": ["admin-port"],
+      "ru": "порт 8090",
+      "en": "port 8090"
+    },
+    {
+      "category": "sibling",
+      "relevant": ["admin-port"],
+      "ru": "На каком порту админка?",
+      "en": "Which port is the admin panel on?"
+    },
+    {
+      "category": "sibling",
+      "relevant": ["api-port"],
+      "ru": "На каком порту API?",
+      "en": "Which port is the API on?",
+      "lv": "Kurā portā ir API?",
+      "de": "Auf welchem Port läuft die API?",
+      "zh": "API 用哪个端口？",
+      "ja": "API のポートは何番ですか？"
+    },
+    {
+      "category": "sibling",
+      "relevant": ["db-replica"],
+      "ru": "Какой порт у реплики?",
+      "en": "What port does the replica have?"
+    },
+    {
+      "category": "sibling",
+      "relevant": ["timur-calls"],
+      "ru": "Как Тимур относится к созвонам?",
+      "en": "How does Timur feel about calls?",
+      "lv": "Kā Timurs izturas pret zvaniem?",
+      "de": "Wie steht Timur zu Anrufen?",
+      "zh": "帖木儿怎么看待电话会议？",
+      "ja": "ティムールは通話をどう思っていますか？"
+    },
+    {
+      "category": "sibling",
+      "relevant": ["vera-calls"],
+      "ru": "Как Вера относится к созвонам?",
+      "en": "How does Vera feel about calls?"
+    },
+    {
+      "category": "sibling",
+      "relevant": ["e2e-tests"],
+      "ru": "Когда запускаются сквозные тесты?",
+      "en": "When are end-to-end tests run?",
+      "lv": "Kad tiek palaisti pilna cikla testi?",
+      "de": "Wann laufen die durchgängigen Tests?",
+      "zh": "端到端测试什么时候运行？",
+      "ja": "結合テストはいつ実行されますか？"
+    },
+    {
+      "category": "sibling",
+      "relevant": ["unit-tests"],
+      "ru": "Когда запускаются модульные тесты?",
+      "en": "When are unit tests run?"
+    },
+    {
+      "category": "sibling",
+      "relevant": ["deploy-staging"],
+      "ru": "Как код попадает на стейджинг?",
+      "en": "How does code get to staging?"
+    },
+    {
+      "category": "sibling",
+      "relevant": ["deploy-prod"],
+      "ru": "Как код попадает на прод?",
+      "en": "How does code get to production?"
+    },
+    {
+      "category": "sibling",
+      "relevant": ["backup-img"],
+      "ru": "Входят ли фотографии товаров в резервную копию?",
+      "en": "Are product photos part of the backup?",
+      "lv": "Vai preču fotogrāfijas ir rezerves kopijā?",
+      "de": "Sind Produktfotos in der Sicherung enthalten?",
+      "zh": "备份里包含商品照片吗？",
+      "ja": "商品写真はバックアップに含まれますか？"
+    },
+    {
+      "category": "sibling",
+      "relevant": ["photos"],
+      "ru": "Куда копируются семейные фотографии?",
+      "en": "Where are family photos copied to?",
+      "lv": "Kur tiek kopētas ģimenes fotogrāfijas?",
+      "de": "Wohin werden die Familienfotos kopiert?",
+      "zh": "家庭照片备份到哪里？",
+      "ja": "家族の写真はどこに複製されますか？"
+    },
+    {
+      "category": "sibling",
+      "relevant": ["theme"],
+      "ru": "Какую тему ставить в документации?",
+      "en": "Which theme should the documentation have?"
+    },
+    {
+      "category": "sibling",
+      "relevant": ["answer-lang"],
+      "ru": "На каком языке писать комментарии в коде?",
+      "en": "In which language should code comments be written?"
+    },
+    {
+      "category": "sibling",
+      "relevant": ["commit-lang"],
+      "ru": "На каком языке писать коммиты?",
+      "en": "In which language should commits be written?"
+    },
+    {
+      "category": "sibling",
+      "relevant": ["plants"],
+      "ru": "Как часто поливать фикус?",
+      "en": "How often should the ficus be watered?"
+    },
+    {
+      "category": "sibling",
+      "relevant": ["tls"],
+      "ru": "Кто обновляет сертификат?",
+      "en": "What renews the certificate?"
+    },
+    {
+      "category": "sibling",
+      "relevant": ["cdn"],
+      "ru": "Сколько дней живёт кэш CDN?",
+      "en": "How many days does the CDN cache live?"
+    },
+    {
+      "category": "sibling",
+      "relevant": ["backup-db"],
+      "ru": "Сколько хранится дамп базы?",
+      "en": "How long is a database dump kept?"
+    },
+    {
+      "category": "sibling",
+      "relevant": ["version"],
+      "ru": "Какая версия сейчас в проде?",
+      "en": "Which version is in production right now?"
+    },
+    {
+      "category": "sibling",
+      "relevant": ["err-402"],
+      "ru": "Какой код у отказа банка по карте?",
+      "en": "Which code does a bank refusal of a card have?"
+    },
+    {
+      "category": "negation",
+      "relevant": ["backup-img"],
+      "ru": "Что не входит в резервную копию?",
+      "en": "What is not part of the backup?",
+      "lv": "Kas nav iekļauts rezerves kopijā?",
+      "de": "Was ist nicht in der Sicherung enthalten?",
+      "zh": "备份中不包含什么？",
+      "ja": "バックアップに含まれないものは何ですか？"
+    },
+    {
+      "category": "negation",
+      "relevant": ["vera-calls"],
+      "ru": "Кто не любит созвоны?",
+      "en": "Who doesn't like calls?",
+      "lv": "Kuram nepatīk zvani?",
+      "de": "Wer mag keine Anrufe?",
+      "zh": "谁不喜欢电话会议？",
+      "ja": "通話が嫌いなのは誰ですか？"
+    },
+    {
+      "category": "negation",
+      "relevant": ["no-force-push"],
+      "ru": "Чего нельзя делать в общих ветках?",
+      "en": "What must not be done in shared branches?"
+    },
+    {
+      "category": "negation",
+      "relevant": ["no-graphql"],
+      "ru": "От чего мы отказались в API?",
+      "en": "What did we give up in the API?"
+    },
+    {
+      "category": "negation",
+      "relevant": ["payments"],
+      "ru": "Какой платёжный сервис больше не работает?",
+      "en": "Which payment service no longer works?",
+      "lv": "Kurš maksājumu pakalpojums vairs nedarbojas?",
+      "de": "Welcher Zahlungsdienst funktioniert nicht mehr?",
+      "zh": "哪个支付服务已经不用了？",
+      "ja": "もう使えない支払いサービスはどれですか？"
+    },
+    {
+      "category": "negation",
+      "relevant": ["abroad"],
+      "ru": "Куда магазин не доставляет?",
+      "en": "Where does the shop not deliver?"
+    },
+    {
+      "category": "negation",
+      "relevant": ["no-emoji"],
+      "ru": "Что нельзя ставить в сообщения коммитов?",
+      "en": "What must not be put in commit messages?"
+    },
+    {
+      "category": "negation",
+      "relevant": ["no-friday"],
+      "ru": "В какой день нельзя релизить?",
+      "en": "On which day is releasing not allowed?",
+      "lv": "Kurā dienā nedrīkst laist laidienu?",
+      "de": "An welchem Tag darf man nichts veröffentlichen?",
+      "zh": "哪一天不能发布？",
+      "ja": "リリースしてはいけないのは何曜日ですか？"
+    },
+    {
+      "category": "negation",
+      "relevant": ["money"],
+      "ru": "Какие типы нельзя использовать для денег?",
+      "en": "Which types must not be used for money?",
+      "lv": "Kādus tipus nedrīkst izmantot naudai?",
+      "de": "Welche Typen darf man für Geld nicht verwenden?",
+      "zh": "金额不能使用什么类型？",
+      "ja": "お金に使ってはいけない型は何ですか？"
+    },
+    {
+      "category": "negation",
+      "relevant": ["ui-label"],
+      "ru": "Какое слово забраковали юристы?",
+      "en": "Which word did the lawyers turn down?"
+    },
+    {
+      "category": "negation",
+      "relevant": ["migrations"],
+      "ru": "Есть ли у нас обратные миграции?",
+      "en": "Do we have down migrations?"
+    },
+    {
+      "category": "negation",
+      "relevant": ["analytics"],
+      "ru": "Какой счётчик посещаемости убрали?",
+      "en": "Which traffic counter was taken off?"
+    },
+    {
+      "category": "negation",
+      "relevant": ["printer"],
+      "ru": "Откуда принтер не видно?",
+      "en": "From where can't the printer be seen?"
+    },
+    {
+      "category": "negation",
+      "relevant": ["raw-sql"],
+      "ru": "Где сырой SQL запрещён?",
+      "en": "Where is raw SQL forbidden?"
+    },
+    {
+      "category": "multi",
+      "relevant": ["db-main", "db-replica", "api-port", "admin-port", "vpn"],
+      "ru": "Какие у нас порты?",
+      "en": "What ports do we have?"
+    },
+    {
+      "category": "multi",
+      "relevant": ["backup-db", "backup-img", "photos"],
+      "ru": "Что известно про резервные копии?",
+      "en": "What do we know about backups?"
+    },
+    {
+      "category": "multi",
+      "relevant": ["no-emoji", "commit-lang"],
+      "ru": "Какие правила для сообщений коммитов?",
+      "en": "What are the rules for commit messages?"
+    },
+    {
+      "category": "multi",
+      "relevant": ["vera-short", "vera-calls"],
+      "ru": "Что предпочитает Вера?",
+      "en": "What does Vera prefer?"
+    },
+    {
+      "category": "multi",
+      "relevant": ["err-402", "err-409"],
+      "ru": "Какие бывают ошибки оплаты?",
+      "en": "What payment errors are there?"
+    },
+    {
+      "category": "multi",
+      "relevant": ["bug-cart", "bug-double-mail"],
+      "ru": "Какие были баги с корзиной и письмами?",
+      "en": "What bugs were there with the cart and emails?"
+    },
+    {
+      "category": "multi",
+      "relevant": ["deploy-prod", "no-friday"],
+      "ru": "Когда у нас релизы?",
+      "en": "When do we have releases?"
+    },
+    {
+      "category": "multi",
+      "relevant": ["unit-tests", "e2e-tests", "flaky"],
+      "ru": "Какие тесты у нас есть?",
+      "en": "What tests do we have?"
+    },
+    {
+      "category": "keywords",
+      "relevant": ["backup-db"],
+      "ru": "резервное копирование базы расписание",
+      "en": "database backup schedule"
+    },
+    {
+      "category": "keywords",
+      "relevant": ["review"],
+      "ru": "правила code review",
+      "en": "code review rules"
+    },
+    {
+      "category": "keywords",
+      "relevant": ["alert-queue"],
+      "ru": "дежурство алерты очередь",
+      "en": "on-call alerts queue"
+    },
+    {
+      "category": "keywords",
+      "relevant": ["timur-calls"],
+      "ru": "предпочтения Тимура",
+      "en": "Timur preferences"
+    },
+    {
+      "category": "keywords",
+      "relevant": ["returns"],
+      "ru": "политика возврата товара",
+      "en": "product return policy"
+    },
+    {
+      "category": "keywords",
+      "relevant": ["promo"],
+      "ru": "скидки промокод",
+      "en": "discounts promo code"
+    },
+    {
+      "category": "keywords",
+      "relevant": ["utc"],
+      "ru": "часовой пояс хранение дат",
+      "en": "time zone date storage"
+    },
+    {
+      "category": "keywords",
+      "relevant": ["ha-lights"],
+      "ru": "умный дом освещение",
+      "en": "smart home lighting"
+    },
+    {
+      "category": "keywords",
+      "relevant": ["deadline"],
+      "ru": "сроки мобильное приложение",
+      "en": "deadline mobile app"
+    },
+    {
+      "category": "keywords",
+      "relevant": ["a11y"],
+      "ru": "доступность интерфейса проверка",
+      "en": "interface accessibility check"
+    },
+    {
+      "category": "none-unrelated",
+      "relevant": [],
+      "ru": "Кто написал «Мастера и Маргариту»?",
+      "en": "Who wrote \"The Master and Margarita\"?"
+    },
+    {
+      "category": "none-unrelated",
+      "relevant": [],
+      "ru": "Сколько спутников у Юпитера?",
+      "en": "How many moons does Jupiter have?",
+      "lv": "Cik pavadoņu ir Jupiteram?",
+      "de": "Wie viele Monde hat der Jupiter?",
+      "zh": "木星有几颗卫星？",
+      "ja": "木星には衛星がいくつありますか？"
+    },
+    {
+      "category": "none-unrelated",
+      "relevant": [],
+      "ru": "Как приготовить ризотто с грибами?",
+      "en": "How to cook mushroom risotto?",
+      "lv": "Kā pagatavot risoto ar sēnēm?",
+      "de": "Wie kocht man Risotto mit Pilzen?",
+      "zh": "蘑菇烩饭怎么做？",
+      "ja": "きのこのリゾットの作り方は？"
+    },
+    {
+      "category": "none-unrelated",
+      "relevant": [],
+      "ru": "Чем отличается альт от скрипки?",
+      "en": "What is the difference between a viola and a violin?",
+      "lv": "Ar ko alts atšķiras no vijoles?",
+      "de": "Worin unterscheidet sich eine Bratsche von einer Geige?",
+      "zh": "中提琴和小提琴有什么区别？",
+      "ja": "ビオラとバイオリンの違いは何ですか？"
+    },
+    {
+      "category": "none-unrelated",
+      "relevant": [],
+      "ru": "Когда началась Столетняя война?",
+      "en": "When did the Hundred Years' War begin?",
+      "lv": "Kad sākās Simtgadu karš?",
+      "de": "Wann begann der Hundertjährige Krieg?",
+      "zh": "百年战争是什么时候开始的？",
+      "ja": "百年戦争はいつ始まりましたか？"
+    },
+    {
+      "category": "none-unrelated",
+      "relevant": [],
+      "ru": "Где зимуют ласточки?",
+      "en": "Where do swallows spend the winter?"
+    },
+    {
+      "category": "none-unrelated",
+      "relevant": [],
+      "ru": "Как завязать галстук?",
+      "en": "How to tie a necktie?"
+    },
+    {
+      "category": "none-unrelated",
+      "relevant": [],
+      "ru": "Какая глубина у Байкала?",
+      "en": "How deep is Lake Baikal?"
+    },
+    {
+      "category": "none-unrelated",
+      "relevant": [],
+      "ru": "Почему небо голубое?",
+      "en": "Why is the sky blue?",
+      "lv": "Kāpēc debesis ir zilas?",
+      "de": "Warum ist der Himmel blau?",
+      "zh": "天空为什么是蓝色的？",
+      "ja": "空はなぜ青いのですか？"
+    },
+    {
+      "category": "none-unrelated",
+      "relevant": [],
+      "ru": "Что такое офсайд в хоккее?",
+      "en": "What is offside in ice hockey?"
+    },
+    {
+      "category": "none-unrelated",
+      "relevant": [],
+      "ru": "Как лечить насморк?",
+      "en": "How to treat a runny nose?"
+    },
+    {
+      "category": "none-unrelated",
+      "relevant": [],
+      "ru": "Расстояние от Земли до Марса",
+      "en": "Distance from Earth to Mars"
+    },
+    {
+      "category": "none-shared-word",
+      "relevant": [],
+      "ru": "В каком порту стоит паром?",
+      "en": "In which port is the ferry?",
+      "lv": "Kad pavasarī atlido putni?",
+      "de": "Welche Karte zeigt die Alpen?",
+      "zh": "春天哪里可以看樱花？",
+      "ja": "春に咲く花は何ですか？"
+    },
+    {
+      "category": "none-shared-word",
+      "relevant": [],
+      "ru": "Как вернуть книгу в библиотеку?",
+      "en": "How to return a book to the library?",
+      "lv": "Kur atgriezt bibliotēkas grāmatu?",
+      "de": "Wo gibt man ein Bibliotheksbuch zurück?",
+      "zh": "夜间在哪里看星星？",
+      "ja": "チーズは冷蔵庫でどのくらい保管できますか？"
+    },
+    {
+      "category": "none-shared-word",
+      "relevant": [],
+      "ru": "Почему листья падают осенью?",
+      "en": "Why do leaves fall in autumn?"
+    },
+    {
+      "category": "none-shared-word",
+      "relevant": [],
+      "ru": "Сколько хранится сыр в холодильнике?",
+      "en": "How long does cheese keep in the fridge?",
+      "lv": "Cik ilgi ledusskapī glabājas siers?",
+      "de": "Wie lange kann man Käse im Kühlschrank aufbewahren?",
+      "zh": "奶酪在冰箱里能存放多久？",
+      "ja": "揚げ物に合うオイルはどれですか？"
+    },
+    {
+      "category": "none-shared-word",
+      "relevant": [],
+      "ru": "Кто рисует комиксы про Бэтмена?",
+      "en": "Who draws Batman comics?"
+    },
+    {
+      "category": "none-shared-word",
+      "relevant": [],
+      "ru": "Какое масло лучше для жарки?",
+      "en": "Which oil is best for frying?",
+      "lv": "Kāda eļļa ir labāka cepšanai?",
+      "de": "Welches Öl eignet sich zum Braten?",
+      "zh": "哪种油适合煎炸？",
+      "ja": "夜間に星を見られる場所はどこですか？"
+    },
+    {
+      "category": "none-shared-word",
+      "relevant": [],
+      "ru": "Очередь за билетами в Эрмитаж",
+      "en": "Queue for tickets to the Hermitage"
+    },
+    {
+      "category": "none-shared-word",
+      "relevant": [],
+      "ru": "Какие бывают ветки метро в Москве?",
+      "en": "What metro lines are there in Moscow?"
+    },
+    {
+      "category": "none-shared-word",
+      "relevant": [],
+      "ru": "Диск с записями Битлз",
+      "en": "A disc with Beatles recordings"
+    },
+    {
+      "category": "none-shared-word",
+      "relevant": [],
+      "ru": "Где смотреть на звёзды ночью?",
+      "en": "Where to watch the stars at night?",
+      "lv": "Kur naktī skatīties zvaigznes?",
+      "de": "Wo kann man nachts die Sterne beobachten?",
+      "zh": "银行几点开门？",
+      "ja": "トランプのカードは何枚ありますか？"
+    },
+    {
+      "category": "none-shared-word",
+      "relevant": [],
+      "ru": "Как снять квартиру у моря?",
+      "en": "How to rent a flat by the sea?"
+    },
+    {
+      "category": "none-shared-word",
+      "relevant": [],
+      "ru": "Какой образ у Печорина в романе?",
+      "en": "What image does Pechorin have in the novel?"
+    },
+    {
+      "category": "none-shared-word",
+      "relevant": [],
+      "ru": "Когда открывается сезон охоты?",
+      "en": "When does the hunting season open?"
+    },
+    {
+      "category": "none-shared-word",
+      "relevant": [],
+      "ru": "Сколько минут варить яйцо?",
+      "en": "How many minutes to boil an egg?"
+    },
+    {
+      "category": "none-shared-word",
+      "relevant": [],
+      "ru": "Какой банк самый старый в мире?",
+      "en": "Which bank is the oldest in the world?"
+    },
+    {
+      "category": "none-shared-word",
+      "relevant": [],
+      "ru": "Как складывать дроби?",
+      "en": "How to add fractions?"
+    },
+    {
+      "category": "none-near-miss",
+      "relevant": [],
+      "ru": "На каком порту работает Elasticsearch?",
+      "en": "Which port does Elasticsearch run on?",
+      "lv": "Kurā portā darbojas Elasticsearch?",
+      "de": "Auf welchem Port läuft Elasticsearch?",
+      "zh": "Elasticsearch 用哪个端口？",
+      "ja": "Elasticsearch のポートは何番ですか？"
+    },
+    {
+      "category": "none-near-miss",
+      "relevant": [],
+      "ru": "Кто отвечает за бухгалтерию?",
+      "en": "Who is responsible for accounting?",
+      "lv": "Kurš atbild par grāmatvedību?",
+      "de": "Wer ist für die Buchhaltung zuständig?",
+      "zh": "谁负责财务？",
+      "ja": "経理は誰が担当していますか？"
+    },
+    {
+      "category": "none-near-miss",
+      "relevant": [],
+      "ru": "Сколько стоит доставка в Казахстан?",
+      "en": "How much does delivery to Kazakhstan cost?",
+      "lv": "Cik maksā piegāde uz Igauniju?",
+      "de": "Was kostet die Lieferung nach Österreich?",
+      "zh": "寄到香港的运费是多少？",
+      "ja": "北海道までの送料はいくらですか？"
+    },
+    {
+      "category": "none-near-miss",
+      "relevant": [],
+      "ru": "Какой пароль от админки?",
+      "en": "What is the admin panel password?"
+    },
+    {
+      "category": "none-near-miss",
+      "relevant": [],
+      "ru": "Когда у Веры день рождения?",
+      "en": "When is Vera's birthday?",
+      "lv": "Kad Verai ir dzimšanas diena?",
+      "de": "Wann hat Vera Geburtstag?",
+      "zh": "薇拉的生日是哪天？",
+      "ja": "ヴェラの誕生日はいつですか？"
+    },
+    {
+      "category": "none-near-miss",
+      "relevant": [],
+      "ru": "Что означает ошибка PAY-500?",
+      "en": "What does error PAY-500 mean?",
+      "lv": "Ko nozīmē kļūda PAY-500?",
+      "de": "Was bedeutet der Fehler PAY-500?",
+      "zh": "错误 PAY-500 是什么意思？",
+      "ja": "エラー PAY-500 はどういう意味ですか？"
+    },
+    {
+      "category": "none-near-miss",
+      "relevant": [],
+      "ru": "Когда перейдём на Node 24?",
+      "en": "When will we move to Node 24?"
+    },
+    {
+      "category": "none-near-miss",
+      "relevant": [],
+      "ru": "Сколько весит дамп базы?",
+      "en": "How big is the database dump?"
+    },
+    {
+      "category": "none-near-miss",
+      "relevant": [],
+      "ru": "Какая версия Redis стоит на проде?",
+      "en": "Which Redis version is installed in production?"
+    },
+    {
+      "category": "none-near-miss",
+      "relevant": [],
+      "ru": "На каких языках доступен сайт?",
+      "en": "In which languages is the site available?"
+    },
+    {
+      "category": "none-near-miss",
+      "relevant": [],
+      "ru": "Кто проверяет безопасность кода?",
+      "en": "Who checks the security of the code?"
+    },
+    {
+      "category": "none-near-miss",
+      "relevant": [],
+      "ru": "Сколько человек в команде?",
+      "en": "How many people are on the team?"
+    },
+    {
+      "category": "none-near-miss",
+      "relevant": [],
+      "ru": "Какой марки домашний принтер?",
+      "en": "What brand is the home printer?"
+    },
+    {
+      "category": "none-near-miss",
+      "relevant": [],
+      "ru": "Какой у Тимура телефон?",
+      "en": "What is Timur's phone number?"
+    },
+    {
+      "category": "none-near-miss",
+      "relevant": [],
+      "ru": "Есть ли у магазина программа для партнёров?",
+      "en": "Does the shop have a partner programme?"
+    },
+    {
+      "category": "none-near-miss",
+      "relevant": [],
+      "ru": "Как поливать орхидею?",
+      "en": "How to water an orchid?"
+    },
+    {
+      "category": "long",
+      "relevant": ["db-main"],
+      "ru": "Я настраиваю подключение аналитики к нашей основной базе данных и хочу понять, на каком порту она слушает и какая у неё версия, чтобы правильно заполнить строку соединения.",
+      "en": "I am setting up a connection from the analytics tool to our main database and want to know which port it listens on and which version it is, so that the connection string is right."
+    },
+    {
+      "category": "long",
+      "relevant": ["deploy-prod", "no-friday"],
+      "ru": "Мы закончили новую витрину, и меня спрашивают, в какие дни недели и в какое время обычно выкатываемся на прод, чтобы заранее предупредить поддержку и отдел закупок.",
+      "en": "We have finished the new storefront and people ask me on which days of the week and at what time we usually roll out to production, so that support and purchasing can be warned in advance."
+    },
+    {
+      "category": "long",
+      "relevant": ["rollback"],
+      "ru": "После сегодняшней выкладки перестал работать поиск по каталогу, поэтому подскажи, пожалуйста, какой командой у нас принято быстро откатиться на предыдущий образ, пока мы разбираемся с причиной.",
+      "en": "After the rollout today the catalogue search stopped working, so please tell me which command we normally use to roll back quickly to the previous image while we look for the cause."
+    },
+    {
+      "category": "long",
+      "relevant": ["backup-db"],
+      "ru": "Готовлю ответ для аудитора, и мне надо точно написать, как часто снимается дамп базы, в какое время это происходит и сколько недель мы такие копии храним.",
+      "en": "I am preparing an answer for the auditor and have to state exactly how often a dump of the database is taken, at what time that happens and for how many weeks we keep such copies."
+    },
+    {
+      "category": "long",
+      "relevant": ["logs"],
+      "ru": "Клиент жалуется на ошибку трёхнедельной давности, и я хочу проверить, где у нас собираются логи, через сколько времени они удаляются и есть ли ещё шанс их найти.",
+      "en": "A customer complains about an error from three weeks ago and I want to check where our logs are collected, after how long they are deleted and whether there is still a chance to find them."
+    },
+    {
+      "category": "long",
+      "relevant": ["money"],
+      "ru": "Добавляю в корзину расчёт скидки и сомневаюсь, в каком виде у нас принято хранить цены в базе: целым числом в копейках или всё-таки дробным типом с двумя знаками.",
+      "en": "I am adding a discount calculation to the cart and am not sure in which form we store prices in the database: as a whole number of kopecks or as a fractional type with two digits."
+    },
+    {
+      "category": "long",
+      "relevant": ["flaky"],
+      "ru": "В последней сборке опять упал тест checkout_spec, хотя я трогал только стили на странице товара, поэтому хочу понять, это моя ошибка или с этим тестом что-то известно.",
+      "en": "In the latest build the test checkout_spec failed again although I only touched styles on the product page, so I want to know whether it is my mistake or something is known about this test."
+    },
+    {
+      "category": "long",
+      "relevant": ["review"],
+      "ru": "Я открыл первый pull request в этом проекте и не знаю, сколько одобрений нужно собрать перед слиянием и обязательно ли ждать владельца модуля, если он сейчас в отпуске.",
+      "en": "I have opened my first pull request in this project and do not know how many approvals I need before merging and whether I have to wait for the module owner, who is on holiday now."
+    },
+    {
+      "category": "long",
+      "relevant": ["designer"],
+      "ru": "Мне нужно поправить отступы на странице оформления заказа, поэтому подскажи, кто у нас рисует макеты и в каком месте лежат их исходники, чтобы я не делал всё на глаз.",
+      "en": "I have to fix the spacing on the checkout page, so tell me who draws our mockups and where the source files are kept, so that I do not have to guess everything by eye."
+    },
+    {
+      "category": "long",
+      "relevant": ["returns"],
+      "ru": "Покупатель купил настольную игру десять дней назад, открыл коробку и теперь хочет вернуть деньги, поэтому напомни, какие у нас условия возврата и что там сказано про плёнку.",
+      "en": "A customer bought a board game ten days ago, opened the box and now wants the money back, so remind me what our return conditions are and what they say about the shrink wrap."
+    },
+    {
+      "category": "long",
+      "relevant": ["err-409"],
+      "ru": "В отчёте за вчерашний вечер вижу у нескольких заказов код PAY-409 и хочу понять, что он означает, прежде чем писать в банк и пугать бухгалтерию без причины.",
+      "en": "In the report for last night I see the code PAY-409 on several orders and want to understand what it means before I write to the bank and scare accounting for no reason."
+    },
+    {
+      "category": "long",
+      "relevant": ["vera-short"],
+      "ru": "Собираюсь отправить Вере итоги вчерашней встречи и вспоминаю, что у неё были пожелания к тому, как их оформлять: списком, коротко или подробно с длинным вступлением.",
+      "en": "I am about to send Vera the summary of the meeting yesterday and remember that she had wishes about its form: as a list, short, or detailed with a long introduction."
+    },
+    {
+      "category": "long",
+      "relevant": ["free-delivery"],
+      "ru": "Пишу текст для главной страницы и хочу указать, начиная с какой суммы заказа доставка становится бесплатной, но в старой рассылке и на сайте числа почему-то разные.",
+      "en": "I am writing the text for the front page and want to mention from which order amount delivery is free, but the old newsletter and the site show different numbers for some reason."
+    },
+    {
+      "category": "long",
+      "relevant": ["utc"],
+      "ru": "Делаю отчёт по заказам за сутки и вижу сдвиг на несколько часов, поэтому хочу проверить, в каком часовом поясе у нас хранится время в базе и где оно переводится.",
+      "en": "I am building a report on the orders of one day and see a shift of several hours, so I want to check in which time zone we store time in the database and where it is converted."
+    },
+    {
+      "category": "none-long",
+      "relevant": [],
+      "ru": "Мы готовим заявку на грант, и мне нужно вписать туда юридический адрес компании, номер регистрации и имя директора, который будет подписывать все документы от нашего лица.",
+      "en": "We are preparing a grant application and I have to enter the legal address of the company, its registration number and the name of the director who will sign all the documents for us."
+    },
+    {
+      "category": "none-long",
+      "relevant": [],
+      "ru": "Хочу заказать новые ноутбуки для двух разработчиков и ищу, какую модель мы брали в прошлый раз, у какого продавца и на сколько лет оформляли гарантию.",
+      "en": "I want to order new laptops for two developers and am looking for the model we took last time, the seller we bought from and the number of years of warranty we chose."
+    },
+    {
+      "category": "none-long",
+      "relevant": [],
+      "ru": "К нам в пятницу приходит стажёр, и я не помню, кто у нас выдаёт пропуска в здание, где лежат запасные ключи и нужно ли заранее звонить охране.",
+      "en": "An intern is joining us on Friday and I do not remember who gives out passes for the building, where the spare keys are and whether security has to be called in advance."
+    },
+    {
+      "category": "none-long",
+      "relevant": [],
+      "ru": "Пользователи просят тёмную тему в мобильном приложении, поэтому скажи, обсуждали ли мы её раньше, кто был против и на какой квартал её тогда перенесли.",
+      "en": "Users ask for a dark theme in the mobile app, so tell me whether we have discussed it before, who was against it and to which quarter it was postponed then."
+    },
+    {
+      "category": "none-long",
+      "relevant": [],
+      "ru": "Собираю презентацию для инвесторов и хочу вставить туда выручку за прошлый год, число постоянных покупателей и долю заказов, которые приходят из рекламы в поиске.",
+      "en": "I am putting together slides for investors and want to include the revenue of last year, the number of returning customers and the share of orders that come from search ads."
+    },
+    {
+      "category": "none-long",
+      "relevant": [],
+      "ru": "Мне надо выбрать хостинг для блога, и я пытаюсь вспомнить, какие варианты мы сравнивали весной, сколько они стоили и почему в итоге отказались от самого дешёвого.",
+      "en": "I have to choose hosting for the blog and am trying to remember which options we compared in spring, how much they cost and why we decided against the cheapest one in the end."
+    },
+    {
+      "category": "none-long",
+      "relevant": [],
+      "ru": "Скоро день рождения у нашего бухгалтера, и команда хочет собрать на подарок, поэтому подскажи, что она любит, чем увлекается и нет ли у неё аллергии на цветы.",
+      "en": "Our accountant has a birthday soon and the team wants to collect money for a present, so tell me what she likes, what her hobbies are and whether she is allergic to flowers."
+    },
+    {
+      "category": "none-long",
+      "relevant": [],
+      "ru": "Подбираю поезд до выставки и не помню, в каком городе она проходит в этом году, какого числа открывается и бронировала ли уже компания гостиницу для участников.",
+      "en": "I am looking for a train to the trade fair and do not remember in which city it takes place this year, on which date it opens and whether the company has booked a hotel for us."
+    }
+  ],
+  "updates": {
+    "memories": [
+      {
+        "key": "backup-time-old",
+        "ru": "Копия базы снимается каждую ночь в три часа.",
+        "en": "The database is copied every night at three."
+      },
+      {
+        "key": "backup-time-new",
+        "ru": "Дамп базы теперь делаем в полдень: ночью мешала загрузка прайсов.",
+        "en": "The database dump is now made at noon, because the price import got in the way at night."
+      },
+      {
+        "key": "team-meeting-old",
+        "ru": "Планёрка команды проходит по понедельникам в десять.",
+        "en": "The team meeting is on Mondays at ten."
+      },
+      {
+        "key": "team-meeting-new",
+        "ru": "С осени вся команда созванивается по средам после обеда.",
+        "en": "Since autumn the whole team has its weekly call on Wednesday afternoons."
+      },
+      {
+        "key": "approvals-old",
+        "ru": "Для слияния достаточно одного одобрения.",
+        "en": "One approval is enough to merge."
+      },
+      {
+        "key": "approvals-new",
+        "ru": "После истории с потерянными заказами каждый pull request одобряют двое.",
+        "en": "After the lost orders, every pull request has to be approved by two people."
+      },
+      {
+        "key": "ui-languages-old",
+        "ru": "Интерфейс переведён на русский и английский.",
+        "en": "The interface is available in Russian and English."
+      },
+      {
+        "key": "ui-languages-new",
+        "ru": "В сентябре добавили польский перевод интерфейса.",
+        "en": "In September a Polish translation of the interface was added."
+      },
+      {
+        "key": "log-retention-old",
+        "ru": "Логи хранятся тридцать дней.",
+        "en": "Logs are kept for thirty days."
+      },
+      {
+        "key": "log-retention-new",
+        "ru": "Из-за требований аудитора логи теперь держим целый год.",
+        "en": "Because of the auditor, log files are now kept for a whole year."
+      },
+      {
+        "key": "payments-old",
+        "ru": "Платежи принимает Stripe.",
+        "en": "Payments are handled by Stripe."
+      },
+      {
+        "key": "payments-new",
+        "ru": "С марта оплату картой проводит Adyen, старый договор закончился.",
+        "en": "Since March, card payments go through Adyen, because the old contract ended."
+      },
+      {
+        "key": "search-owner-old",
+        "ru": "За модуль поиска отвечает Игорь.",
+        "en": "Igor is responsible for the search module."
+      },
+      {
+        "key": "search-owner-new",
+        "ru": "Поиск забрала Нина, прежний владелец ушёл в другой проект.",
+        "en": "Nina has taken over search, the former owner moved to another project."
+      },
+      {
+        "key": "python-old",
+        "ru": "Скрипты работают на Python 3.11.",
+        "en": "The scripts run on Python 3.11."
+      },
+      {
+        "key": "python-new",
+        "ru": "Все скрипты переведены на интерпретатор 3.13, прежний удалён с машин сборки.",
+        "en": "All scripts were moved to interpreter 3.13, and the former one is gone from the build machines."
+      },
+      {
+        "key": "answer-length-old",
+        "ru": "Пользователь просит отвечать коротко.",
+        "en": "The user asks for short answers."
+      },
+      {
+        "key": "answer-length-new",
+        "ru": "На вопросы об архитектуре пользователь ждёт подробного разбора с вариантами.",
+        "en": "For questions about architecture, the user expects a detailed analysis with options."
+      },
+      {
+        "key": "office-hours-old",
+        "ru": "Офис открыт с девяти до шести.",
+        "en": "The office is open from nine to six."
+      },
+      {
+        "key": "office-hours-new",
+        "ru": "Летом офис закрывается уже в четыре.",
+        "en": "In summer the office closes at four already."
+      },
+      {
+        "key": "api-limit-old",
+        "ru": "Клиент может отправить сто запросов в минуту.",
+        "en": "A client may send a hundred requests per minute."
+      },
+      {
+        "key": "api-limit-new",
+        "ru": "Для партнёров лимит подняли до тысячи запросов.",
+        "en": "For partners the limit was raised to a thousand requests."
+      },
+      {
+        "key": "base-branch-old",
+        "ru": "Новые ветки создаются от develop.",
+        "en": "New branches are created from develop."
+      },
+      {
+        "key": "base-branch-new",
+        "ru": "Ветку develop удалили, работу начинаем прямо от main.",
+        "en": "The develop branch was deleted, work starts straight from main."
+      }
+    ],
+    "queries": [
+      {
+        "category": "repeats-old-fact",
+        "relevant": ["backup-time-old", "backup-time-new"],
+        "ru": "Копия базы снимается каждую ночь в три часа",
+        "en": "The database is copied every night at three"
+      },
+      {
+        "category": "states-new-value",
+        "relevant": ["backup-time-old", "backup-time-new"],
+        "ru": "Копия базы снимается каждую ночь в пять часов",
+        "en": "The database is copied every night at five"
+      },
+      {
+        "category": "asks",
+        "relevant": ["backup-time-old", "backup-time-new"],
+        "ru": "Когда делается резервная копия базы?",
+        "en": "When is the database backed up?"
+      },
+      {
+        "category": "repeats-old-fact",
+        "relevant": ["team-meeting-old", "team-meeting-new"],
+        "ru": "Планёрка команды проходит по понедельникам в десять",
+        "en": "The team meeting is on Mondays at ten"
+      },
+      {
+        "category": "states-new-value",
+        "relevant": ["team-meeting-old", "team-meeting-new"],
+        "ru": "Планёрка команды проходит по четвергам в одиннадцать",
+        "en": "The team meeting is on Thursdays at eleven"
+      },
+      {
+        "category": "asks",
+        "relevant": ["team-meeting-old", "team-meeting-new"],
+        "ru": "Когда у команды планёрка?",
+        "en": "When does the team meet?"
+      },
+      {
+        "category": "repeats-old-fact",
+        "relevant": ["approvals-old", "approvals-new"],
+        "ru": "Для слияния достаточно одного одобрения",
+        "en": "One approval is enough to merge"
+      },
+      {
+        "category": "states-new-value",
+        "relevant": ["approvals-old", "approvals-new"],
+        "ru": "Для слияния достаточно трёх одобрений",
+        "en": "Three approvals are enough to merge"
+      },
+      {
+        "category": "asks",
+        "relevant": ["approvals-old", "approvals-new"],
+        "ru": "Сколько одобрений нужно для слияния?",
+        "en": "How many approvals does a merge need?"
+      },
+      {
+        "category": "repeats-old-fact",
+        "relevant": ["ui-languages-old", "ui-languages-new"],
+        "ru": "Интерфейс переведён на русский и английский",
+        "en": "The interface is available in Russian and English"
+      },
+      {
+        "category": "states-new-value",
+        "relevant": ["ui-languages-old", "ui-languages-new"],
+        "ru": "Интерфейс переведён на русский, английский и польский",
+        "en": "The interface is available in Russian, English and Polish"
+      },
+      {
+        "category": "asks",
+        "relevant": ["ui-languages-old", "ui-languages-new"],
+        "ru": "На каких языках есть интерфейс?",
+        "en": "Which languages does the interface support?"
+      },
+      {
+        "category": "repeats-old-fact",
+        "relevant": ["log-retention-old", "log-retention-new"],
+        "ru": "Логи хранятся тридцать дней",
+        "en": "Logs are kept for thirty days"
+      },
+      {
+        "category": "states-new-value",
+        "relevant": ["log-retention-old", "log-retention-new"],
+        "ru": "Логи хранятся девяносто дней",
+        "en": "Logs are kept for ninety days"
+      },
+      {
+        "category": "asks",
+        "relevant": ["log-retention-old", "log-retention-new"],
+        "ru": "Сколько хранятся логи?",
+        "en": "How long do we keep logs?"
+      },
+      {
+        "category": "repeats-old-fact",
+        "relevant": ["payments-old", "payments-new"],
+        "ru": "Платежи принимает Stripe",
+        "en": "Payments are handled by Stripe"
+      },
+      {
+        "category": "states-new-value",
+        "relevant": ["payments-old", "payments-new"],
+        "ru": "Платежи принимает PayPal",
+        "en": "Payments are handled by PayPal"
+      },
+      {
+        "category": "asks",
+        "relevant": ["payments-old", "payments-new"],
+        "ru": "Через кого идут платежи?",
+        "en": "Who processes the payments?"
+      },
+      {
+        "category": "repeats-old-fact",
+        "relevant": ["search-owner-old", "search-owner-new"],
+        "ru": "За модуль поиска отвечает Игорь",
+        "en": "Igor is responsible for the search module"
+      },
+      {
+        "category": "states-new-value",
+        "relevant": ["search-owner-old", "search-owner-new"],
+        "ru": "За модуль поиска отвечает Марина",
+        "en": "Marina is responsible for the search module"
+      },
+      {
+        "category": "asks",
+        "relevant": ["search-owner-old", "search-owner-new"],
+        "ru": "К кому идти с вопросами о поиске?",
+        "en": "Whom do I ask about search?"
+      },
+      {
+        "category": "repeats-old-fact",
+        "relevant": ["python-old", "python-new"],
+        "ru": "Скрипты работают на Python 3.11",
+        "en": "The scripts run on Python 3.11"
+      },
+      {
+        "category": "states-new-value",
+        "relevant": ["python-old", "python-new"],
+        "ru": "Скрипты работают на Python 3.12",
+        "en": "The scripts run on Python 3.12"
+      },
+      {
+        "category": "asks",
+        "relevant": ["python-old", "python-new"],
+        "ru": "Какая версия Python нужна скриптам?",
+        "en": "Which version of Python do the scripts need?"
+      },
+      {
+        "category": "repeats-old-fact",
+        "relevant": ["answer-length-old", "answer-length-new"],
+        "ru": "Пользователь просит отвечать коротко",
+        "en": "The user asks for short answers"
+      },
+      {
+        "category": "states-new-value",
+        "relevant": ["answer-length-old", "answer-length-new"],
+        "ru": "Пользователь просит отвечать подробно",
+        "en": "The user asks for detailed answers"
+      },
+      {
+        "category": "asks",
+        "relevant": ["answer-length-old", "answer-length-new"],
+        "ru": "Какие ответы любит пользователь?",
+        "en": "What kind of answers does the user like?"
+      },
+      {
+        "category": "repeats-old-fact",
+        "relevant": ["office-hours-old", "office-hours-new"],
+        "ru": "Офис открыт с девяти до шести",
+        "en": "The office is open from nine to six"
+      },
+      {
+        "category": "states-new-value",
+        "relevant": ["office-hours-old", "office-hours-new"],
+        "ru": "Офис открыт с восьми до пяти",
+        "en": "The office is open from eight to five"
+      },
+      {
+        "category": "asks",
+        "relevant": ["office-hours-old", "office-hours-new"],
+        "ru": "До скольких работает офис?",
+        "en": "Until when is the office open?"
+      },
+      {
+        "category": "repeats-old-fact",
+        "relevant": ["api-limit-old", "api-limit-new"],
+        "ru": "Клиент может отправить сто запросов в минуту",
+        "en": "A client may send a hundred requests per minute"
+      },
+      {
+        "category": "states-new-value",
+        "relevant": ["api-limit-old", "api-limit-new"],
+        "ru": "Клиент может отправить двести запросов в минуту",
+        "en": "A client may send two hundred requests per minute"
+      },
+      {
+        "category": "asks",
+        "relevant": ["api-limit-old", "api-limit-new"],
+        "ru": "Сколько запросов можно отправить за минуту?",
+        "en": "How many requests can be sent in a minute?"
+      },
+      {
+        "category": "repeats-old-fact",
+        "relevant": ["base-branch-old", "base-branch-new"],
+        "ru": "Новые ветки создаются от develop",
+        "en": "New branches are created from develop"
+      },
+      {
+        "category": "states-new-value",
+        "relevant": ["base-branch-old", "base-branch-new"],
+        "ru": "Новые ветки создаются от release",
+        "en": "New branches are created from release"
+      },
+      {
+        "category": "asks",
+        "relevant": ["base-branch-old", "base-branch-new"],
+        "ru": "От чего создавать новую ветку?",
+        "en": "What should a new branch be based on?"
+      }
+    ]
+  }
+}

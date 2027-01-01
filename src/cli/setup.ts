@@ -32,12 +32,15 @@ export interface SetupResult {
 
 /**
  * Writes a file atomically (temp file in same directory + rename) so IDE config files
- * can never be truncated or corrupted on crash.
+ * can never be truncated or corrupted on crash. Keeps the permissions of the file, because such a
+ * config can hold API keys, and writes to the target of a symlink instead of replacing the link.
  */
 function writeFileAtomic(filePath: string, content: string): void {
-  const tmpPath = `${filePath}.tmp.${process.pid}.${Date.now()}`;
-  fs.writeFileSync(tmpPath, content, 'utf-8');
-  fs.renameSync(tmpPath, filePath);
+  const target = fs.realpathSync(filePath);
+  const tmpPath = `${target}.tmp.${process.pid}.${Date.now()}`;
+  fs.writeFileSync(tmpPath, content, { encoding: 'utf-8', mode: 0o600 });
+  fs.chmodSync(tmpPath, fs.statSync(target).mode & 0o777);
+  fs.renameSync(tmpPath, target);
 }
 
 /**

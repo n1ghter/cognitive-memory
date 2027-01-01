@@ -46,7 +46,8 @@ pnpm verify
 | `pnpm verify:fast` | Same as `pnpm verify`, skipping `ui/` build + tests when no files under `ui/` have changed.                                                          |
 | `pnpm eval:ci`     | Deterministic offline retrieval scorecard (no Ollama required).                                                                                      |
 | `pnpm eval:check`  | Deterministic offline compare run enforcing `evals/baseline.json` regression floors.                                                                 |
-| `pnpm eval`        | Live Hybrid RRF benchmark against local Ollama.                                                                                                      |
+| `pnpm eval:languages` | Offline scorecard for six languages, by words only and with recorded embeddings of real models.                                                   |
+| `pnpm eval`        | Live hybrid search benchmark against local Ollama.                                                                                                   |
 | `pnpm check`       | Auto-format and auto-fix Biome lint issues.                                                                                                          |
 | `pnpm dashboard`   | Launch optional read-only 3D Graph Explorer at `http://localhost:3000`.                                                                              |
 

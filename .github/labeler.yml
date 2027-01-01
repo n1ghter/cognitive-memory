@@ -2,6 +2,7 @@
   - changed-files:
       - any-glob-to-any-file:
           - "src/retrieval.ts"
+          - "src/wordforms.ts"
           - "src/cache.ts"
           - "src/ollama.ts"
           - "src/tools/search.ts"
@@ -14,6 +15,7 @@
       - any-glob-to-any-file:
           - "src/db.ts"
           - "src/note_relations.ts"
+          - "src/paths.ts"
           - "src/vectors.ts"
           - "src/tools/sync.ts"
           - "src/tools/export.ts"
@@ -42,6 +44,7 @@
       - any-glob-to-any-file:
           - "evals/**"
           - "tests/evals.test.ts"
+          - "tests/multilingual.test.ts"
 
 "area:harness":
   - changed-files:

@@ -32,7 +32,7 @@ export async function executeMemorySync(args: SyncArgs = {}): Promise<{
     success: true,
     imported: importResult.total_imported,
     exported: exportResult.total_exported,
-    errors: importResult.errors,
+    errors: [...importResult.errors, ...exportResult.errors],
     ...(refDrift ? { ref_drift: refDrift } : {}),
   };
 }

@@ -2,20 +2,23 @@
 
 This repository is operated **AI-first**: autonomous agents act as principal engineers — making technical decisions, red-teaming their own assumptions, verifying empirically, and continuously improving both the codebase and its verification harness. Escalate to the maintainer only for genuinely irreversible external/product decisions.
 
-## Required Verification Harness
+## Required Verification Harness & Operations
 
 Run before opening or merging any PR:
 
 ```bash
 pnpm verify
 ```
-`pnpm verify` executes Biome lint/format, root TypeScript (`tsc -b`), build, all Vitest suites (including the offline `evals` regression gate in `tests/evals.test.ts`), and UI build + tests.
+`pnpm verify` executes Biome lint/format, root TypeScript (`tsc -b`), build, all Vitest suites (including the offline `evals` regression gate in `tests/evals.test.ts`), and UI build + tests. Use `pnpm verify:fast` while iterating when `ui/` is untouched.
 
-To inspect retrieval metrics directly:
+Operational & release commands:
 
 ```bash
+pnpm state            # compact repo/branch/dist/GitHub snapshot (--offline to skip gh)
 pnpm eval:ci          # deterministic offline run (no Ollama required)
 pnpm eval             # live run against local Ollama
+pnpm release:check    # pre-release gate (branch, clean tree, verify, npm pack, CLI & MCP smoke)
+pnpm deploy:local     # guarded local main pull, DB backup, build, CLI & MCP smoke
 ```
 
 ## Non-Negotiable Engineering Invariants
@@ -32,5 +35,5 @@ pnpm eval             # live run against local Ollama
 
 - [docs/RESEARCH_2026.md](docs/RESEARCH_2026.md) — Empirical research driving v2.0.
 - [docs/ARCHITECTURE_V2.md](docs/ARCHITECTURE_V2.md) — Target Markdown-first, zero-Ollama hybrid architecture.
-- [docs/adr/README.md](docs/adr/README.md) — Architecture Decision Records (`0001`–`0005`).
+- [docs/adr/README.md](docs/adr/README.md) — Architecture Decision Records (`0001`–`0006`).
 - [ROADMAP.md](ROADMAP.md) — Active milestones (`v2.0.0` → `v2.1.0` → `v2.2.0`).

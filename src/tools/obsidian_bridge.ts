@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseManager, type MemoryScope, scopeToSchemas, type VectorSchema } from '../db.js';
+import { projectDir } from '../paths.js';
 import type { PointerRef } from './store.js';
 
 export type RefDriftStatus = 'fresh' | 'stale' | 'missing' | 'unhashed';
@@ -132,7 +133,7 @@ export function resolveVaultRefPath(vaultRoot: string, ref: PointerRef): string 
  * SHA-256 drift against the backing Markdown/Obsidian vault without copying raw vault prose into SQLite.
  */
 export function executeCheckRefDrift(args: CheckRefDriftArgs = {}): CheckRefDriftResult {
-  const vaultRoot = args.vaultRoot ? path.resolve(args.vaultRoot) : process.cwd();
+  const vaultRoot = args.vaultRoot ? path.resolve(args.vaultRoot) : projectDir();
   const schemas: VectorSchema[] = scopeToSchemas(args.scope ?? 'local');
   const updateHashes = Boolean(args.updateHashes);
   const db = DatabaseManager.getInstance();

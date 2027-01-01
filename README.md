@@ -22,13 +22,14 @@ Native auto-memory in Claude Code, Cursor, Antigravity, and Windsurf locks your 
 
 ## ✨ Key Capabilities (v2.0)
 
-- **Zero-Ollama by Default (SQLite FTS5 BM25 + Optional Hybrid RRF):** Works out of the box with zero external services (`EMBEDDING_PROVIDER=none` or automatic offline fallback). When local Ollama is running, seamlessly upgrades to **Hybrid Reciprocal Rank Fusion (BM25 + `sqlite-vec` cosine)** — beating both pure lexical and pure vector baselines.
+- **Zero-Ollama by Default (SQLite FTS5 BM25 + Optional Embeddings):** Works out of the box with zero external services (`EMBEDDING_PROVIDER=none` or automatic offline fallback). When local Ollama is running, words (BM25) and meaning (`sqlite-vec` cosine) are scored together, so search also finds reworded facts.
+- **Search in Any Language:** Word forms are joined, and Chinese and Japanese text is split, without language settings. Tested in English, Russian, Latvian, German, Chinese and Japanese ([ADR 0006](docs/adr/0006-relevance-over-background-and-any-language.md)).
 - **Markdown-First Canonical Truth (`memory_reindex` / `cognitive-memory reindex`):** Bidirectional Obsidian/Markdown sync with YAML frontmatter (`profile`, `status`, `valid_from`, `valid_until`, `superseded_by`) and lossless zero-Ollama index reconstruction from Markdown notes.
 - **Temporal Supersession & Bounded 1–2 Hop Graph:** Pass `supersedes` on `memory_store` so updated facts cleanly replace outdated ones (`100%` contradiction resolution, `0%` stale leaks) while preserving history (`includeSuperseded: true`). Enable `includeGraph: true` (`graphDepth: 1 | 2`) to fetch directly linked context and external `grounded_in` pointers in a single call.
 - **Cross-Tool Portability:** One memory store usable simultaneously from Antigravity, Claude Code, Claude Desktop, Cursor, Windsurf, Copilot, and OpenCode (`npx -y @cemised/cognitive-memory setup`).
 - **Federated Scopes (`local` | `global` | `all`) & 3-Tier Profiles (`user` | `working` | `agent_core`):** Isolate project context while sharing user-wide conventions globally.
 - **Zero-LLM "Auto Dream" Consolidation:** Conflict-guarded lexical deduplication that never discards memories because of age and runs without any LLM.
-- **Hardened Transports & Continuous Eval Harness:** Stdio default + loopback-first SSE mode (localhost CORS, timing-safe Bearer auth required for remote bind), plus `pnpm verify` and `evals/` benchmarking BM25 vs. Vector vs. Hybrid RRF, distractor noise, and temporal contradictions.
+- **Hardened Transports & Continuous Eval Harness:** Stdio default + loopback-first SSE mode (localhost CORS, timing-safe Bearer auth required for remote bind), plus `pnpm verify` and `evals/` benchmarking BM25 vs. Vector vs. Hybrid, six languages, distractor noise, and temporal contradictions.
 
 ---
 
@@ -55,12 +56,16 @@ Auto-detects installed editors (Antigravity, Cursor, Claude Desktop, Claude Code
 npx -y @cemised/cognitive-memory setup
 ```
 
+Restart the editor afterwards. In a project, memories are stored in its `memory.sqlite`. Claude Desktop on macOS starts servers outside any project, so its memories go to `~/.cognitive-memory/memory.sqlite`. To choose the file yourself, set `MEMORY_DB_PATH` in the server's `env`.
+
 ### 2. Initialize a Project (Optional)
 
 ```bash
 cd my-project
 npx -y @cemised/cognitive-memory init
 ```
+
+With the hooks that `init` adds for Claude Code, every new session starts with the memories stored for all projects (`scope: "global"`, at most 20).
 
 ### Manual MCP Configuration
 
@@ -88,7 +93,7 @@ By default `--sse` binds strictly to `127.0.0.1:3000`. Binding to a non-loopback
 
 | Tool                 | Purpose                                                                                                                                                                                                             |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `memory_search`      | Hybrid FTS5 BM25 + optional dense RRF search (`mode: hybrid \| bm25 \| vector`), `scope` (`local` \| `global` \| `all`), `profile`, `includeSuperseded`, and bounded 1–2 hop `includeGraph` (`graphDepth: 1 \| 2`). |
+| `memory_search`      | Search by words (FTS5 BM25) and optional embeddings (`mode: hybrid \| bm25 \| vector`), `scope` (`all` by default, or `local` \| `global`), `profile`, `includeSuperseded`, and bounded 1–2 hop `includeGraph` (`graphDepth: 1 \| 2`). |
 | `memory_store`       | Store a memory (zero-Ollama safe) with exact deduplication, `scope`, `profile`, `importance`, zero-copy `metadata.ref` pointers, and `supersedes` temporal versioning.                                              |
 | `memory_relate`      | Create a typed graph edge between two memory nodes or link a memory to an external `obsidian://` / `vault://` URI (`grounded_in`, `references`).                                                                    |
 | `memory_sync`        | Bidirectional sync between local Markdown/Obsidian notes and SQLite.                                                                                                                                                |
@@ -113,19 +118,20 @@ pnpm verify          # Biome + tsc + build + 116 root tests & eval gates + UI bu
 Run retrieval scorecards directly:
 
 ```bash
-pnpm eval                                                # live Hybrid RRF via local Ollama
+pnpm eval                                                # live hybrid search via local Ollama
 pnpm eval:ci                                             # deterministic offline hash baseline
 pnpm exec tsx evals/run.ts --embedder none --mode bm25   # pure zero-Ollama SQLite FTS5 BM25
 pnpm exec tsx evals/run.ts --embedder hash --mode compare --noise 60
+pnpm eval:languages                                      # six languages, recorded embeddings of real models
 ```
 
-**Deterministic Offline Benchmark (`k=5`, 26 memories, 28 queries, 4 temporal contradictions, 8 dedup pairs):**
+**Deterministic Offline Benchmark (`k=5`, 26 memories, 30 queries, 4 temporal contradictions, 16 dedup pairs):**
 
 | Mode                      |  Recall@5 |     Hit@1 |       MRR |    nDCG@5 | Default-Threshold Recall | Neg Abstention |     Contradictions@1 |
 | ------------------------- | --------: | --------: | --------: | --------: | -----------------------: | -------------: | -------------------: |
-| `bm25` (zero-Ollama)      |     81.3% |     66.7% |     71.9% |     73.1% |                    60.4% |         100.0% |     100.0% (0% leak) |
+| `bm25` (zero-Ollama)      |     83.3% |     70.8% |     75.1% |     76.8% |                    75.0% |         100.0% |     100.0% (0% leak) |
 | `vector` (hash baseline)  |     81.3% |     70.8% |     74.8% |     75.3% |                    14.6% |         100.0% |     100.0% (0% leak) |
-| **`hybrid` (BM25 + RRF)** | **85.4%** | **70.8%** | **76.2%** | **77.3%** |                **60.4%** |     **100.0%** | **100.0% (0% leak)** |
+| **`hybrid` (both)**       | **87.5%** | **79.2%** | **81.0%** | **82.6%** |                **75.0%** |     **100.0%** | **100.0% (0% leak)** |
 
 Optional read-only 3D Graph Explorer:
 

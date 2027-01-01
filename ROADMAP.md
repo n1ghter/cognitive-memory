@@ -44,6 +44,7 @@ Our focus is building a **vendor-neutral, cross-tool, Markdown-first, zero-Ollam
 - [x] **Cross-Tool Memory Bridges (`setup` + Importers + Obsidian Drift):** Deterministic importers for Claude Code (`MEMORY.md`) & Cursor (`.cursor/rules`), Obsidian zero-copy `ref` SHA-256 drift bridge (`memory_check_refs`), plus expanded atomic `setup` for Codex & Cline (`#134`, `#141`, `#142`, `#155`).
 - [x] **Streamable HTTP Local Daemon:** Upgraded HTTP mode to MCP Streamable HTTP (`StreamableHTTPServerTransport` at `/mcp`, `/health`, graceful shutdown, backwards-compatible `/sse`) with loopback-first security defaults so multiple local IDEs share one warm daemon cleanly (`#135`).
 - [x] **Zero Security Alerts:** Resolved the final moderate Dependabot advisory in frozen `ui/` (`#144`, `#147`).
+- [x] **Search in Any Language & Relevance Over Background:** Word forms without per-language code, one relevance score instead of RRF and a fixed similarity threshold, and evals in six languages over recorded embeddings ([ADR 0006](docs/adr/0006-relevance-over-background-and-any-language.md), `#171`).
 
 ---
 
