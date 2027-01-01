@@ -22,7 +22,7 @@ Non-deterministic LLM calls are reserved strictly for optional, additive semanti
 
 | Subsystem                        | Deterministic Mechanism                                                                          | Optional Non-Deterministic Layer        |
 | -------------------------------- | ------------------------------------------------------------------------------------------------ | --------------------------------------- |
-| **Retrieval**                    | SQLite `FTS5` BM25 + RRF rank fusion + deterministic `hash` embedder for CI                      | Local Ollama / pluggable dense embedder |
+| **Retrieval**                    | SQLite `FTS5` BM25 + relevance score + deterministic `hash` and recorded embeddings for CI       | Local Ollama / pluggable dense embedder |
 | **Storage & Sync**               | Exact SHA-256 / content dedup, YAML frontmatter parsing, lossless `memory_reindex`               | None                                    |
 | **Temporal Truth**               | Explicit `valid_from` / `valid_until` / `superseded_by` columns & `supersedes` edge              | None                                    |
 | **Consolidation ("Auto Dream")** | Merge of identical texts; similar pairs are suggested, with conflict guards | None                                    |

@@ -38,7 +38,7 @@ describe('Memory evals (Baseline Gate, Tracks A-D)', () => {
     expect(checkReportAgainstBaseline(report, baseline, 'offline-bm25')).toEqual([]);
   });
 
-  it('meets hash-vector and hash-hybrid baseline floors and keeps Hybrid RRF >= pure vector', async () => {
+  it('meets hash-vector and hash-hybrid baseline floors and keeps hybrid >= pure vector', async () => {
     useHashEmbedder();
     const vecReport = await runEvals(dataset, { embedder: 'hash', k: 5, mode: 'vector' });
 

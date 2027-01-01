@@ -22,7 +22,7 @@ Operate `cognitive-memory` around a **4-layer Continuous Harness Engineering Loo
    - Single entry point `pnpm verify` executing Biome lint/format, root `tsc -b`, build, all Vitest suites (including offline eval gates), and UI build + tests.
    - Structural guards: `:memory:` DB isolation in tests, stdio stdout purity (`console.error` only in `src/`), loopback-default HTTP binding, English-only public fixtures.
 3. **Quantitative Memory Evals (`evals/` — Regression-Driven Tracks):**
-   - **Track A (Retrieval Matrix):** Compare `bm25` vs. `vector` vs. `hybrid` (RRF) on identical datasets, offline and live.
+   - **Track A (Retrieval Matrix):** Compare `bm25` vs. `vector` vs. `hybrid` on identical datasets, offline and live.
    - **Track B (Contradiction & Temporal Supersession):** Ensure updated facts rank `#1` with `0%` stale leaks.
    - **Track C (Noise & Distractor Stress):** Measure precision resilience under injected unrelated distractor memories (`--noise 60`).
    - **Track D (Round-Trip & Grounding Invariants):** Verify lossless Markdown ↔ SQLite `reindex` and valid zero-copy `ref` pointers.

@@ -6,6 +6,7 @@ import Database from 'better-sqlite3';
 import * as sqliteVec from 'sqlite-vec';
 import { projectDir } from './paths.js';
 import { extractCodeTokens, extractMetadataSearchText } from './retrieval.js';
+import { HAS_INDEX_VARIANTS_GLOB, NEEDS_INDEX_VARIANTS_GLOB } from './wordforms.js';
 
 // In-process database file path
 const DB_PATH = process.env.MEMORY_DB_PATH || path.join(projectDir(), 'memory.sqlite');
@@ -245,6 +246,8 @@ export class DatabaseManager {
     // Backfill existing pre-FTS5 or pre-v2.1 databases cleanly on first startup without data loss
     if (needsFtsUpgrade) {
       DatabaseManager.populateFtsTable(db, schemaName);
+    } else {
+      DatabaseManager.addMissingIndexVariants(db, schemaName);
     }
 
     // Migration for existing databases
@@ -341,6 +344,39 @@ export class DatabaseManager {
       }
     });
     tx.immediate();
+  }
+
+  /**
+   * Re-indexes rows with letters beyond Latin that lack index variants (see `extractIndexVariants`):
+   * rows from before those variants existed, or written by an older server that shares the database.
+   * Other rows and the table layout stay as they are, so both versions keep working on the same file.
+   */
+  private static addMissingIndexVariants(db: Database.Database, schemaName: string): void {
+    const select = db.prepare(`
+      SELECT m.rowid, m.text, m.metadata
+      FROM ${schemaName}.memory m
+      JOIN ${schemaName}.fts_memory f ON f.rowid = m.rowid
+      WHERE m.text GLOB ? AND f.code_tokens NOT GLOB ?
+    `);
+    const globs = [NEEDS_INDEX_VARIANTS_GLOB, HAS_INDEX_VARIANTS_GLOB];
+    if (select.get(...globs) === undefined) return;
+
+    db.transaction(() => {
+      // Read again under the write lock: another server may have changed the rows meanwhile
+      for (const row of select.all(...globs) as {
+        rowid: number | bigint;
+        text: string;
+        metadata: string | null;
+      }[]) {
+        DatabaseManager.syncFtsRow(
+          schemaName as VectorSchema,
+          row.rowid,
+          row.text,
+          row.metadata,
+          db
+        );
+      }
+    }).immediate();
   }
 
   /**

@@ -29,7 +29,7 @@ By late 2026, both real-world usage and peer-reviewed empirical research exposed
 - **CodeGrep & Code-Graph Token Studies** (Aug 2026)  
   Showed that while bare `grep` is accurate, blind `grep → read` loops burn hundreds of thousands of exploration tokens; bounded **1–2 hop structural graph traversal** cuts relational query token cost by 75–82% (whereas unconstrained 3+ hop walks backfire with noise).
 
-**Architectural decision:** Make **SQLite FTS5 (BM25)** the default, zero-dependency retrieval engine so `cognitive-memory` works out of the box even when Ollama is stopped. Automatically fuse **BM25 + optional dense vectors via Reciprocal Rank Fusion (RRF)** whenever an embedder is configured. Keep graph expansion capped at 1–2 hops.
+**Architectural decision:** Make **SQLite FTS5 (BM25)** the default, zero-dependency retrieval engine so `cognitive-memory` works out of the box even when Ollama is stopped. Automatically fuse **BM25 + optional dense vectors** whenever an embedder is configured (first with Reciprocal Rank Fusion, since [ADR 0006](adr/0006-relevance-over-background-and-any-language.md) with one relevance score). Keep graph expansion capped at 1–2 hops.
 
 ---
 

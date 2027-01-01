@@ -35,5 +35,5 @@ pnpm deploy:local     # guarded local main pull, DB backup, build, CLI & MCP smo
 
 - [docs/RESEARCH_2026.md](docs/RESEARCH_2026.md) — Empirical research driving v2.0.
 - [docs/ARCHITECTURE_V2.md](docs/ARCHITECTURE_V2.md) — Target Markdown-first, zero-Ollama hybrid architecture.
-- [docs/adr/README.md](docs/adr/README.md) — Architecture Decision Records (`0001`–`0005`).
+- [docs/adr/README.md](docs/adr/README.md) — Architecture Decision Records (`0001`–`0006`).
 - [ROADMAP.md](ROADMAP.md) — Active milestones (`v2.0.0` → `v2.1.0` → `v2.2.0`).

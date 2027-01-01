@@ -29,7 +29,7 @@ const ANTIGRAVITY_HOOK_NAME = 'cognitive-memory';
  */
 export const SKILL_TEMPLATE = `---
 name: memory-auto-capture
-description: "Local-first cross-tool memory via cognitive-memory v2.1 MCP (SQLite FTS5 porter BM25 + optional Hybrid RRF, temporal supersession, zero-copy ref drift checks, Markdown-first storage). Works offline without Ollama."
+description: "Local-first cross-tool memory via cognitive-memory v2.1 MCP (SQLite FTS5 BM25 + optional embeddings, temporal supersession, zero-copy ref drift checks, Markdown-first storage). Works offline without Ollama."
 ---
 
 # Memory Auto-Capture (\`cognitive-memory\` v2.1)
@@ -48,7 +48,7 @@ Use \`cognitive-memory\` MCP tools on demand without inflating static prompts:
  */
 export const AGENTS_MD_MANAGED_BLOCK = `${MANAGED_BLOCK_START}
 ## Cognitive Memory
-Use the \`cognitive-memory\` MCP server (offline-safe FTS5 + optional hybrid RRF) on demand:
+Use the \`cognitive-memory\` MCP server (offline-safe FTS5 + optional embeddings) on demand:
 - Query \`memory_search\` (\`scope: "all"\`) before architectural choices or repeating investigations.
 - Store confirmed decisions and non-obvious fixes atomically via \`memory_store\`; replace changed facts using \`supersedes\`.
 ${MANAGED_BLOCK_END}`;
