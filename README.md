@@ -86,6 +86,12 @@ To use another model, pull it. Then close your editors and name it once for all 
 npx -y @cemised/cognitive-memory setup --model qwen3-embedding:8b
 ```
 
+`ollama pull` of Giga-Embeddings 3B can end with `no Location header in response`. Ollama 0.40.26 stumbles over the licence file, after the model itself has arrived. This completes it:
+
+```bash
+curl http://127.0.0.1:11434/api/create -d '{"model": "huggingface.co/ai-babai/giga-embeddings-0826-3b-gguf:Q4_K_M", "files": {"model.gguf": "sha256:6107a9c6639d275c708fa227d5a3cfb285b2cc4b123ef39b1fecb760bd4ef5c0"}}'
+```
+
 `EMBEDDING_MODEL` in the `env` of a server goes before that choice, and `EMBEDDING_PROVIDER=none` turns models off. Memories that the model has not read yet are embedded in the background, a part with every search; `cognitive-memory embed` does it at once. If you have `qwen3-embedding:8b`, the default up to version 2.1, and not the new one, it stays in use.
 
 ### Manual MCP Configuration
