@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -316,6 +316,39 @@ describe('Operational scripts (repo-state, release-check, deploy-local)', () => 
       fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
     }
   }, 120_000);
+
+  it('verify passes on everything that a failed step printed', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cm-verify-'));
+    try {
+      const step = path.join(tmp, 'step.cjs');
+      fs.writeFileSync(
+        step,
+        "console.log('x'.repeat(2_000_000)); console.log('the reason'); process.exitCode = 3;"
+      );
+      // Takes the place of pnpm, for Linux and macOS and for Windows
+      fs.writeFileSync(
+        path.join(tmp, 'pnpm'),
+        `#!/bin/sh\nexec "${process.execPath}" "${step}"\n`,
+        {
+          mode: 0o755,
+        }
+      );
+      fs.writeFileSync(path.join(tmp, 'pnpm.cmd'), `@"${process.execPath}" "${step}"\r\n`);
+
+      const script = path.join(REPO_ROOT, 'scripts', 'verify.mjs');
+      const { status, stdout, stderr } = spawnSync(process.execPath, [script], {
+        cwd: tmp,
+        env: { ...process.env, PATH: `${tmp}${path.delimiter}${process.env.PATH}` },
+        encoding: 'utf8',
+        maxBuffer: 16 * 1024 * 1024,
+      });
+      expect(stdout.slice(-20)).toContain('the reason');
+      expect(stderr).toMatch(/^\[FAIL\] biome \(exit 3, .*\)\s*$/);
+      expect(status).toBe(3);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
+    }
+  });
 
   it('runCompiledServerSmoke rejects a build that only answers the hook', async () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cm-smoke-'));

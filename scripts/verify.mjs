@@ -143,23 +143,23 @@ for (const step of steps) {
   if (result.error || result.status !== 0) {
     // A step that Node had to stop can still report status 0
     const exitCode = result.status || 1;
-    console.error(`[FAIL] ${step.name} (exit ${exitCode}, ${elapsedSec}s)`);
+    if (!verbose) {
+      process.stdout.write(result.stdout || '');
+      process.stderr.write(result.stderr || '');
+    }
     if (result.error) {
       console.error(result.error.message);
     }
-    if (!verbose) {
-      if (result.stdout) {
-        process.stdout.write(result.stdout);
-      }
-      if (result.stderr) {
-        process.stderr.write(result.stderr);
-      }
-    }
-    process.exit(exitCode);
+    console.error(`[FAIL] ${step.name} (exit ${exitCode}, ${elapsedSec}s)`);
+    // `process.exit()` would cut off output that a pipe has not taken yet
+    process.exitCode = exitCode;
+    break;
   }
 
   console.log(`[PASS] ${step.name} (${elapsedSec}s)`);
 }
 
-const totalSec = ((Date.now() - totalStart) / 1000).toFixed(1);
-console.log(`[OK] verify passed (${ranCount}/${steps.length} steps, ${totalSec}s)`);
+if (!process.exitCode) {
+  const totalSec = ((Date.now() - totalStart) / 1000).toFixed(1);
+  console.log(`[OK] verify passed (${ranCount}/${steps.length} steps, ${totalSec}s)`);
+}
