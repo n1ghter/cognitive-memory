@@ -235,6 +235,14 @@ export async function runLifecycleHook(
     process.env.EMBEDDING_PROVIDER = 'none';
   }
 
+  const exportNotes = async () => {
+    const { errors } = await executeMemoryExport(
+      options.vaultPath ? { vaultPath: options.vaultPath } : undefined
+    );
+    result.exported = true;
+    result.errors.push(...errors);
+  };
+
   if (event === 'SessionStart') {
     try {
       result.context = formatGlobalMemories();
@@ -247,8 +255,7 @@ export async function runLifecycleHook(
   try {
     if (event === 'SessionStart' || event === 'Stop') {
       console.error('[Hooks] Running memory export sync...');
-      await executeMemoryExport(options.vaultPath ? { vaultPath: options.vaultPath } : undefined);
-      result.exported = true;
+      await exportNotes();
     }
 
     if (event === 'PreCompact' || event === 'AutoDream') {
@@ -259,8 +266,7 @@ export async function runLifecycleHook(
 
     if (event === 'AutoDream') {
       console.error('[Hooks] Running post-dream memory export sync...');
-      await executeMemoryExport(options.vaultPath ? { vaultPath: options.vaultPath } : undefined);
-      result.exported = true;
+      await exportNotes();
     }
   } catch (err) {
     console.error('[Hooks] Error running hooks:', err);

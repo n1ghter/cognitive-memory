@@ -4,10 +4,11 @@ import os from 'node:os';
 import path from 'node:path';
 import Database from 'better-sqlite3';
 import * as sqliteVec from 'sqlite-vec';
+import { projectDir } from './paths.js';
 import { extractCodeTokens, extractMetadataSearchText } from './retrieval.js';
 
 // In-process database file path
-const DB_PATH = process.env.MEMORY_DB_PATH || path.join(process.cwd(), 'memory.sqlite');
+const DB_PATH = process.env.MEMORY_DB_PATH || path.join(projectDir(), 'memory.sqlite');
 
 // Global database path
 const GLOBAL_DB_PATH =
@@ -52,15 +53,15 @@ export function generateId(): string {
 }
 
 /**
- * Normalizes the record ID by splitting it into parts and removing the first part if present.
+ * Normalizes the record ID by removing the `memory:` prefix. Other colons belong to the id: notes can
+ * bring their own, such as a date with a time.
  *
  * @param id The record ID to normalize. Can be a string or an object with an 'id' property.
  * @returns The normalized record ID as a string.
  */
 export function normalizeRecordId(id: any): string {
   if (typeof id === 'string') {
-    const parts = id.split(':');
-    return parts.length > 1 ? parts.slice(1).join(':') : id;
+    return id.replace(/^memory:/, '');
   }
   if (id && typeof id === 'object' && id.id) {
     return id.id;
@@ -117,8 +118,8 @@ export class DatabaseManager {
       DatabaseManager.initSchema(db, 'main');
 
       // Attach global DB
-      // Note: we replace backward slashes with forward slashes for SQLite ATTACH path safely
-      const safeGlobalPath = GLOBAL_DB_PATH.replace(/\\/g, '/');
+      // Note: forward slashes work on every system; a quote in the path has to be doubled in SQL
+      const safeGlobalPath = GLOBAL_DB_PATH.replace(/\\/g, '/').replace(/'/g, "''");
       db.exec(`ATTACH DATABASE '${safeGlobalPath}' AS global;`);
 
       // Setup schema for global DB

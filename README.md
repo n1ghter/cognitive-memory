@@ -53,6 +53,8 @@ Auto-detects installed editors (Antigravity, Cursor, Claude Desktop, Claude Code
 npx -y @cemised/cognitive-memory setup
 ```
 
+Restart the editor afterwards. In a project, memories are stored in its `memory.sqlite`. Claude Desktop on macOS starts servers outside any project, so its memories go to `~/.cognitive-memory/memory.sqlite`. To choose the file yourself, set `MEMORY_DB_PATH` in the server's `env`.
+
 ### 2. Initialize a Project (Optional)
 
 ```bash

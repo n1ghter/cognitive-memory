@@ -4,11 +4,13 @@ import { EmbeddingCache } from '../cache.js';
 import { DatabaseManager, normalizeRecordId } from '../db.js';
 import {
   applyNoteRelations,
+  idFromNoteName,
   type NoteWithRelations,
   readListedRelations,
   saveListedRelations,
 } from '../note_relations.js';
 import { OllamaClient } from '../ollama.js';
+import { projectDir } from '../paths.js';
 import { getEmbeddingProvider, isEmbeddingDimensionError } from '../retrieval.js';
 
 interface ImportArgs {
@@ -26,7 +28,7 @@ function sqliteTimeToMs(value: string | null | undefined): number {
 
 /** Resolves the memory id of a note from its frontmatter, falling back to its file name. */
 function resolveNoteId(file: string, parsed: ParsedMemory | null): string | null {
-  return parsed?.id || file.match(/^Memory_(.+)\.md$/)?.[1] || null;
+  return parsed?.id || idFromNoteName(file.match(/^Memory_(.+)\.md$/)?.[1] ?? '') || null;
 }
 
 /** Lists regular `.md` files in a vault directory (ignoring `.md` subdirectories). */
@@ -145,7 +147,7 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
 }> {
   const exportDir = args.vaultPath
     ? path.resolve(args.vaultPath)
-    : path.join(process.cwd(), 'memories_export');
+    : path.join(projectDir(), 'memories_export');
 
   if (!fs.existsSync(exportDir)) {
     return { success: true, imported_files: [], total_imported: 0, errors: [] };
