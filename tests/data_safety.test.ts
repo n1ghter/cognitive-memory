@@ -824,7 +824,7 @@ describe('Data safety regressions', () => {
       await expect(store('A completely different fact')).resolves.toBeTruthy();
 
       const n = DatabaseManager.getInstance()
-        .prepare('SELECT COUNT(*) AS n FROM vec_memory')
+        .prepare('SELECT COUNT(*) AS n FROM memory_vector')
         .get() as { n: number };
       expect(n.n).toBe(1);
     });
@@ -838,7 +838,7 @@ describe('Data safety regressions', () => {
       await store('Stored while offline');
 
       const n = DatabaseManager.getInstance()
-        .prepare('SELECT COUNT(*) AS n FROM vec_memory')
+        .prepare('SELECT COUNT(*) AS n FROM memory_vector')
         .get() as { n: number };
       expect(n.n).toBe(0);
     });
@@ -1042,8 +1042,7 @@ describe('Data safety regressions', () => {
           db.prepare('SELECT * FROM main.memory ORDER BY id').all(),
           db.prepare('SELECT * FROM main.edges ORDER BY id').all(),
           db.prepare('SELECT rowid, text FROM main.fts_memory ORDER BY rowid').all(),
-          db.prepare('SELECT rowid, embedding FROM main.vec_memory ORDER BY rowid').all(),
-          DatabaseManager.getVectorDimension('main'),
+          db.prepare('SELECT * FROM main.memory_vector ORDER BY memory_id').all(),
         ]);
       };
       const setup = async () => {
@@ -1091,7 +1090,7 @@ describe('Data safety regressions', () => {
         embedder.dimensions = 8;
         await store('A later memory still gets its vector.');
         expect(
-          DatabaseManager.getInstance().prepare('SELECT COUNT(*) FROM vec_memory').pluck().get()
+          DatabaseManager.getInstance().prepare('SELECT COUNT(*) FROM memory_vector').pluck().get()
         ).toBe(3);
       });
 
@@ -1138,7 +1137,10 @@ describe('Data safety regressions', () => {
         embedder.dimensions = 16;
         const res = await executeMemoryReindex({ vaultPath: vault });
         expect(res.indexed_vectors).toBe(1);
-        expect(DatabaseManager.getVectorDimension('main')).toBe(16);
+        const size = DatabaseManager.getInstance()
+          .prepare('SELECT length(embedding) / 4 FROM memory_vector')
+          .pluck();
+        expect(size.all()).toEqual([16]);
       } finally {
         if (previous === undefined) delete process.env.EMBEDDING_PROVIDER;
         else process.env.EMBEDDING_PROVIDER = previous;

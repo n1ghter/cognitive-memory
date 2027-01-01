@@ -617,6 +617,18 @@ if (process.argv[2] === 'init') {
       DatabaseManager.close();
       process.exit(1);
     });
+} else if (process.argv[2] === 'embed') {
+  import('./vectors.js')
+    .then((m) => m.fillMissingVectors(['main', 'global']))
+    .then((res) => {
+      console.error(JSON.stringify(res, null, 2));
+      DatabaseManager.close();
+    })
+    .catch((err) => {
+      console.error('Embedding failed:', err?.message ?? err);
+      DatabaseManager.close();
+      process.exit(1);
+    });
 } else if (
   process.argv[2] === 'serve' ||
   process.argv[2] === 'dashboard' ||

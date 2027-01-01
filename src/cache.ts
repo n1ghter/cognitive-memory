@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { DatabaseManager } from './db.js';
 import { OllamaClient } from './ollama.js';
+import { getEmbeddingModel } from './retrieval.js';
 
 /**
  * A fast L1 In-Memory Cache with bounded LRU eviction used to store computed embeddings.
@@ -19,13 +20,15 @@ export class EmbeddingCache {
   public static readonly MAX_CACHE_SIZE = 1000;
 
   /**
-   * Computes a SHA-256 hash for the given text.
+   * Computes a SHA-256 hash for the given text and the current embedding model.
    *
    * @param text The input text to compute the hash for.
    * @returns A hexadecimal representation of the hash value.
    */
   public static computeHash(text: string): string {
-    return createHash('sha256').update(text.trim().toLowerCase()).digest('hex');
+    return createHash('sha256')
+      .update(`${getEmbeddingModel()}\n${text.trim().toLowerCase()}`)
+      .digest('hex');
   }
 
   /**
@@ -62,7 +65,6 @@ export class EmbeddingCache {
     const l1Match = EmbeddingCache.l1Cache.get(hash);
     if (l1Match) {
       EmbeddingCache.setL1(hash, l1Match);
-      DatabaseManager.ensureVectorTable(l1Match.length);
       return l1Match;
     }
 
@@ -80,7 +82,6 @@ export class EmbeddingCache {
           row.embedding.byteLength / Float32Array.BYTES_PER_ELEMENT
         );
         const embeddingArray = Array.from(floatArray);
-        DatabaseManager.ensureVectorTable(embeddingArray.length);
         EmbeddingCache.setL1(hash, embeddingArray);
         return embeddingArray;
       }
@@ -91,9 +92,6 @@ export class EmbeddingCache {
     // L3: Cache Miss - Run Ollama Embedding Generator
     console.error(`[Cache] Cache miss for hash: ${hash}. Invoking local Ollama...`);
     const embedding = await OllamaClient.getEmbedding(cleanText);
-
-    // Reject a dimension change before caching, so a mismatched vector never lingers
-    DatabaseManager.ensureVectorTable(embedding.length);
 
     // Hydrate L1 Memory Cache with LRU bound
     EmbeddingCache.setL1(hash, embedding);

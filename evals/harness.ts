@@ -299,7 +299,6 @@ export async function runRoundTripEval(
     db.prepare('DELETE FROM main.memory').run();
     db.prepare('DELETE FROM main.embedding_cache').run();
   })();
-  DatabaseManager.dropVectorTable('main');
   EmbeddingCache.clear();
 
   const tmpVault = fs.mkdtempSync(path.join(os.tmpdir(), 'cognitive-memory-trackd-'));

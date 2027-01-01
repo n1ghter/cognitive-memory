@@ -43,7 +43,7 @@ describe('Memory scope (local / global / all)', () => {
     const db = DatabaseManager.getInstance();
     expect(db.prepare('SELECT COUNT(*) AS c FROM main.memory').get()).toEqual({ c: 0 });
     expect(db.prepare('SELECT COUNT(*) AS c FROM global.memory').get()).toEqual({ c: 1 });
-    expect(db.prepare('SELECT COUNT(*) AS c FROM global.vec_memory').get()).toEqual({ c: 1 });
+    expect(db.prepare('SELECT COUNT(*) AS c FROM global.memory_vector').get()).toEqual({ c: 1 });
   });
 
   it('rejects an invalid store scope', async () => {

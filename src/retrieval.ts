@@ -446,17 +446,6 @@ export function getEmbeddingModel(env: NodeJS.ProcessEnv = process.env): string 
   return env.EMBEDDING_MODEL || 'qwen3-embedding:8b';
 }
 
-/**
- * Returns true if the error indicates an embedding vector dimension mismatch (must never be swallowed).
- */
-export function isEmbeddingDimensionError(error: unknown): boolean {
-  const message = error instanceof Error ? error.message : String(error);
-  return (
-    message.includes('Embedding dimension mismatch') ||
-    message.includes('Invalid embedding dimension')
-  );
-}
-
 // ============================================================================
 // Query Tokenization, FTS5 Query Building, IDF Coverage & Confidence Gating
 // ============================================================================

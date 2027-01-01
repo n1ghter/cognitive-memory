@@ -1,7 +1,6 @@
 import { getEmbeddingModel } from './retrieval.js';
 
 const OLLAMA_URL = process.env.OLLAMA_URL || 'http://127.0.0.1:11434';
-const EMBEDDING_MODEL = getEmbeddingModel();
 const OLLAMA_TIMEOUT_MS = Number(process.env.OLLAMA_TIMEOUT_MS) || 10_000;
 
 /**
@@ -23,7 +22,7 @@ export class OllamaClient {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          model: EMBEDDING_MODEL,
+          model: getEmbeddingModel(),
           input: cleanText,
         }),
         signal: AbortSignal.timeout(OLLAMA_TIMEOUT_MS),

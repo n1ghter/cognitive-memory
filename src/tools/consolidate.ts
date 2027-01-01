@@ -1,5 +1,5 @@
 import { DatabaseManager, generateId } from '../db.js';
-import { areLexicallyDuplicate, hasFactConflict } from '../retrieval.js';
+import { areLexicallyDuplicate, getEmbeddingModel, hasFactConflict } from '../retrieval.js';
 
 const MAX_SUGGESTIONS = 10;
 
@@ -36,20 +36,19 @@ export async function executeMemoryConsolidate(options: { suggest?: boolean } = 
   status: string;
 }> {
   const db = DatabaseManager.getInstance();
-  const hasVectors = DatabaseManager.getVectorDimension('main') !== null;
   const base = { success: true, decayed_or_updated: 0, pruned: 0 };
 
   const readActive = () =>
     (
       db
         .prepare(
-          `SELECT m.id, m.rowid, m.text, m.importance, m.metadata, ${hasVectors ? 'v.embedding' : 'NULL AS embedding'}
+          `SELECT m.id, m.rowid, m.text, m.importance, m.metadata, v.embedding
          FROM main.memory m
-         ${hasVectors ? 'LEFT JOIN main.vec_memory v ON m.rowid = v.rowid' : ''}
+         LEFT JOIN main.memory_vector v ON v.memory_id = m.id AND v.model = ?
          WHERE m.is_active = 1 AND m.valid_until IS NULL
          ORDER BY m.rowid`
         )
-        .all() as any[]
+        .all(getEmbeddingModel()) as any[]
     ).map((mem): MemoryRecord => {
       let metadata = {};
       try {
@@ -73,7 +72,7 @@ export async function executeMemoryConsolidate(options: { suggest?: boolean } = 
   return {
     ...base,
     merged,
-    ...(options.suggest === false ? {} : { suggestions: findSuggestions(remaining, hasVectors) }),
+    ...(options.suggest === false ? {} : { suggestions: findSuggestions(remaining) }),
     status: 'Deduplication complete',
   };
 }
@@ -127,23 +126,24 @@ function mergeIdentical(readActive: () => MemoryRecord[]): {
 }
 
 /** Lists pairs that look alike by wording or embedding, without changing them. */
-function findSuggestions(memories: MemoryRecord[], hasVectors: boolean): MergeSuggestion[] {
+function findSuggestions(memories: MemoryRecord[]): MergeSuggestion[] {
   const db = DatabaseManager.getInstance();
-  const closeTo = hasVectors
-    ? db
-        .prepare(
-          'SELECT rowid FROM main.vec_memory WHERE rowid > ? AND vec_distance_cosine(embedding, ?) <= 0.08'
-        )
-        .pluck()
-    : null;
+  const closeTo = db
+    .prepare(
+      `SELECT memory_id FROM main.memory_vector
+       WHERE model = ? AND length(embedding) = ? AND vec_distance_cosine(embedding, ?) <= 0.08`
+    )
+    .pluck();
   const suggestions: MergeSuggestion[] = [];
 
   for (const [i, a] of memories.entries()) {
-    const close = new Set(closeTo && a.embedding ? closeTo.all(a.rowid, a.embedding) : []);
+    const close = new Set(
+      a.embedding ? closeTo.all(getEmbeddingModel(), a.embedding.length, a.embedding) : []
+    );
     for (const b of memories.slice(i + 1)) {
       if (profileOf(a) !== profileOf(b)) continue;
       const similar =
-        (close.has(b.rowid) && !hasFactConflict(a.text, b.text)) ||
+        (close.has(b.id) && !hasFactConflict(a.text, b.text)) ||
         areLexicallyDuplicate(a.text, b.text);
       if (!similar) continue;
       suggestions.push({ a: { id: a.id, text: a.text }, b: { id: b.id, text: b.text } });

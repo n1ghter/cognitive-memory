@@ -11,7 +11,8 @@ import {
 } from '../note_relations.js';
 import { OllamaClient } from '../ollama.js';
 import { projectDir } from '../paths.js';
-import { getEmbeddingProvider, isEmbeddingDimensionError } from '../retrieval.js';
+import { getEmbeddingProvider } from '../retrieval.js';
+import { saveVector } from '../vectors.js';
 
 interface ImportArgs {
   vaultPath?: string;
@@ -356,7 +357,7 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
           | { rowid: number | bigint }
           | undefined;
         if (ftsRow) {
-          if (!rowExists) DatabaseManager.deleteVector('main', ftsRow.rowid);
+          DatabaseManager.deleteLegacyVector('main', ftsRow.rowid);
           DatabaseManager.syncFtsRow('main', ftsRow.rowid, parsed.text, parsed.metadata, db);
         }
         return true;
@@ -366,23 +367,9 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
       if (parsed.text.trim() && provider !== 'none') {
         try {
           const embedding = await EmbeddingCache.getEmbedding(parsed.text);
-          const rowidRow = db.prepare('SELECT rowid FROM memory WHERE id = ?').get(fullId) as {
-            rowid: bigint;
-          };
-          if (rowidRow) {
-            const rowid = BigInt(rowidRow.rowid);
-            const floatArray = new Float32Array(embedding);
-            const vecTx = db.transaction(() => {
-              db.prepare('DELETE FROM main.vec_memory WHERE rowid = ?').run(rowid);
-              db.prepare('INSERT INTO main.vec_memory (rowid, embedding) VALUES (?, ?)').run(
-                rowid,
-                floatArray
-              );
-            });
-            vecTx.immediate();
-          }
+          saveVector(db, 'main', { id: fullId, text: parsed.text }, embedding);
         } catch (embErr) {
-          if (isEmbeddingDimensionError(embErr) || provider === 'ollama') {
+          if (provider === 'ollama') {
             throw embErr;
           }
           console.error(
@@ -418,11 +405,6 @@ export interface PreparedImportItem {
   embedding: number[] | null;
 }
 
-export interface PreparedImportBatch {
-  items: PreparedImportItem[];
-  embeddingDimension: number | null;
-}
-
 /**
  * Reads, parses and embeds all notes of a vault without changing the database, so that an unreadable
  * note or a failing embedder stops a reindex before anything is replaced. Vectors come from the
@@ -433,11 +415,10 @@ export async function prepareReindexImport(
   vaultDir: string,
   originalIds: Map<string, string>,
   replacedIds: Set<string>
-): Promise<PreparedImportBatch> {
+): Promise<PreparedImportItem[]> {
   const db = DatabaseManager.getInstance();
   const files = listMarkdownFiles(vaultDir);
   const provider = getEmbeddingProvider();
-  let embeddingDimension: number | null = null;
   const items: PreparedImportItem[] = [];
 
   for (const file of files) {
@@ -478,20 +459,12 @@ export async function prepareReindexImport(
           `[Reindex] Embedding provider unavailable for ${file}; indexing in lexical FTS5 mode.`
         );
       }
-      if (embedding) {
-        embeddingDimension ??= embedding.length;
-        if (embedding.length !== embeddingDimension) {
-          throw new Error(
-            `The embedding model returned vectors of different sizes (${embeddingDimension} and ${embedding.length}). Nothing was changed.`
-          );
-        }
-      }
     }
 
     items.push({ file, filePath, mtimeMs, parsed, fullId, embedding });
   }
 
-  return { items: items.sort(byAge), embeddingDimension };
+  return items.sort(byAge);
 }
 
 /**
@@ -499,14 +472,14 @@ export async function prepareReindexImport(
  * (for atomic crash-safe reindex). Does not swallow errors.
  */
 export function applyPreparedImportBatch(
-  batch: PreparedImportBatch,
+  batch: PreparedImportItem[],
   db = DatabaseManager.getInstance()
 ): { imported: number; vectorCount: number } {
   let imported = 0;
   let vectorCount = 0;
 
   const forgetDeletion = db.prepare('DELETE FROM main.deleted_memory WHERE id IN (?, ?)');
-  for (const { mtimeMs, parsed, fullId } of batch.items) {
+  for (const { mtimeMs, parsed, fullId, embedding } of batch) {
     // Notes older than the deletion were skipped, so this one was edited to bring the memory back
     forgetDeletion.run(fullId, normalizeRecordId(fullId));
     const rowExists = db.prepare('SELECT 1 FROM main.memory WHERE id = ?').get(fullId);
@@ -557,24 +530,9 @@ export function applyPreparedImportBatch(
       rowid: number | bigint;
     };
     DatabaseManager.syncFtsRow('main', rowInfo.rowid, parsed.text, parsed.metadata, db);
-    imported++;
-  }
-
-  // Insert vectors after all memory rows exist so rowids are final
-  if (batch.embeddingDimension !== null) {
-    for (const item of batch.items) {
-      if (!item.embedding) continue;
-      const rowInfo = db.prepare('SELECT rowid FROM main.memory WHERE id = ?').get(item.fullId) as {
-        rowid: number | bigint;
-      };
-      const rowid = BigInt(rowInfo.rowid);
-      db.prepare('DELETE FROM main.vec_memory WHERE rowid = ?').run(rowid);
-      db.prepare('INSERT INTO main.vec_memory (rowid, embedding) VALUES (?, ?)').run(
-        rowid,
-        new Float32Array(item.embedding)
-      );
+    if (embedding && saveVector(db, 'main', { id: fullId, text: parsed.text }, embedding))
       vectorCount++;
-    }
+    imported++;
   }
 
   return { imported, vectorCount };

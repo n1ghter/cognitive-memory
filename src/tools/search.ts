@@ -10,7 +10,6 @@ import {
   formatFtsTermClause,
   getEmbeddingModel,
   getEmbeddingProvider,
-  isEmbeddingDimensionError,
   MIN_COMPARABLE_SIMILARITY,
   type SearchMode,
   type SimilarityTotals,
@@ -18,6 +17,7 @@ import {
   selectRelevant,
   type WordMatch,
 } from '../retrieval.js';
+import { countMissingVectors, fillMissingVectorsInBackground, toVector } from '../vectors.js';
 import type { MemoryProfile } from './store.js';
 
 /**
@@ -157,7 +157,7 @@ export async function executeMemorySearch(args: SearchArgs) {
     try {
       queryEmbedding = await EmbeddingCache.getEmbedding(query);
     } catch (err) {
-      if (isEmbeddingDimensionError(err) || mode === 'vector' || provider === 'ollama') {
+      if (mode === 'vector' || provider === 'ollama') {
         throw err;
       }
       console.error(
@@ -262,23 +262,26 @@ export async function executeMemorySearch(args: SearchArgs) {
     bm25Candidates.sort((a, b) => b.words.bm25Score - a.words.bm25Score);
   }
 
-  // 3. Run single-pass CTE vector search across schemas that have a vector table
+  // 3. Run single-pass CTE vector search over the vectors of the current model
   const vecCandidates: CandidateRow[] = [];
   let background: number | null = null;
+  let warning: string | undefined;
   if (queryEmbedding) {
-    const floatArray = new Float32Array(queryEmbedding);
+    const queryVector = toVector(queryEmbedding);
     const totals: SimilarityTotals = { vectors: 0, comparable: 0, sum: 0 };
+    const missing = countMissingVectors(db, schemas, queryEmbedding.length);
+    if (missing > 0) {
+      warning = `Memories without a vector of the model ${getEmbeddingModel()}: ${missing}. Only their words can be found. They are embedded in the background, a part with every search; \`cognitive-memory embed\` does it at once.`;
+      fillMissingVectorsInBackground(schemas, queryEmbedding.length);
+    }
 
     for (const schema of schemas) {
-      if (DatabaseManager.getVectorDimension(schema) === null) {
-        continue;
-      }
-      DatabaseManager.ensureVectorTable(queryEmbedding.length, schema);
       const stmt = db.prepare(`
         WITH scored AS MATERIALIZED (
           SELECT m.rowid AS memory_rowid, 1.0 - vec_distance_cosine(v.embedding, ?) AS similarity
           FROM ${schema}.memory m
-          JOIN ${schema}.vec_memory v ON m.rowid = v.rowid
+          JOIN ${schema}.memory_vector v
+            ON v.memory_id = m.id AND v.model = ? AND length(v.embedding) = ?
           WHERE ${activeCondition}
             AND (
               ? = 'all' OR
@@ -315,7 +318,15 @@ export async function executeMemorySearch(args: SearchArgs) {
         ORDER BY scored.similarity DESC, m.rowid
         LIMIT ?
       `);
-      const rows = stmt.all(floatArray, profile, profile, profile, candidatePoolSize) as any[];
+      const rows = stmt.all(
+        queryVector,
+        getEmbeddingModel(),
+        queryVector.length,
+        profile,
+        profile,
+        profile,
+        candidatePoolSize
+      ) as any[];
       totals.vectors += rows[0]?.vectors ?? 0;
       totals.comparable += rows[0]?.comparable ?? 0;
       totals.sum += rows[0]?.similarity_sum ?? 0;
@@ -340,14 +351,18 @@ export async function executeMemorySearch(args: SearchArgs) {
 
       // Word matches outside the vector top still have a similarity, and it decides whether they stay
       const inPool = new Set(rows.map((r) => r.rowid));
-      const similarityOf = db.prepare(
-        `SELECT 1.0 - vec_distance_cosine(embedding, ?) AS similarity FROM ${schema}.vec_memory WHERE rowid = ?`
-      );
+      const similarityOf = db.prepare(`
+        SELECT 1.0 - vec_distance_cosine(embedding, ?) AS similarity FROM ${schema}.memory_vector
+        WHERE memory_id = ? AND model = ? AND length(embedding) = ?
+      `);
       for (const candidate of bm25Candidates) {
         if (candidate.schema !== schema || inPool.has(candidate.rowid)) continue;
-        const row = similarityOf.get(floatArray, candidate.rowid) as
-          | { similarity: number | null }
-          | undefined;
+        const row = similarityOf.get(
+          queryVector,
+          candidate.id,
+          getEmbeddingModel(),
+          queryVector.length
+        ) as { similarity: number | null } | undefined;
         candidate.vecSimilarity = row?.similarity ?? undefined;
       }
     }
@@ -512,6 +527,7 @@ export async function executeMemorySearch(args: SearchArgs) {
   return {
     success: true,
     retrieval_mode: effectiveMode,
+    ...(warning ? { warning } : {}),
     results: ranked.map((r) => {
       let parsedMetadata: any = {};
       if (r.metadata) {

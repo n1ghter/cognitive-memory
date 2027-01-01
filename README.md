@@ -46,6 +46,8 @@ Native auto-memory in Claude Code, Cursor, Antigravity, and Windsurf locks your 
   ollama pull llama3.2
   ```
 
+  To use another model, set `EMBEDDING_MODEL`. Your memories are then embedded again in the background; `cognitive-memory embed` does it at once.
+
 ### 1. Connect Your AI Editors (Once Per Machine)
 
 Auto-detects installed editors (Antigravity, Cursor, Claude Desktop, Claude Code, Copilot, Windsurf, OpenCode) and adds the MCP server config:

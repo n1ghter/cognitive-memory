@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DatabaseManager } from '../src/db.js';
+import { getEmbeddingModel } from '../src/retrieval.js';
 import { executeMemorySearch } from '../src/tools/search.js';
 import { executeMemoryStore } from '../src/tools/store.js';
 
@@ -63,16 +64,15 @@ describe('Memory Store & Search (Integration)', () => {
 
   it('should fallback to string metadata if JSON parse fails', async () => {
     const db = DatabaseManager.getInstance();
-    DatabaseManager.ensureVectorTable(4096);
     // Directly insert invalid JSON metadata
     db.prepare(`
       INSERT INTO memory (id, text, metadata, importance, is_active, created_at, last_accessed_at, accessed_count)
       VALUES ('mem-bad-json', 'Search me bad JSON', '{bad json}', 0.8, 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 0)
     `).run();
     db.prepare(`
-      INSERT INTO vec_memory (rowid, embedding)
-      VALUES (last_insert_rowid(), ?)
-    `).run(new Float32Array(4096).fill(0.1));
+      INSERT INTO memory_vector (memory_id, model, embedding)
+      VALUES ('mem-bad-json', ?, ?)
+    `).run(getEmbeddingModel(), new Float32Array(4096).fill(0.1));
 
     const res = await executeMemorySearch({ query: 'bad json search', threshold: 0.0, limit: 10 });
     expect(res.results.some((r) => r.metadata === '{bad json}')).toBe(true);

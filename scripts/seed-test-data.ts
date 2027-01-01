@@ -1,11 +1,23 @@
 import { DatabaseManager, generateId } from '../src/db.js';
 
-// Random float array generator for testing
-function generateEmbedding(length: number = 4096): number[] {
-  return Array.from({ length }, () => Math.random() - 0.5);
+// Without these variables the server's own databases would be filled with test data
+for (const name of ['MEMORY_DB_PATH', 'MEMORY_GLOBAL_DB_PATH']) {
+  if (!process.env[name]) {
+    console.error(`Nothing was changed. Set ${name} to a database for test data first.`);
+    process.exit(1);
+  }
 }
 
 const db = DatabaseManager.getInstance();
+const stored = db
+  .prepare('SELECT (SELECT COUNT(*) FROM main.memory) + (SELECT COUNT(*) FROM global.memory)')
+  .pluck()
+  .get() as number;
+if (stored > 0) {
+  console.error(`Nothing was changed. These databases already hold ${stored} memories.`);
+  DatabaseManager.close();
+  process.exit(1);
+}
 
 console.log('Seeding Local and Global Databases...');
 
@@ -22,17 +34,10 @@ try {
     localNodes.push(id);
     const metadata = JSON.stringify({ category: 'local_test', index: i });
 
-    const infoLocal = db
-      .prepare(`
+    db.prepare(`
       INSERT INTO main.memory (id, text, metadata, importance)
       VALUES (?, ?, ?, ?)
-    `)
-      .run(id, `Local memory node ${i} covering some context.`, metadata, 0.6);
-
-    db.prepare(`
-      INSERT INTO main.vec_memory (rowid, embedding)
-      VALUES (?, ?)
-    `).run(BigInt(infoLocal.lastInsertRowid), new Float32Array(generateEmbedding()));
+    `).run(id, `Local memory node ${i} covering some context.`, metadata, 0.6);
   }
 
   // Insert Global Nodes
@@ -41,17 +46,10 @@ try {
     globalNodes.push(id);
     const metadata = JSON.stringify({ category: 'global_test', index: i });
 
-    const infoGlobal = db
-      .prepare(`
+    db.prepare(`
       INSERT INTO global.memory (id, text, metadata, importance)
       VALUES (?, ?, ?, ?)
-    `)
-      .run(id, `Global memory node ${i} covering overarching context.`, metadata, 0.8);
-
-    db.prepare(`
-      INSERT INTO global.vec_memory (rowid, embedding)
-      VALUES (?, ?)
-    `).run(BigInt(infoGlobal.lastInsertRowid), new Float32Array(generateEmbedding()));
+    `).run(id, `Global memory node ${i} covering overarching context.`, metadata, 0.8);
   }
 
   // Create Edges (Local to Local)
