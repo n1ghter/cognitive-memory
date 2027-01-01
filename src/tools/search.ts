@@ -7,6 +7,7 @@ import {
   scopeToSchemas,
   type VectorSchema,
 } from '../db.js';
+import { getEmbeddingModel, getVectorName, profileOf } from '../models.js';
 import {
   buildFtsQuery,
   canOverruleWords,
@@ -15,7 +16,6 @@ import {
   estimateBackground,
   extractMetadataSearchText,
   formatFtsTermClause,
-  getEmbeddingModel,
   getEmbeddingProvider,
   MIN_COMPARABLE_SIMILARITY,
   type SearchMode,
@@ -162,7 +162,7 @@ export async function executeMemorySearch(args: SearchArgs) {
 
   if (shouldAttemptVector) {
     try {
-      queryEmbedding = await EmbeddingCache.getEmbedding(query);
+      queryEmbedding = await EmbeddingCache.getEmbedding(query, 'query');
     } catch (err) {
       if (mode === 'vector' || provider === 'ollama') {
         throw err;
@@ -271,6 +271,7 @@ export async function executeMemorySearch(args: SearchArgs) {
 
   // 3. Run single-pass CTE vector search over the vectors of the current model
   const vecCandidates: CandidateRow[] = [];
+  const modelProfile = profileOf(getEmbeddingModel());
   let background: number | null = null;
   let warning: string | undefined;
   if (queryEmbedding) {
@@ -327,7 +328,7 @@ export async function executeMemorySearch(args: SearchArgs) {
       `);
       const rows = stmt.all(
         queryVector,
-        getEmbeddingModel(),
+        getVectorName(),
         queryVector.length,
         profile,
         profile,
@@ -367,7 +368,7 @@ export async function executeMemorySearch(args: SearchArgs) {
         const row = similarityOf.get(
           queryVector,
           candidate.id,
-          getEmbeddingModel(),
+          getVectorName(),
           queryVector.length
         ) as { similarity: number | null } | undefined;
         candidate.vecSimilarity = row?.similarity ?? undefined;
@@ -376,7 +377,8 @@ export async function executeMemorySearch(args: SearchArgs) {
     vecCandidates.sort((a, b) => (b.vecSimilarity ?? -1) - (a.vecSimilarity ?? -1));
     background = estimateBackground(
       totals,
-      vecCandidates.map((r) => r.vecSimilarity ?? 0)
+      vecCandidates.map((r) => r.vecSimilarity ?? 0),
+      modelProfile?.background
     );
   }
 
@@ -413,6 +415,7 @@ export async function executeMemorySearch(args: SearchArgs) {
       {
         background,
         overrulesWords: canOverruleWords(query, getEmbeddingModel()),
+        isMeasured: modelProfile !== undefined,
         threshold,
       },
       (row) => confidentKeys.has(row.key)

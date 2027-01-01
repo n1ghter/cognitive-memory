@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { DatabaseManager } from './db.js';
+import { getEmbeddingModel, type TextRole, toModelInput } from './models.js';
 import { OllamaClient } from './ollama.js';
-import { getEmbeddingModel } from './retrieval.js';
 
 /**
  * A fast L1 In-Memory Cache with bounded LRU eviction used to store computed embeddings.
@@ -20,14 +20,15 @@ export class EmbeddingCache {
   public static readonly MAX_CACHE_SIZE = 1000;
 
   /**
-   * Computes a SHA-256 hash for the given text and the current embedding model.
+   * Computes a SHA-256 hash for what the current embedding model reads for the given text.
    *
    * @param text The input text to compute the hash for.
+   * @param role What the text is embedded for.
    * @returns A hexadecimal representation of the hash value.
    */
-  public static computeHash(text: string): string {
+  public static computeHash(text: string, role: TextRole = 'memory'): string {
     return createHash('sha256')
-      .update(`${getEmbeddingModel()}\n${text.trim().toLowerCase()}`)
+      .update(`${getEmbeddingModel()}\n${toModelInput(text.trim(), role).toLowerCase()}`)
       .digest('hex');
   }
 
@@ -51,15 +52,16 @@ export class EmbeddingCache {
    * Retrieves an embedding for the given text from the cache.
    *
    * @param text The input text to retrieve the embedding for.
+   * @param role What the text is embedded for.
    * @returns A promise that resolves with the embedded vector.
    */
-  public static async getEmbedding(text: string): Promise<number[]> {
+  public static async getEmbedding(text: string, role: TextRole = 'memory'): Promise<number[]> {
     const cleanText = text.trim();
     if (!cleanText) {
       throw new Error('Cannot compute embedding for empty text');
     }
 
-    const hash = EmbeddingCache.computeHash(cleanText);
+    const hash = EmbeddingCache.computeHash(cleanText, role);
 
     // L1: Check high-speed in-memory cache (promote to MRU on hit)
     const l1Match = EmbeddingCache.l1Cache.get(hash);
@@ -91,7 +93,9 @@ export class EmbeddingCache {
 
     // L3: Cache Miss - Run Ollama Embedding Generator
     console.error(`[Cache] Cache miss for hash: ${hash}. Invoking local Ollama...`);
-    const embedding = await OllamaClient.getEmbedding(cleanText);
+    const embedding = await OllamaClient.getEmbedding(cleanText, role);
+    // The first request of a process can switch to another model, whose vectors have other keys
+    if (EmbeddingCache.computeHash(cleanText, role) !== hash) return embedding;
 
     // Hydrate L1 Memory Cache with LRU bound
     EmbeddingCache.setL1(hash, embedding);

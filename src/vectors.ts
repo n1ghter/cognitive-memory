@@ -1,12 +1,12 @@
 import type Database from 'better-sqlite3';
 import { DatabaseManager, type VectorSchema } from './db.js';
+import { getVectorName } from './models.js';
 import { OllamaClient } from './ollama.js';
-import { getEmbeddingModel } from './retrieval.js';
 
 /**
  * Vectors live in a plain table, `memory_vector`, one row per memory and embedding model. Search only
  * reads those of the current model, because vectors of different models cannot be compared even when
- * they have the same size. After a change of EMBEDDING_MODEL the new vectors are added step by step,
+ * they have the same size. After a change of the model the new vectors are added step by step,
  * and the old ones stay, so that switching back costs nothing.
  *
  * Older versions kept vectors in `vec_memory` without the name of their model. They are not used here.
@@ -33,7 +33,7 @@ export function saveVector(
   schema: VectorSchema,
   memory: { id: string; text: string },
   embedding: number[],
-  model = getEmbeddingModel()
+  model = getVectorName()
 ): boolean {
   const { changes } = db
     .prepare(
@@ -60,7 +60,7 @@ export function countMissingVectors(
     db
       .prepare(`SELECT COUNT(*) ${missingFrom(schema, dimension)} AND m.is_active = 1`)
       .pluck()
-      .get(getEmbeddingModel()) as number;
+      .get(getVectorName()) as number;
   return schemas.reduce((sum, schema) => sum + count(schema), 0);
 }
 
@@ -76,9 +76,10 @@ export async function fillMissingVectors(
   options: { dimension?: number; maxMs?: number; skipHopeless?: boolean } = {}
 ): Promise<{ embedded: number; failed: number }> {
   const db = DatabaseManager.getInstance();
-  const model = getEmbeddingModel();
   const deadline = Date.now() + (options.maxMs ?? Number.POSITIVE_INFINITY);
   const dimension = options.dimension ?? (await OllamaClient.getEmbedding('dimension')).length;
+  // Only now, because the first request of a process can switch to another model
+  const model = getVectorName();
   let embedded = 0;
   let failed = 0;
   let failuresInARow = 0;
@@ -95,7 +96,7 @@ export async function fillMissingVectors(
       if (options.skipHopeless && attempts >= MAX_ATTEMPTS) continue;
       try {
         const embedding = await OllamaClient.getEmbedding(memory.text);
-        if (!db.open) return { embedded, failed };
+        if (!db.open || getVectorName() !== model) return { embedded, failed };
         if (saveVector(db, schema, memory, embedding, model)) embedded++;
         failuresInARow = 0;
       } catch (err) {

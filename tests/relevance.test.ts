@@ -37,8 +37,14 @@ describe('relevance above the background of a query', () => {
 
     it('gives up when too few memories or too few comparable vectors remain', () => {
       expect(estimateBackground(totalsOf([0.9, 0.5, 0.4]), [0.9, 0.5, 0.4])).toBeNull();
-      const mostlyForeign = { vectors: 20, comparable: 9, sum: 4.5 };
-      expect(estimateBackground(mostlyForeign, Array(9).fill(0.5))).toBeNull();
+      const mostlyLow = { vectors: 20, comparable: 9, sum: 4.5 };
+      expect(estimateBackground(mostlyLow, Array(9).fill(0.5))).toBeNull();
+    });
+
+    it('falls back to the usual background of a measured model, and trusts its low values', () => {
+      expect(estimateBackground(totalsOf([0.9, 0.5, 0.4]), [0.9, 0.5, 0.4], 0.3)).toBe(0.3);
+      const mostlyLow = { vectors: 20, comparable: 9, sum: 4.5 };
+      expect(estimateBackground(mostlyLow, Array(9).fill(0.5), 0.12)).toBeCloseTo(0.5);
     });
   });
 
@@ -61,7 +67,13 @@ describe('relevance above the background of a query', () => {
             maxExactIdf: 0,
           },
         })),
-        { background: 0.4, overrulesWords: true, threshold: DEFAULT_THRESHOLD, ...context },
+        {
+          background: 0.4,
+          overrulesWords: true,
+          isMeasured: false,
+          threshold: DEFAULT_THRESHOLD,
+          ...context,
+        },
         ({ memory }) => memory.confident ?? false
       ).map(({ memory }) => memory);
     const accepts = (memory: Memory, context?: Partial<RelevanceContext>) =>
@@ -95,12 +107,19 @@ describe('relevance above the background of a query', () => {
       expect(accepts({ ...everyWord, similarity: 0.35 })).toBe(false);
     });
 
-    it('judges by words when a memory has no vector or one of another model', () => {
+    it('judges by words when a memory has no vector or one that says nothing', () => {
       for (const similarity of [undefined, 0.01, -0.2]) {
         const oneWord = { similarity, coverage: 0.3, confident: true };
         expect(select([oneWord, { similarity: 0.9 }])).toContain(oneWord);
         expect(accepts({ ...oneWord, confident: false })).toBe(false);
       }
+    });
+
+    it('lets a low similarity of a measured model overrule words', () => {
+      const context = { background: 0.12, isMeasured: true };
+      const oneWord = { coverage: 0.3, confident: true };
+      expect(accepts({ ...oneWord, similarity: 0.01 }, context)).toBe(false);
+      expect(accepts(oneWord, context)).toBe(true);
     });
 
     it('falls back to the plain threshold without a background', () => {
@@ -225,6 +244,7 @@ describe('relevance above the background of a query', () => {
 
     afterEach(() => {
       vi.restoreAllMocks();
+      vi.unstubAllEnvs();
       DatabaseManager.close();
       EmbeddingCache.clear();
     });
@@ -322,8 +342,9 @@ describe('relevance above the background of a query', () => {
       { share: 'all', comparable: 0 },
       { share: 'some', comparable: 6 },
     ])(
-      'ignores vectors of another model when $share of them are left over',
+      'judges by words when a model that was not measured puts $share memories near zero',
       async ({ comparable }) => {
+        vi.stubEnv('EMBEDDING_MODEL', 'unknown-model');
         await storeWithSimilarities([
           ...unrelated(comparable, 0.4),
           ['The rota is made by Vera', 0.01],
@@ -335,7 +356,31 @@ describe('relevance above the background of a query', () => {
       }
     );
 
-    it('uses the plain threshold when only a few memories exist', async () => {
+    it('finds the answer of a model that puts most other memories near zero', async () => {
+      vi.stubEnv('EMBEDDING_MODEL', 'giga-embeddings-480m');
+      await storeWithSimilarities([
+        ...unrelated(8, 0.04),
+        ['Shifts are planned by Vera', 0.5],
+        ['The rota template is a spreadsheet', 0.03],
+      ]);
+      expect(await search('Who makes the rota?')).toEqual(['Shifts are planned by Vera']);
+    });
+
+    it.each([
+      { model: 'embeddinggemma-2:270m', answer: 0.8, other: 0.66 },
+      { model: 'giga-embeddings-480m', answer: 0.5, other: 0.2 },
+      { model: 'qwen3-embedding:8b', answer: 0.6, other: 0.45 },
+    ])('knows the scale of $model while only a few memories exist', async (sample) => {
+      vi.stubEnv('EMBEDDING_MODEL', sample.model);
+      await storeWithSimilarities([
+        ['Shifts are planned by Vera', sample.answer],
+        ['Coffee is ordered on Mondays', sample.other],
+      ]);
+      expect(await search('Who makes the rota?')).toEqual(['Shifts are planned by Vera']);
+    });
+
+    it('uses the plain threshold when a model that was not measured has only a few memories', async () => {
+      vi.stubEnv('EMBEDDING_MODEL', 'unknown-model');
       await storeWithSimilarities([
         ['Shifts are planned by Vera', 0.7],
         ['Coffee is ordered on Mondays', 0.4],

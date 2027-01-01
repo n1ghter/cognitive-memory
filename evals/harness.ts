@@ -173,6 +173,8 @@ export function hashEmbedding(text: string): number[] {
 
 /** Routes every embedding through the hash embedder instead of Ollama. */
 export function useHashEmbedder(): void {
+  // Search must not rely on it as on the default model, because it only sees shared words
+  process.env.EMBEDDING_MODEL = 'hash';
   OllamaClient.getEmbedding = async (text: string) => hashEmbedding(text);
 }
 

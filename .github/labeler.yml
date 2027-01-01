@@ -4,6 +4,7 @@
           - "src/retrieval.ts"
           - "src/wordforms.ts"
           - "src/cache.ts"
+          - "src/models.ts"
           - "src/ollama.ts"
           - "src/tools/search.ts"
           - "src/tools/store.ts"

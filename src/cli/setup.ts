@@ -188,9 +188,17 @@ function mentionsServer(file: string): boolean {
   }
 }
 
-export function parseSetupCliArgs(argv: string[]): SetupOptions {
+export function parseSetupCliArgs(argv: string[]): SetupOptions & { model?: string } {
+  // Both `--model name` and `--model=name` are common
+  const args = argv.flatMap((arg) => arg.split('='));
+  const modelIdx = args.indexOf('--model');
+  const model = modelIdx < 0 ? undefined : args[modelIdx + 1];
+  if (modelIdx >= 0 && (!model || model.startsWith('--'))) {
+    throw new Error('--model needs the name of an Ollama model, such as qwen3-embedding:8b');
+  }
   return {
     dryRun: argv.includes('--dry-run'),
+    model,
   };
 }
 

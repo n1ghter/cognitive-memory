@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DatabaseManager } from '../src/db.js';
-import { getEmbeddingModel } from '../src/retrieval.js';
+import { getVectorName } from '../src/models.js';
 import { executeMemorySearch } from '../src/tools/search.js';
 import { executeMemoryStore } from '../src/tools/store.js';
 
@@ -72,7 +72,7 @@ describe('Memory Store & Search (Integration)', () => {
     db.prepare(`
       INSERT INTO memory_vector (memory_id, model, embedding)
       VALUES ('mem-bad-json', ?, ?)
-    `).run(getEmbeddingModel(), new Float32Array(4096).fill(0.1));
+    `).run(getVectorName(), new Float32Array(4096).fill(0.1));
 
     const res = await executeMemorySearch({ query: 'bad json search', threshold: 0.0, limit: 10 });
     expect(res.results.some((r) => r.metadata === '{bad json}')).toBe(true);

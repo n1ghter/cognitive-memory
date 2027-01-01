@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { type TextRole, toModelInput } from '../src/models.js';
 import { OllamaClient } from '../src/ollama.js';
 
 /**
@@ -143,8 +144,8 @@ export function recordedModels(): string[] {
 /** Answers every embedding request from one group of recorded vectors. */
 export function useRecordedEmbedder({ model, groups }: RecordedVectors, group: string): void {
   const vectorOf = expand(groups[group]);
-  OllamaClient.getEmbedding = async (text: string) => {
-    const vector = vectorOf(text);
+  OllamaClient.getEmbedding = async (text: string, role: TextRole = 'memory') => {
+    const vector = vectorOf(toModelInput(text, role));
     if (!vector) {
       throw new Error(`No recorded ${model} vector for "${text}" in the group "${group}"`);
     }

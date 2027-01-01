@@ -14,7 +14,8 @@ services:
       # Required whenever MCP_HOST is non-loopback; set in your shell or .env file
       - MCP_AUTH_TOKEN=${MCP_AUTH_TOKEN:?Set MCP_AUTH_TOKEN before starting HTTP/SSE container}
       - EMBEDDING_PROVIDER=${EMBEDDING_PROVIDER:-auto}
-      - EMBEDDING_MODEL=${EMBEDDING_MODEL:-qwen3-embedding:8b}
+      # Without a name here, the server uses its default model
+      - EMBEDDING_MODEL=${EMBEDDING_MODEL:-}
       # The Ollama of this computer. Not called OLLAMA_URL, because an address that is right outside,
       # like 127.0.0.1, means the container itself in here
       - OLLAMA_URL=${DOCKER_OLLAMA_URL:-http://host.docker.internal:11434}
@@ -36,7 +37,7 @@ services:
   # Optional Ollama in a container of its own. The server needs its address, because on Linux it
   # cannot reach a port that is open for this computer only (set it in your shell or .env file):
   #   DOCKER_OLLAMA_URL=http://ollama:11434 docker compose --profile with-ollama up -d
-  #   docker compose exec ollama ollama pull qwen3-embedding:8b
+  #   docker compose exec ollama ollama pull embeddinggemma-2:270m
   ollama:
     image: ollama/ollama:latest
     container_name: ollama-engine

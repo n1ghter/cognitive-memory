@@ -1,5 +1,6 @@
 import { DatabaseManager, generateId, NOW_IN_MS } from '../db.js';
-import { createDuplicateFinder, getEmbeddingModel, hasFactConflict } from '../retrieval.js';
+import { getVectorName } from '../models.js';
+import { createDuplicateFinder, hasFactConflict } from '../retrieval.js';
 
 const MAX_SUGGESTIONS = 10;
 
@@ -124,7 +125,7 @@ function mergeIdentical(readActive: () => MemoryRecord[]): {
 /** Lists pairs that look alike by wording or embedding, without changing them. */
 async function findSuggestions(memories: MemoryRecord[]): Promise<MergeSuggestion[]> {
   const db = DatabaseManager.getInstance();
-  const model = getEmbeddingModel();
+  const model = getVectorName();
   const vectorOf = db
     .prepare('SELECT embedding FROM main.memory_vector WHERE memory_id = ? AND model = ?')
     .pluck();

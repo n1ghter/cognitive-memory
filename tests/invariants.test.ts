@@ -5,7 +5,8 @@ import { describe, expect, it } from 'vitest';
 import { compareBaselines } from '../scripts/check-baseline-ratchet.mjs';
 import { validateCommitMessage } from '../scripts/check-commit-msg.mjs';
 import { evaluatePrePushRefs } from '../scripts/check-pre-push.mjs';
-import { getEmbeddingModel } from '../src/retrieval.js';
+import { OFFERS } from '../src/cli/setup_model.js';
+import { DEFAULT_MODEL } from '../src/models.js';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..');
 
@@ -269,13 +270,18 @@ describe('Repository engineering invariants (AGENTS.md / ADR 0002 / ADR 0004)', 
 
   it('asks only for the model that the server uses', () => {
     const read = (name: string) => fs.readFileSync(path.join(REPO_ROOT, name), 'utf8');
-    const model = getEmbeddingModel({});
     for (const name of ['README.md', 'docker-compose.yml']) {
       const pulled = [...read(name).matchAll(/ollama pull (\S+)/g)].map((m) => m[1]);
-      expect(pulled, name).toEqual([model]);
+      expect(pulled, name).toEqual([DEFAULT_MODEL]);
     }
-    expect(read('docker-compose.yml')).toContain(`EMBEDDING_MODEL=\${EMBEDDING_MODEL:-${model}}`);
-    expect(read('.env.example')).toContain(`EMBEDDING_MODEL=${model}\n`);
+    expect(read('.env.example')).toContain(`The default is ${DEFAULT_MODEL}.`);
+    // A name in here would count as a choice of the user, and nobody would keep the former default
+    expect(read('docker-compose.yml')).toMatch(/- EMBEDDING_MODEL=\$\{EMBEDDING_MODEL:-\}$/m);
+  });
+
+  it('describes every model that `setup` offers in the README', () => {
+    const readme = fs.readFileSync(path.join(REPO_ROOT, 'README.md'), 'utf8');
+    for (const { model } of OFFERS) expect(readme).toContain(`\`${model}\``);
   });
 
   it('marks a version as done in ROADMAP.md only after its release', () => {

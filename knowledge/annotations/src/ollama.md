@@ -13,4 +13,4 @@ The OllamaClient class is a direct interface to the Ollama API, enabling fast an
 
 * SQLite tables (not explicitly listed, but the client library is designed to be extensible)
 * The Ollama API at `http://127.0.0.1:11434` or specified by the `OLLAMA_URL` environment variable
-* An embedding model as specified by the `EMBEDDING_MODEL` environment variable (defaulting to `qwen3-embedding:8b`)
+* An embedding model as specified by the `EMBEDDING_MODEL` environment variable (defaulting to `embeddinggemma-2:270m`, see `src/models.ts`)
