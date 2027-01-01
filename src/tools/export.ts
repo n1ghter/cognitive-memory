@@ -206,8 +206,12 @@ export async function executeMemoryExport(args: ExportArgs = {}): Promise<{
   }
 
   const db = DatabaseManager.getInstance();
-  // Before the memories are read: a note must not seem to know what another server does after that
-  const syncTime = new Date().toISOString();
+  // Before the memories are read: a note must not seem to know what another server does after that.
+  // SQLite also records when a memory is replaced, and on Windows the clock of Node.js can be ahead.
+  const syncTime = db
+    .prepare("SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now')")
+    .pluck()
+    .get() as string;
 
   // 1. Fetch memories (active only by default, or include temporally superseded history)
   const whereClause = args.includeSuperseded
