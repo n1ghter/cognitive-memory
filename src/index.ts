@@ -594,7 +594,8 @@ if (['--help', '-h'].some((flag) => process.argv.includes(flag)) || process.argv
         console.error(JSON.stringify(res, null, 2));
       }
       DatabaseManager.close();
-      if (res.errors.length > 0 && !parsed.stdoutJson) process.exit(1);
+      // It drops that output if the hook fails; the `Stop` hook reports the same errors again
+      if (res.errors.length > 0 && !parsed.stdoutJson && !res.context) process.exit(1);
     })
     .catch((err) => {
       console.error('Hook execution failed:', err);

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { findMainCheckout } from './git_exclude.js';
+import { findMainCheckout, findWorkTree } from './git_exclude.js';
 
 /** The folder for files that belong to the user and not to a project. */
 export const HOME_DIR = path.join(os.homedir(), '.cognitive-memory');
@@ -36,6 +36,15 @@ export function projectDir(start: string = sessionDir(), homedir: string = os.ho
 }
 
 /**
+ * Returns the folder that stands for the project in the checkout of `start`: the same as `projectDir`,
+ * but in a linked worktree its own root.
+ */
+export function projectDirHere(start: string = sessionDir()): string {
+  const project = projectDir(start);
+  return isInside(start, project) ? project : (findWorkTree(start) ?? project);
+}
+
+/**
  * Returns the folder where the session started. Claude Code names it, because its hooks run in the
  * folder that the agent went to last.
  */
@@ -47,4 +56,9 @@ function sessionDir(): string {
 export function isInside(dir: string, parent: string): boolean {
   const relative = path.relative(parent, dir);
   return relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+}
+
+/** Returns a path for comparisons: Windows ignores case, and editors write drive letters as they like. */
+export function pathKey(file: string): string {
+  return process.platform === 'win32' ? file.toLowerCase() : file;
 }

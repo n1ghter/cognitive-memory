@@ -46,6 +46,7 @@ describe('Starting the server', () => {
 
   afterEach(async () => {
     vi.doUnmock('../src/retrieval.js');
+    vi.doUnmock('better-sqlite3');
     const { DatabaseManager } = await import('../src/db.js');
     DatabaseManager.close();
     vi.unstubAllEnvs();
@@ -89,6 +90,18 @@ describe('Starting the server', () => {
       vi.doUnmock('../src/retrieval.js');
       await start();
       expect(await find('lamp')).toEqual(['The harbour lamp is green']);
+    });
+
+    it('does not start with half of the columns when a migration fails', async () => {
+      const exec = Database.prototype.exec;
+      vi.spyOn(Database.prototype, 'exec').mockImplementation(function (
+        this: Database.Database,
+        sql
+      ) {
+        if (sql.includes('ADD COLUMN superseded_by')) throw new Error('database is locked');
+        return exec.call(this, sql);
+      });
+      await expect(start()).rejects.toThrow('database is locked');
     });
 
     it('fills the word index that an earlier build left empty', async () => {
@@ -168,6 +181,24 @@ describe('Starting the server', () => {
         expect.stringMatching(/^Memory_.*\.md$/)
       );
       expect(fs.readdirSync(project)).toEqual(['memory.sqlite']);
+    });
+
+    it('does not start with an empty memory when it cannot open the one of the project', async () => {
+      const own = path.join(project, 'memory.sqlite');
+      fs.rmdirSync(own);
+      fs.writeFileSync(own, '');
+      // Such as a file that a cloud service has not downloaded or that another program has locked
+      const cantOpen = Object.assign(new Error('unable to open database file'), {
+        code: 'SQLITE_CANTOPEN',
+      });
+      vi.doMock('better-sqlite3', () => ({
+        default: vi.fn(function open(this: unknown, name: string) {
+          if (name === own) throw cantOpen;
+          return new Database(name);
+        }),
+      }));
+      await expect(start()).rejects.toThrow(`Cannot open ${own}`);
+      expect(fs.existsSync(path.join(dir, '.cognitive-memory', 'memory.sqlite'))).toBe(false);
     });
 
     it('fails when MEMORY_DB_PATH names that file', async () => {

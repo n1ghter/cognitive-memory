@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EmbeddingCache } from '../src/cache.js';
 import {
   parseClaudeCodeMemory,
@@ -23,6 +23,7 @@ describe('Cross-Tool Deterministic Importers: Claude Code & Cursor (#142)', () =
 
   afterEach(() => {
     delete process.env.EMBEDDING_PROVIDER;
+    vi.restoreAllMocks();
     DatabaseManager.close();
     EmbeddingCache.clear();
     fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -122,6 +123,17 @@ type: feedback
     const drift = executeCheckRefDrift({ vaultRoot: tmpDir });
     expect(drift.summary.total).toBe(3);
     expect(drift.summary.fresh).toBe(3);
+  });
+
+  it('stores references that memory_check_refs finds, also from a subfolder of the project', async () => {
+    const project = fs.realpathSync(tmpDir);
+    const app = path.join(project, 'app');
+    fs.mkdirSync(path.join(project, '.git'));
+    fs.mkdirSync(app);
+    fs.writeFileSync(path.join(app, 'MEMORY.md'), '## Build\n- Always run the linter first.\n');
+    vi.spyOn(process, 'cwd').mockReturnValue(app);
+    await runImportTool({ source: 'claude-code' });
+    expect(executeCheckRefDrift().summary).toMatchObject({ total: 1, fresh: 1 });
   });
 
   it('deterministically imports Cursor .cursor/rules/*.mdc and .cursorrules idempotently', async () => {

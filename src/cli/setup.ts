@@ -148,14 +148,14 @@ function addToJson(content: string, format: ConfigTarget['format']): string | nu
   // OpenCode 2 groups the servers. It still reads the older layout, and only that works everywhere.
   const servers = format === 'opencode' ? (config.mcp.servers ?? config.mcp) : config[key];
 
-  const { command, args, ...own } = servers[MCP_SERVER_NAME] ?? {};
+  const { command, args, env, ...own } = servers[MCP_SERVER_NAME] ?? {};
   const isOld = command === 'npx' && JSON.stringify(args) === JSON.stringify(OLD_NPX_ARGS);
   if (servers[MCP_SERVER_NAME] && !isOld) return null;
 
   servers[MCP_SERVER_NAME] =
     format === 'opencode'
-      ? { ...own, type: 'local', command: ['npx', ...NPX_ARGS] }
-      : { ...own, command: 'npx', args: NPX_ARGS };
+      ? { ...own, type: 'local', command: ['npx', ...NPX_ARGS], ...(env && { environment: env }) }
+      : { ...own, command: 'npx', args: NPX_ARGS, ...(env && { env }) };
   return `${JSON.stringify(config, null, 2)}\n`;
 }
 

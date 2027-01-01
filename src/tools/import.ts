@@ -10,13 +10,17 @@ import {
 import {
   applyNoteRelations,
   findListed,
+  GENERATED_LINE,
   idFromNoteName,
-  NO_RELATIONS,
+  isWrappedRelation,
+  type ListedRelations,
   type NoteWithRelations,
   readListedRelations,
+  readRelationLine,
   saveListedRelations,
 } from '../note_relations.js';
 import { OllamaClient } from '../ollama.js';
+import { pathKey } from '../paths.js';
 import { getEmbeddingProvider } from '../retrieval.js';
 import { saveVector } from '../vectors.js';
 
@@ -51,10 +55,20 @@ function resolveNoteId(file: string, parsed: ParsedMemory | null): string | null
 export type FolderSearch = 'none' | 'named' | 'all';
 
 /** What an earlier sync or export has saved about notes, by file. */
-type KnownNotes = Pick<Map<string, unknown>, 'has'>;
+type KnownNotes = ReadonlyMap<string, Pick<ListedRelations, 'memoryId' | 'exportedAt'>>;
 
 /** Hidden and system folders, which hold no notes and can often not be read. */
 const SKIPPED_FOLDERS = /^[.$]|^(node_modules|lost\+found|System Volume Information)$/;
+
+/** Windows can list the files of a cloud folder as links, although they are none. */
+function typeOf(entry: fs.Dirent, filePath: string): fs.Dirent | fs.Stats | undefined {
+  if (!entry.isSymbolicLink()) return entry;
+  try {
+    return fs.lstatSync(filePath, { throwIfNoEntry: false });
+  } catch (_e) {
+    return entry;
+  }
+}
 
 /**
  * Lists the `.md` files of a vault that can be notes of memories, relative to it, and the folders that
@@ -73,10 +87,7 @@ function listMarkdownFiles(
       .readdirSync(path.join(vaultDir, folder), { withFileTypes: true })
       .map((entry) => {
         const file = path.join(folder, entry.name);
-        // Windows can list the files of a cloud folder as links, although they are none
-        const type = entry.isSymbolicLink()
-          ? fs.lstatSync(path.join(vaultDir, file), { throwIfNoEntry: false })
-          : entry;
+        const type = typeOf(entry, path.join(vaultDir, file));
         // Reading it tells what became of a file that is gone by now
         const isFile = type?.isFile() ?? true;
         if (type?.isSymbolicLink() && !SKIPPED_FOLDERS.test(entry.name)) links.push(file);
@@ -153,16 +164,26 @@ export function isOutdatedNote(
   return isFromBefore && hasSameText(parsed, row);
 }
 
+interface Deletion {
+  deleted_at: string;
+  is_hard: number;
+  /** The vault from which the user deleted the note, or null after `memory_delete`. */
+  vault: string | null;
+}
+
 /**
- * True if the user changed a note after its memory was deleted, and so wants it back. A note of their
- * own is about more than the memory taken from it, so there only another text counts.
+ * True if the user wants a deleted memory back: they have put the note that they had deleted back into
+ * this vault, or have changed a note since. A note of their own is about more than the memory taken from
+ * it, so there only another text counts.
  */
-function isEditedAfter(
-  { deleted_at }: { deleted_at: string },
+function isWantedBack(
+  { deleted_at, vault }: Deletion,
+  vaultDir: string,
   mtimeMs: number,
   parsed: ParsedMemory,
   row: StoredMemory | undefined
 ): boolean {
+  if (vault && pathKey(vault) === pathKey(vaultDir)) return true;
   return isNewer(mtimeMs, deleted_at) && (parsed.is_exported || !hasSameText(parsed, row));
 }
 
@@ -231,7 +252,8 @@ export interface VaultNote {
 }
 
 /**
- * Finds the readable notes of stored memories in a vault. If a memory has several, the newest comes last.
+ * Finds the notes of stored memories in a vault. If a memory has several, the newest comes last, and
+ * one that cannot be read comes first.
  *
  * @param skip Files that are not of interest.
  */
@@ -252,7 +274,16 @@ export function listVaultNotes(
     try {
       note = readNote(filePath);
     } catch (_e) {}
-    if (!note) continue;
+    if (!note) {
+      // Locked or being written right now. It still is the note of its memory, which needs no second one
+      const last = known.get(filePath);
+      if (last && fs.existsSync(filePath)) {
+        const isExported = last.exportedAt !== null;
+        const unread = { mtimeMs: 0, active: false, hasNewEdit: false };
+        notes.push({ memoryId: last.memoryId, filePath, isExported, ...unread });
+      }
+      continue;
+    }
     const { content, mtimeMs } = note;
     const parsed = parseMarkdownMemory(content);
     const id = resolveNoteId(file, parsed);
@@ -284,6 +315,31 @@ export function pathInTrash(vaultDir: string, filePath: string): string {
   return inTrash(time);
 }
 
+/**
+ * Two notes have the id of one memory if the user has copied one, maybe to write another fact into it,
+ * or if a cloud drive has. When the memory takes the text of one, the next export overwrites the other.
+ * Keeps that note and returns what to tell the user.
+ */
+export function keepOtherNotes(
+  vaultDir: string,
+  { file, parsed, fullId, before }: NoteToImport,
+  notes: NoteToImport[]
+): string[] {
+  if (!parsed.is_exported || !before || hasSameText(parsed, before)) return [];
+  const others = notes.filter(
+    (other) =>
+      other.fullId === fullId && other.parsed.is_exported && hasSameText(other.parsed, before)
+  );
+  return others.map((other) => {
+    const kept = pathInTrash(vaultDir, other.file);
+    fs.copyFileSync(path.join(vaultDir, other.file), kept);
+    return (
+      `${file} and ${other.file} have the same "id:", so they belong to one memory, which now has the text of ${file}. ` +
+      `The other note was kept as ${kept}. To get two memories, give ${file} an "id:" of its own and copy the kept text back into ${other.file}.`
+    );
+  });
+}
+
 interface ParsedMemory {
   id: string | null;
   /** True for notes written by memory_export, false for the user's own notes. */
@@ -307,16 +363,19 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
   success: true;
   imported_files: string[];
   total_imported: number;
+  /** The memories that were switched off because the user had deleted their notes. */
+  removed: string[];
   errors: string[];
 }> {
   const exportDir = args.vaultPath ? path.resolve(args.vaultPath) : getDefaultVaultPath();
 
   if (!fs.existsSync(exportDir)) {
-    return { success: true, imported_files: [], total_imported: 0, errors: [] };
+    return { success: true, imported_files: [], total_imported: 0, removed: [], errors: [] };
   }
 
   const db = DatabaseManager.getInstance();
   const importedFiles: string[] = [];
+  const removed: string[] = [];
   const errors: string[] = [];
   let totalImported = 0;
 
@@ -345,6 +404,7 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
   const notes: NoteWithRelations[] = [];
   /** Notes that show their memory as active although it is switched off. */
   const switchedOff: { file: string; id: string }[] = [];
+  const allNotes: NoteToImport[] = [];
 
   // Phase 1: Parse and collect all valid IDs
   const readNotes = (search: FolderSearch): void => {
@@ -383,21 +443,18 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
       // Read before its deletion, so that one in between is noticed here or when the note is imported
       const row = findStored.get(shortId, fullId) as StoredMemory | undefined;
       const deletion = db
-        .prepare('SELECT deleted_at, is_hard FROM deleted_memory WHERE id = ? OR id = ?')
-        .get(shortId, fullId) as { deleted_at: string; is_hard: number } | undefined;
-      if (deletion) {
-        if (!isEditedAfter(deletion, mtimeMs, parsed, row)) {
-          // The agent deleted this memory and the user has not touched the note since.
-          // Sync mirrors the deletion on disk; a reindex only skips the note. Only a hard delete
-          // erases the note: after memory_clear_all the vault can hold the last copy of the others.
-          // A note the user wrote themselves holds more than the memory taken from it, so it stays.
-          if (!args.force && parsed.is_exported) {
-            if (deletion.is_hard) fs.unlinkSync(filePath);
-            else fs.renameSync(filePath, pathInTrash(exportDir, filePath));
-          }
-          return;
+        .prepare('SELECT deleted_at, is_hard, vault FROM deleted_memory WHERE id = ? OR id = ?')
+        .get(shortId, fullId) as Deletion | undefined;
+      if (deletion && !isWantedBack(deletion, exportDir, mtimeMs, parsed, row)) {
+        // The memory was deleted, and the user has not touched the note since.
+        // Sync mirrors the deletion on disk; a reindex only skips the note. Only a hard delete
+        // erases the note: after memory_clear_all the vault can hold the last copy of the others.
+        // A note the user wrote themselves holds more than the memory taken from it, so it stays.
+        if (!args.force && parsed.is_exported) {
+          if (deletion.is_hard) fs.unlinkSync(filePath);
+          else fs.renameSync(filePath, pathInTrash(exportDir, filePath));
         }
-        db.prepare('DELETE FROM deleted_memory WHERE id = ? OR id = ?').run(shortId, fullId);
+        return;
       }
 
       const changed = args.force || !row || isNewer(mtimeMs, row.updated_at);
@@ -421,8 +478,10 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
         existed: row !== undefined,
         changed,
       });
+      const memoryNote = { file, mtimeMs, parsed, fullId: storedId, before: row };
+      allNotes.push(memoryNote);
       if (row && !args.force && isOutdatedNote(parsed, row)) return;
-      if (changed) parsedFiles.push({ file, mtimeMs, parsed, fullId: storedId, before: row });
+      if (changed) parsedFiles.push(memoryNote);
       else if (row && !row.is_active && parsed.is_active) switchedOff.push({ file, id: row.id });
     } catch (err: any) {
       unknownNotes++;
@@ -455,17 +514,27 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
         'Use memory_delete to remove memories on purpose.'
     );
   } else {
-    for (const id of missing) {
-      // File was exported but is no longer on disk -> User deleted it!
-      db.prepare('UPDATE memory SET is_active = 0 WHERE id = ?').run(id);
-    }
+    // Exported but no longer on disk: the user deleted the note. That counts for their other vaults too
+    const switchOff = db.prepare('UPDATE memory SET is_active = 0 WHERE id = ? AND is_active = 1');
+    const remember = db.prepare(
+      'INSERT OR REPLACE INTO deleted_memory (id, is_hard, vault) VALUES (?, 0, ?)'
+    );
+    db.transaction(() => {
+      for (const id of missing) {
+        if (switchOff.run(id).changes === 0) continue;
+        remember.run(id, exportDir);
+        removed.push(id);
+      }
+    }).immediate();
   }
 
   // Phase 2: Upsert nodes and optionally fetch embeddings (zero-Ollama resilient)
   const provider = getEmbeddingProvider();
   const chosen = new Map(rankNotes(parsedFiles).map((note) => [note.fullId, note]));
-  for (const { file, mtimeMs, parsed, fullId, before } of chosen.values()) {
+  for (const note of chosen.values()) {
+    const { file, mtimeMs, parsed, fullId, before } = note;
     try {
+      errors.push(...keepOtherNotes(exportDir, note, allNotes));
       const importTx = db.transaction((): boolean => {
         // Deleted, replaced or changed while the other notes were read and embedded: the note is
         // outdated, and the next sync compares it again
@@ -516,6 +585,10 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
             parsed.superseded_by ?? null
           );
         }
+        db.prepare('DELETE FROM deleted_memory WHERE id IN (?, ?)').run(
+          fullId,
+          normalizeRecordId(fullId)
+        );
         // Embedding can take minutes. If the sync is stopped before it gets to the relations, the next
         // one must still find them new, not already taken over
         const filePath = path.join(exportDir, file);
@@ -561,10 +634,15 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
   // note back, or a server of version 2.0.0 switched the memory off, which happened to all of them
   // after a few syncs. In that version, an importance of 0 can also be the sign of a deletion.
   const switchOn = db.prepare(
-    `UPDATE memory SET is_active = 1 WHERE id = ? AND importance > 0 AND ${isHiddenByItself('main')}`
+    `UPDATE memory SET is_active = 1
+     WHERE id = ? AND (importance > 0 OR ?) AND ${isHiddenByItself('main')}`
+  );
+  const putBack = db.prepare('DELETE FROM deleted_memory WHERE id = ? AND vault IS NOT NULL');
+  const switchOnTx = db.transaction(
+    (id: string) => switchOn.run(id, putBack.run(id).changes).changes > 0
   );
   for (const { file, id } of switchedOff) {
-    if (switchOn.run(id).changes === 0) continue;
+    if (!switchOnTx.immediate(id)) continue;
     importedFiles.push(file);
     totalImported++;
   }
@@ -577,7 +655,13 @@ export async function executeMemoryImport(args: ImportArgs = {}): Promise<{
     errors.push(`Error updating relations: ${err.message}`);
   }
 
-  return { success: true, imported_files: importedFiles, total_imported: totalImported, errors };
+  return {
+    success: true,
+    imported_files: importedFiles,
+    total_imported: totalImported,
+    removed,
+    errors,
+  };
 }
 
 export interface PreparedImportItem extends NoteToImport {
@@ -597,7 +681,7 @@ export async function prepareReindexImport(
   replacedIds: Set<string>
 ): Promise<PreparedImportItem[]> {
   const db = DatabaseManager.getInstance();
-  const { files, unreadable } = listMarkdownFiles(vaultDir, 'all', new Set());
+  const { files, unreadable } = listMarkdownFiles(vaultDir, 'all', new Map());
   if (unreadable.length > 0) throw new Error(`Could not read the folder ${unreadable[0]}`);
   const findStored = db.prepare('SELECT * FROM main.memory WHERE id = ?');
   const provider = getEmbeddingProvider();
@@ -626,9 +710,9 @@ export async function prepareReindexImport(
 
     const before = findStored.get(fullId) as StoredMemory | undefined;
     const deletion = db
-      .prepare('SELECT deleted_at FROM deleted_memory WHERE id = ? OR id = ?')
-      .get(shortId, fullId) as { deleted_at: string } | undefined;
-    if (deletion && !isEditedAfter(deletion, mtimeMs, parsed, before)) continue;
+      .prepare('SELECT deleted_at, is_hard, vault FROM deleted_memory WHERE id = ? OR id = ?')
+      .get(shortId, fullId) as Deletion | undefined;
+    if (deletion && !isWantedBack(deletion, vaultDir, mtimeMs, parsed, before)) continue;
 
     let embedding: number[] | null = null;
     if (provider !== 'none') {
@@ -738,6 +822,8 @@ export function parseMarkdownMemory(content: string): ParsedMemory | null {
     };
 
     for (const [i, line] of content.split(/\r?\n/).entries()) {
+      const relation = section === 'relations' ? readRelationLine(line) : null;
+      const isWrapped = section === 'relations' && isWrappedRelation(relationLines.at(-1) ?? '');
       if (i === 0 && line.trim() === '---') {
         section = 'frontmatter';
       } else if (section === 'frontmatter') {
@@ -753,20 +839,18 @@ export function parseMarkdownMemory(content: string): ParsedMemory | null {
       } else if (line.startsWith('<details>')) {
         section = 'details';
         isNewParagraph = true;
-      } else if (line.startsWith('## Graph Relations')) {
+      } else if (/^## Graph Relations/i.test(line)) {
         section = 'relations';
         isNewParagraph = true;
       } else if (line.startsWith('>')) {
         addText(line.replace(/^> ?/, ''));
       } else if (line.trim() === '') {
         isNewParagraph = true;
-      } else if (section === 'relations' && /^- (⬅️ )?\*\*/.test(line)) {
-        relationLines.push(line.trimEnd());
-      } else if (
-        frontmatter.type === 'agent_memory' &&
-        !/^# .* Memory \[.*\]$/.test(line) &&
-        !line.startsWith(NO_RELATIONS)
-      ) {
+      } else if (relation) {
+        relationLines.push(relation);
+      } else if (isWrapped && /^\s/.test(line)) {
+        relationLines.push(`${relationLines.pop()} ${line.trim()}`);
+      } else if (frontmatter.type === 'agent_memory' && !GENERATED_LINE.test(line)) {
         addText(line);
       }
     }

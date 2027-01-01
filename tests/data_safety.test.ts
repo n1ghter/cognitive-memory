@@ -320,6 +320,45 @@ describe('Data safety regressions', () => {
       expect(errors).toEqual([expect.stringContaining(copy)]);
     });
 
+    it.each([
+      ['sync', executeMemorySync],
+      ['reindex', executeMemoryReindex],
+    ])('keeps a note whose copy has got another text before a %s', async (_name, run) => {
+      const write = (name: string, content: string, hoursAgo: number) => {
+        const time = new Date(Date.now() - hoursAgo * HOUR);
+        fs.writeFileSync(
+          path.join(vault, name),
+          content.replace(/^updated_at: .*$/m, `updated_at: ${time.toISOString()}`)
+        );
+        fs.utimesSync(path.join(vault, name), time, time);
+      };
+      const id = await store('Port is 9000');
+      const note = `Memory_${id}.md`;
+      await executeMemorySync({ vaultPath: vault });
+      age(id, 3);
+      const original = fs.readFileSync(path.join(vault, note), 'utf-8');
+      write(note, original, 3);
+      // "Make a copy" in Obsidian. The copy has the id of the original
+      const copy = `Memory_${id} 1.md`;
+      const copied = original.replace('> Port is 9000', '> Ann knows the network');
+      write(copy, copied, 2);
+      const { errors } = await run({ vaultPath: vault });
+      expect(errors).toEqual([expect.stringContaining(`${copy} and ${note} have the same "id:"`)]);
+      expect(row(id).text).toBe('Ann knows the network');
+      const [kept] = fs.readdirSync(path.join(vault, '.trash'));
+      const text = fs.readFileSync(path.join(vault, '.trash', kept), 'utf-8');
+      expect(text).toContain('\n> Port is 9000\n');
+      expect((await executeMemorySync({ vaultPath: vault })).errors).toEqual([]);
+
+      // What the message advises
+      age(id, 1);
+      write(copy, copied.replace(`id: ${id}`, 'id: network'), 0);
+      write(note, original, 0);
+      expect((await executeMemorySync({ vaultPath: vault })).errors).toEqual([]);
+      expect(row(id).text).toBe('Port is 9000');
+      expect(row('network').text).toBe('Ann knows the network');
+    });
+
     it('makes no copy of an edit that a sync has read', async () => {
       const id = await store('Port is 9000');
       const other = await store('Ann knows the network');
@@ -369,6 +408,15 @@ describe('Data safety regressions', () => {
 
       expect(fs.readFileSync(own, 'utf-8')).toBe(text);
       expect(fs.existsSync(path.join(vault, 'Memory_202401.md'))).toBe(false);
+    });
+
+    it('keeps the record of a deletion when the user empties the note afterwards', async () => {
+      const id = await store('Port is 9000');
+      await executeMemoryExport({ vaultPath: vault });
+      await executeMemoryDelete({ id });
+      edit(id, (content) => content.replace('> Port is 9000', ''));
+      await executeMemorySync({ vaultPath: vault });
+      expect(runRestore([]).hidden).toEqual([]);
     });
 
     it('restores a deleted memory when the user edits its note afterwards', async () => {
@@ -1058,7 +1106,7 @@ describe('Data safety regressions', () => {
         { id: everywhere, scope: 'global', text: 'Answer briefly' },
       ]);
       expect(row(faded).is_active).toBe(0);
-      expect(runRestore(['--all'])).toEqual({ restored: [faded, everywhere], hidden: [] });
+      expect(runRestore(['--all'])).toMatchObject({ restored: [faded, everywhere], hidden: [] });
       expect(row(faded)).toMatchObject({ is_active: 1, importance: 0.5 });
       expect(row(everywhere, 'global').is_active).toBe(1);
     });
@@ -1074,6 +1122,29 @@ describe('Data safety regressions', () => {
       await executeMemorySync({ vaultPath: vault });
       expect(row(deleted).is_active).toBe(1);
       expect(notes()).toEqual([`Memory_${deleted}.md`]);
+    });
+
+    it('restores a memory once, whether it is named twice or is in both databases', async () => {
+      const faded = await store('The backup runs at three');
+      fade(faded);
+      expect(runRestore([faded, `memory:${faded}`, faded]).restored).toEqual([faded]);
+
+      fade(faded);
+      const db = DatabaseManager.getInstance();
+      db.exec(`INSERT INTO global.memory SELECT * FROM main.memory WHERE id = '${faded}'`);
+      expect(runRestore(['--all'])).toMatchObject({ restored: [faded, faded], hidden: [] });
+      expect([row(faded), row(faded, 'global')]).toMatchObject([
+        { is_active: 1 },
+        { is_active: 1 },
+      ]);
+    });
+
+    it('works although the metadata of a memory is broken', async () => {
+      const faded = await store('The backup runs at three');
+      fade(faded);
+      DatabaseManager.getInstance().exec("UPDATE memory SET metadata = '{broken'");
+      expect((await executeMemorySearch({ query: 'unicorns' })).warning).toContain('restore');
+      expect(runRestore(['--all']).restored).toEqual([faded]);
     });
 
     it('changes nothing if one of the ids is wrong', async () => {
@@ -1106,6 +1177,16 @@ describe('Data safety regressions', () => {
       expect(active.all()).toEqual([backup, port]);
     });
 
+    it('stay off after a reindex if they were deleted there', async () => {
+      const deleted = await store('The printer is on floor two');
+      await store('Ann knows the network');
+      await executeMemoryExport({ vaultPath: vault });
+      fade(deleted);
+      await executeMemoryReindex({ vaultPath: vault });
+      expect(row(deleted).is_active).toBe(0);
+      expect(runRestore([]).hidden).toMatchObject([{ id: deleted }]);
+    });
+
     it('are mentioned when a search finds nothing', async () => {
       const backup = await store('The backup runs at three');
       const everywhere = await store('Answer briefly', { scope: 'global' });
@@ -1117,9 +1198,81 @@ describe('Data safety regressions', () => {
 
       fade(backup);
       fade(everywhere, 'global');
-      expect(await search('When does the backup run?')).toMatch(/: 2\. .*cognitive-memory restore/);
-      expect(await search('When does the backup run?', 'local')).toMatch(/: 1\. /);
+      const question = 'When does the backup run?';
+      const [local, all] = [await search(question, 'local'), await search(question)];
+      const [own, shared] = runRestore([]).databases;
+      expect(local).toContain(`: 1 in ${own}. `);
+      expect(all).toContain(
+        `: 1 in ${own}, 1 in ${shared}. \`npx -y @cemised/cognitive-memory restore`
+      );
       expect(await search('Which port?')).toBeUndefined();
+    });
+  });
+
+  describe('a memory whose note the user deleted', () => {
+    let id: string;
+    const fileIn = (dir: string) => path.join(dir, `Memory_${id}.md`);
+
+    beforeEach(async () => {
+      await store('Ann knows the network');
+      await store('The backup runs at three');
+      id = await store('Port is 9000');
+      await executeMemorySync({ vaultPath: vault });
+    });
+
+    it('counts as deleted on purpose, and can still be restored by its id', async () => {
+      fs.unlinkSync(fileIn(vault));
+      await executeMemorySync({ vaultPath: vault });
+      expect(row(id).is_active).toBe(0);
+
+      const search = async () => (await executeMemorySearch({ query: 'unicorns' })).warning;
+      expect(await search()).toBeUndefined();
+      expect(runRestore(['--all'])).toMatchObject({ restored: [], hidden: [] });
+      expect(row(id).is_active).toBe(0);
+
+      runRestore([id]);
+      await executeMemorySync({ vaultPath: vault });
+      expect(row(id).is_active).toBe(1);
+      expect(fs.existsSync(fileIn(vault))).toBe(true);
+    });
+
+    it('is deleted in the other vault of the user too', async () => {
+      const other = fs.mkdtempSync(path.join(os.tmpdir(), 'memory-other-'));
+      try {
+        await executeMemorySync({ vaultPath: other });
+        fs.renameSync(fileIn(vault), `${fileIn(vault)}.bak`);
+        await executeMemorySync({ vaultPath: vault });
+        await executeMemorySync({ vaultPath: other });
+        expect(row(id).is_active).toBe(0);
+        expect(fs.existsSync(fileIn(other))).toBe(false);
+        expect(fs.readdirSync(path.join(other, '.trash'))).toHaveLength(1);
+
+        // Only where the user deleted the note can it come back as it was
+        fs.renameSync(`${fileIn(vault)}.bak`, fileIn(vault));
+        await executeMemorySync({ vaultPath: vault });
+        expect(row(id).is_active).toBe(1);
+        await executeMemorySync({ vaultPath: other });
+        expect(fs.existsSync(fileIn(other))).toBe(true);
+      } finally {
+        fs.rmSync(other, { recursive: true, force: true });
+      }
+    });
+
+    it('comes back with its note through a reindex, but not through the one of another vault', async () => {
+      const other = fs.mkdtempSync(path.join(os.tmpdir(), 'memory-other-'));
+      try {
+        await executeMemorySync({ vaultPath: other });
+        fs.renameSync(fileIn(vault), `${fileIn(vault)}.bak`);
+        await executeMemorySync({ vaultPath: vault });
+        await executeMemoryReindex({ vaultPath: other });
+        expect(row(id).is_active).toBe(0);
+
+        fs.renameSync(`${fileIn(vault)}.bak`, fileIn(vault));
+        await executeMemoryReindex({ vaultPath: vault });
+        expect(row(id).is_active).toBe(1);
+      } finally {
+        fs.rmSync(other, { recursive: true, force: true });
+      }
     });
   });
 
@@ -1283,24 +1436,36 @@ describe('Data safety regressions', () => {
       expect(row(current).is_active).toBe(1);
     });
 
-    it('replaces the current fact when the named one was replaced before', async () => {
+    it('stores nothing when the named fact was replaced before, and says by what', async () => {
+      const deploys = await store("Deploys run on Fridays and need Ann's approval");
+      const days = await store('Deploys run on Mondays', { supersedes: deploys });
+
+      const approval = (extra = {}) => store("Deploys need Bob's approval", extra);
+      const refused = new RegExp(`'${days}': "Deploys run on Mondays".*Nothing was stored`);
+      await expect(approval({ supersedes: deploys })).rejects.toThrow(refused);
+      expect(row(deploys)).toMatchObject({ is_active: 0, superseded_by: days });
+      expect(row(days).is_active).toBe(1);
+
+      // Only the agent can tell whether the new fact replaces that one or stands beside it
+      const beside = await approval();
+      await expect(approval({ supersedes: deploys })).rejects.toThrow(refused);
+      expect(await approval({ supersedes: days })).toBe(beside);
+      expect(row(days)).toMatchObject({ is_active: 0, superseded_by: beside });
+    });
+
+    it('finds the current fact at the end of the chain, in either database', async () => {
       const first = await store('Port is 9000');
       const second = await store('Port is 9100', { supersedes: first, scope: 'global' });
       const third = await store('Port is 9200', { supersedes: second });
+      expect(row(third, 'global').is_active).toBe(1);
+      await expect(store('Port is 9300', { supersedes: first })).rejects.toThrow(
+        `'${third}': "Port is 9200"`
+      );
 
-      const { record, superseded_id } = await executeMemoryStore({
-        text: 'Port is 9300',
-        supersedes: first,
-      });
-      expect(superseded_id).toBe(third);
-      expect(row(first)).toMatchObject({ is_active: 0, superseded_by: second });
-      expect(row(second, 'global')).toMatchObject({ is_active: 0, superseded_by: third });
-      expect(row(third, 'global')).toMatchObject({ is_active: 0, superseded_by: record.id });
-
-      // Storing the current fact again replaces nothing
-      const again = await executeMemoryStore({ text: 'Port is 9300', supersedes: first });
-      expect(again.superseded_id).toBeNull();
-      expect(row(record.id, 'global').is_active).toBe(1);
+      // A call that is repeated, for example after a timeout, finds its work done
+      const again = await executeMemoryStore({ text: 'Port is 9200', supersedes: first });
+      expect(again).toMatchObject({ superseded_id: null, record: { id: third } });
+      expect(row(third, 'global').is_active).toBe(1);
     });
 
     it('accepts a chain without an active end', async () => {

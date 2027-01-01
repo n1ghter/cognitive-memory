@@ -404,7 +404,8 @@ describe('CLI Scripts', () => {
 
     it('restore lists hidden memories and says when an id is wrong', async () => {
       const list = await run(['restore']);
-      expect(JSON.parse(list.output)).toEqual({ restored: [], hidden: [] });
+      const databases = [process.env.MEMORY_DB_PATH, process.env.MEMORY_GLOBAL_DB_PATH];
+      expect(JSON.parse(list.output)).toEqual({ databases, restored: [], hidden: [] });
       expect(list.code).toBe(0);
       const wrong = await run(['restore', 'missing']);
       expect(wrong.output).toMatch(/^Restore failed: 'missing' .*\n$/);
@@ -599,7 +600,7 @@ describe('CLI Scripts', () => {
         '.codex/config.toml':
           'model = "gpt-5"\n\n[mcp_servers.cognitive-memory]\ncommand = "npx"\nargs = ["-y", "@cemised/cognitive-memory"]\n\n[tui]\n',
         '.config/opencode/opencode.json': '{}',
-        '.opencode/opencode.json': JSON.stringify({ mcp: { 'cognitive-memory': old } }),
+        '.opencode/opencode.json': JSON.stringify({ mcp: { 'cognitive-memory': { ...old, env } } }),
       });
       expect(result.configured).toEqual(['Claude Code', 'OpenCode', 'Codex']);
       expect(readJson('.claude.json').mcpServers['cognitive-memory']).toEqual({
@@ -610,7 +611,11 @@ describe('CLI Scripts', () => {
       expect(read('.codex/config.toml')).toMatch(
         /^model = "gpt-5"\n\n\[mcp_servers\.cognitive-memory\]\ncommand = "npx"\nargs = \["-y", "--prefer-offline", [^\n]+\n\n\[tui\]\n$/
       );
-      expect(readJson('.opencode/opencode.json').mcp['cognitive-memory'].type).toBe('local');
+      expect(readJson('.opencode/opencode.json').mcp['cognitive-memory']).toEqual({
+        type: 'local',
+        command: ['npx', ...npxArgs],
+        environment: env,
+      });
     });
 
     it('updates such an entry in a config with Windows line ends as well', async () => {

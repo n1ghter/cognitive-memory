@@ -16,6 +16,7 @@ import {
   sameRelations,
   saveListedRelations,
 } from '../note_relations.js';
+import { pathKey } from '../paths.js';
 import {
   type FolderSearch,
   isOutdatedNote,
@@ -63,21 +64,30 @@ interface NoteSearch {
  * Finds the notes of memories, which the user may have renamed or moved to a folder. The folders are
  * only searched if a memory that had a note seems to have none.
  *
+ * @param ids The active memories, and those that were replaced.
  * @param usual The files that need no search because they belong to an active memory.
  */
 function findNotes(
   vaultDir: string,
-  ids: string[],
+  ids: { active: string[]; replaced: string[] },
   known: Map<string, ListedRelations>,
   usual: Set<string>
 ): NoteSearch {
-  // A note that the user has just put back is not among the exported ones
-  const hadNote = new Set([...known.values()].map(({ memoryId }) => memoryId));
+  let exported: string[] | null = null;
   try {
-    for (const id of readExportedIds(vaultDir) ?? []) hadNote.add(id);
+    exported = readExportedIds(vaultDir);
   } catch (_e) {
     // The next sync reports the unreadable file
   }
+  // A note that the user has just put back is not among the exported ones
+  const hadNote = new Set([...known.values()].map(({ memoryId }) => memoryId));
+  for (const id of exported ?? []) hadNote.add(id);
+  // The note of a replaced memory is only needed once, to show the replacement
+  const wasActive = exported ? new Set(exported) : hadNote;
+  const wanted = [
+    ...ids.active.filter((id) => hadNote.has(id)),
+    ...ids.replaced.filter((id) => wasActive.has(id)),
+  ];
   const usualPath = (id: string) => path.join(vaultDir, noteFileName(id));
   const search = (folders: FolderSearch): NoteSearch & { found: Map<string, string> } => {
     const otherNotes = listVaultNotes(vaultDir, folders, known, usual);
@@ -91,18 +101,22 @@ function findNotes(
   };
   let result = search('none');
   for (const folders of ['named', 'all'] as const) {
-    const isLost = (id: string) =>
-      hadNote.has(id) && !result.found.has(id) && !fs.existsSync(usualPath(id));
-    if (!ids.some(isLost)) break;
+    const isLost = (id: string) => !result.found.has(id) && !fs.existsSync(usualPath(id));
+    if (!wanted.some(isLost)) break;
     result = search(folders);
   }
   return result;
 }
 
+/** True for a note that `memory_export` wrote, and for one that cannot be read right now. */
 function isExportedNote(filePath: string): boolean {
   if (!fs.existsSync(filePath)) return false;
-  const note = readNote(filePath);
-  return !note || parseMarkdownMemory(note.content)?.is_exported === true;
+  try {
+    const note = readNote(filePath);
+    return !note || parseMarkdownMemory(note.content)?.is_exported === true;
+  } catch (_e) {
+    return true;
+  }
 }
 
 /** Refuses a symbolic link, which could lead to a file outside the vault. */
@@ -185,8 +199,10 @@ export async function executeMemoryExport(args: ExportArgs = {}): Promise<{
 
   if (!fs.existsSync(exportDir)) {
     fs.mkdirSync(exportDir, { recursive: true });
-    // A vault that the user named is theirs
-    if (!args.vaultPath) fs.writeFileSync(path.join(exportDir, '.gitignore'), NOTES_GITIGNORE);
+    // A vault in another place is the user's own. Agents also name the default one
+    if (pathKey(exportDir) === pathKey(path.resolve(getDefaultVaultPath()))) {
+      fs.writeFileSync(path.join(exportDir, '.gitignore'), NOTES_GITIGNORE);
+    }
   }
 
   const db = DatabaseManager.getInstance();
@@ -217,9 +233,10 @@ export async function executeMemoryExport(args: ExportArgs = {}): Promise<{
         .all() as (MemoryRecord & { updated_at: string | null })[]);
 
   const listedBefore = readListedRelations(db, exportDir);
+  const errors: string[] = [];
   const { otherNotes, findNote } = findNotes(
     exportDir,
-    [...memories, ...superseded].map((mem) => mem.id),
+    { active: memories.map((mem) => mem.id), replaced: superseded.map((mem) => mem.id) },
     listedBefore,
     new Set(memories.map((mem) => noteFileName(mem.id)))
   );
@@ -227,7 +244,13 @@ export async function executeMemoryExport(args: ExportArgs = {}): Promise<{
   // Memories superseded since the last export: refresh notes that still present them as active,
   // otherwise a reindex would bring the outdated facts back.
   const outdated = superseded.filter((mem) => {
-    const note = readNote(findNote(mem.id));
+    let note: ReturnType<typeof readNote>;
+    try {
+      note = readNote(findNote(mem.id));
+    } catch (err: any) {
+      errors.push(`Error exporting memory ${mem.id}: ${err.message}`);
+      return false;
+    }
     if (!note || /^valid_until:/m.test(note.content)) return false;
     const parsed = parseMarkdownMemory(note.content);
     if (parsed && isOutdatedNote(parsed, mem)) return true;
@@ -256,7 +279,6 @@ export async function executeMemoryExport(args: ExportArgs = {}): Promise<{
   const exportedFiles: string[] = [];
   const syncDate = new Date(syncTime);
   const patience = { waits: 100 };
-  const errors: string[] = [];
   const listedNow = new Map<string, ListedRelations>();
   const otherNote = new Map(otherNotes.map((note) => [note.memoryId, note]));
   const readRelations = relationReader(db, otherNotes, listedBefore);

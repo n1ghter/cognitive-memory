@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { addIgnoreRules, databaseRules, findWorkTree, NOTES_GITIGNORE } from '../git_exclude.js';
-import { projectDir } from '../paths.js';
+import { projectDir, projectDirHere } from '../paths.js';
 
 export type InitAgentTarget = 'antigravity' | 'claude' | 'cursor';
 
@@ -250,7 +250,11 @@ export function mergeAntigravityHooksJson(
 
 /** Tells whether git tracks files in `dir`. Assumes so if git cannot tell. */
 function hasTrackedFiles(dir: string): boolean {
-  const { status, stdout } = spawnSync('git', ['ls-files', '.'], { cwd: dir, encoding: 'utf-8' });
+  const { status, stdout } = spawnSync('git', ['-C', dir, 'ls-files', '.'], {
+    // Windows looks for a program in the current folder first, and the project can hold one
+    cwd: path.dirname(process.execPath),
+    encoding: 'utf-8',
+  });
   return status !== 0 || stdout !== '';
 }
 
@@ -353,12 +357,10 @@ export async function runInit(options: InitOptions = {}): Promise<InitResult> {
   }
 
   // 4. The project's memories stay private
-  const workTree = findWorkTree(cwd);
-  if (workTree) {
+  if (findWorkTree(cwd)) {
     // The server hides its database in this clone (see `excludeFromGit`), but only this file reaches
     // the clones of others and `npm publish`
-    const databaseDir = projectDir(cwd) === cwd ? cwd : workTree;
-    const gitignorePath = path.join(databaseDir, '.gitignore');
+    const gitignorePath = path.join(projectDirHere(cwd), '.gitignore');
     try {
       const changed = addIgnoreRules(gitignorePath, databaseRules('memory.sqlite'));
       result[changed ? 'createdOrUpdated' : 'unchanged'].push(gitignorePath);
@@ -367,10 +369,12 @@ export async function runInit(options: InitOptions = {}): Promise<InitResult> {
     }
 
     // Notes that an earlier version exported, unless the project shares them
-    const notesDir = path.join(cwd, 'memories_export');
-    const notesIgnorePath = path.join(notesDir, '.gitignore');
-    if (fs.existsSync(notesDir) && !fs.existsSync(notesIgnorePath) && !hasTrackedFiles(notesDir)) {
-      writeIfChanged(notesIgnorePath, NOTES_GITIGNORE, result);
+    for (const dir of new Set([cwd, projectDir(cwd)])) {
+      const notesDir = path.join(dir, 'memories_export');
+      const ignorePath = path.join(notesDir, '.gitignore');
+      if (fs.existsSync(notesDir) && !fs.existsSync(ignorePath) && !hasTrackedFiles(notesDir)) {
+        writeIfChanged(ignorePath, NOTES_GITIGNORE, result);
+      }
     }
   }
 
