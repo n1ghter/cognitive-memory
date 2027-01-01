@@ -207,6 +207,11 @@ export class DatabaseManager {
     } catch (err: any) {
       // Windows reports SQLITE_CANTOPEN_ISDIR for a folder of that name
       if (process.env.MEMORY_DB_PATH || !err.code?.startsWith('SQLITE_CANTOPEN')) throw err;
+      // Locked by another program or not downloaded from a cloud: with another file, all memories of the
+      // project would seem to be gone
+      if (fs.existsSync(file) && fs.statSync(file).isFile()) {
+        throw new Error(`Cannot open ${file}, which holds the memories here: ${err.message}`);
+      }
 
       fs.mkdirSync(HOME_DIR, { recursive: true });
       const db = new Database(path.join(HOME_DIR, 'memory.sqlite'));
