@@ -1,17 +1,32 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { DatabaseManager, generateId, normalizeRecordId } from '../db.js';
+import { DatabaseManager, generateId, getDefaultVaultPath, normalizeRecordId } from '../db.js';
+import { NOTES_GITIGNORE } from '../git_exclude.js';
 import {
+  findListed,
   formatRelation,
+  isRenamed,
   type ListedRelations,
+  NO_RELATIONS,
   noteFileName,
+  noteLinker,
   readListedRelations,
   relationKey,
+  relationReader,
   sameRelations,
   saveListedRelations,
 } from '../note_relations.js';
-import { projectDir } from '../paths.js';
-import { listVaultNotes, readNote } from './import.js';
+import { pathKey } from '../paths.js';
+import {
+  type FolderSearch,
+  isOutdatedNote,
+  listVaultNotes,
+  parseMarkdownMemory,
+  pathInTrash,
+  readExportedIds,
+  readNote,
+  type VaultNote,
+} from './import.js';
 
 interface ExportArgs {
   vaultPath?: string;
@@ -38,13 +53,70 @@ interface EdgeRecord {
   relation_type: string;
 }
 
-/** True if the note is as the last export wrote it: export sets both frontmatter `updated_at` and mtime to `syncTime`. */
-function isUntouchedNote(content: string, mtimeMs: number): boolean {
-  return Math.abs((exportTimeOf(content) ?? 0) - mtimeMs) < 2000;
+interface NoteSearch {
+  /** The notes that do not have the usual place and name of an active memory. */
+  otherNotes: VaultNote[];
+  /** Returns the note of a memory, which may not exist yet. */
+  findNote: (id: string) => string;
 }
 
-function exportTimeOf(content: string): number | null {
-  return Date.parse(/^updated_at: (.+)$/m.exec(content)?.[1] ?? '') || null;
+/**
+ * Finds the notes of memories, which the user may have renamed or moved to a folder. The folders are
+ * only searched if a memory that had a note seems to have none.
+ *
+ * @param ids The active memories, and those that were replaced.
+ * @param usual The files that need no search because they belong to an active memory.
+ */
+function findNotes(
+  vaultDir: string,
+  ids: { active: string[]; replaced: string[] },
+  known: Map<string, ListedRelations>,
+  usual: Set<string>
+): NoteSearch {
+  let exported: string[] | null = null;
+  try {
+    exported = readExportedIds(vaultDir);
+  } catch (_e) {
+    // The next sync reports the unreadable file
+  }
+  // A note that the user has just put back is not among the exported ones
+  const hadNote = new Set([...known.values()].map(({ memoryId }) => memoryId));
+  for (const id of exported ?? []) hadNote.add(id);
+  // The note of a replaced memory is only needed once, to show the replacement
+  const wasActive = exported ? new Set(exported) : hadNote;
+  const wanted = [
+    ...ids.active.filter((id) => hadNote.has(id)),
+    ...ids.replaced.filter((id) => wasActive.has(id)),
+  ];
+  const usualPath = (id: string) => path.join(vaultDir, noteFileName(id));
+  const search = (folders: FolderSearch): NoteSearch & { found: Map<string, string> } => {
+    const otherNotes = listVaultNotes(vaultDir, folders, known, usual);
+    const exported = otherNotes.filter(({ isExported }) => isExported);
+    const found = new Map(exported.map(({ memoryId, filePath }) => [memoryId, filePath]));
+    for (const [id, filePath] of found) {
+      const usualFile = usualPath(id);
+      if (filePath !== usualFile && isExportedNote(usualFile)) found.set(id, usualFile);
+    }
+    return { otherNotes, found, findNote: (id) => found.get(id) ?? usualPath(id) };
+  };
+  let result = search('none');
+  for (const folders of ['named', 'all'] as const) {
+    const isLost = (id: string) => !result.found.has(id) && !fs.existsSync(usualPath(id));
+    if (!wanted.some(isLost)) break;
+    result = search(folders);
+  }
+  return result;
+}
+
+/** True for a note that `memory_export` wrote, and for one that cannot be read right now. */
+function isExportedNote(filePath: string): boolean {
+  if (!fs.existsSync(filePath)) return false;
+  try {
+    const note = readNote(filePath);
+    return !note || parseMarkdownMemory(note.content)?.is_exported === true;
+  } catch (_e) {
+    return true;
+  }
 }
 
 /** Refuses a symbolic link, which could lead to a file outside the vault. */
@@ -123,15 +195,19 @@ export async function executeMemoryExport(args: ExportArgs = {}): Promise<{
   sync_time: string;
   errors: string[];
 }> {
-  const exportDir = args.vaultPath
-    ? path.resolve(args.vaultPath)
-    : path.join(projectDir(), 'memories_export');
+  const exportDir = args.vaultPath ? path.resolve(args.vaultPath) : getDefaultVaultPath();
 
   if (!fs.existsSync(exportDir)) {
     fs.mkdirSync(exportDir, { recursive: true });
+    // A vault in another place is the user's own. Agents also name the default one
+    if (pathKey(exportDir) === pathKey(path.resolve(getDefaultVaultPath()))) {
+      fs.writeFileSync(path.join(exportDir, '.gitignore'), NOTES_GITIGNORE);
+    }
   }
 
   const db = DatabaseManager.getInstance();
+  // Before the memories are read: a note must not seem to know what another server does after that
+  const syncTime = new Date().toISOString();
 
   // 1. Fetch memories (active only by default, or include temporally superseded history)
   const whereClause = args.includeSuperseded
@@ -146,27 +222,42 @@ export async function executeMemoryExport(args: ExportArgs = {}): Promise<{
     )
     .all() as (MemoryRecord & { updated_at: string | null })[];
 
+  const superseded = args.includeSuperseded
+    ? []
+    : (db
+        .prepare(
+          `SELECT id, text, metadata, importance, is_active, created_at, updated_at, last_accessed_at, accessed_count, valid_from, valid_until, superseded_by
+           FROM memory
+           WHERE is_active = 0 AND valid_until IS NOT NULL`
+        )
+        .all() as (MemoryRecord & { updated_at: string | null })[]);
+
+  const listedBefore = readListedRelations(db, exportDir);
+  const errors: string[] = [];
+  const { otherNotes, findNote } = findNotes(
+    exportDir,
+    { active: memories.map((mem) => mem.id), replaced: superseded.map((mem) => mem.id) },
+    listedBefore,
+    new Set(memories.map((mem) => noteFileName(mem.id)))
+  );
+
   // Memories superseded since the last export: refresh notes that still present them as active,
   // otherwise a reindex would bring the outdated facts back.
-  const outdated = args.includeSuperseded
-    ? []
-    : (
-        db
-          .prepare(
-            `SELECT id, text, metadata, importance, is_active, created_at, updated_at, last_accessed_at, accessed_count, valid_from, valid_until, superseded_by
-             FROM memory
-             WHERE is_active = 0 AND valid_until IS NOT NULL`
-          )
-          .all() as (MemoryRecord & { updated_at: string | null })[]
-      ).filter((mem) => {
-        const filePath = path.join(exportDir, noteFileName(mem.id));
-        const note = readNote(filePath);
-        if (!note) return false;
-        // A note edited after the memory was superseded is the user's; leave it for the next import
-        const supersededMs = parseDbTimestampMs(mem.updated_at || mem.valid_until);
-        if (supersededMs > 0 && note.mtimeMs > supersededMs + 2000) return false;
-        return !/^valid_until:/m.test(note.content);
-      });
+  const outdated = superseded.filter((mem) => {
+    let note: ReturnType<typeof readNote>;
+    try {
+      note = readNote(findNote(mem.id));
+    } catch (err: any) {
+      errors.push(`Error exporting memory ${mem.id}: ${err.message}`);
+      return false;
+    }
+    if (!note || /^valid_until:/m.test(note.content)) return false;
+    const parsed = parseMarkdownMemory(note.content);
+    if (parsed && isOutdatedNote(parsed, mem)) return true;
+    // A text that changed after the memory was superseded is the user's; leave it for the next import
+    const supersededMs = parseDbTimestampMs(mem.updated_at || mem.valid_until);
+    return supersededMs === 0 || note.mtimeMs <= supersededMs + 2000;
+  });
   const refresh = new Set(outdated.map((mem) => mem.id));
 
   // 2. Fetch all edges
@@ -186,47 +277,78 @@ export async function executeMemoryExport(args: ExportArgs = {}): Promise<{
   }
 
   const exportedFiles: string[] = [];
-  const syncTime = new Date().toISOString();
   const syncDate = new Date(syncTime);
   const patience = { waits: 100 };
-  const listedBefore = readListedRelations(db);
   const listedNow = new Map<string, ListedRelations>();
-  // Notes under another name: renamed by the user, or their own
-  const otherNotes = listVaultNotes(exportDir, new Set(memories.map((m) => noteFileName(m.id))));
+  const otherNote = new Map(otherNotes.map((note) => [note.memoryId, note]));
+  const readRelations = relationReader(db, otherNotes, listedBefore);
+  // Links in other notes must follow the name of a note
+  const renamed = otherNotes.filter(
+    (note) => findNote(note.memoryId) === note.filePath && isRenamed(note)
+  );
+  const linkTo = noteLinker(exportDir, renamed);
+  const formerNotes = [...listedBefore].map(([filePath, { memoryId }]) => ({ filePath, memoryId }));
+  const hadOtherName = new Set(
+    [...renamed, ...formerNotes.filter(isRenamed)].map((n) => n.memoryId)
+  );
   let exportedCount = 0;
 
   // 3. Generate a Markdown file for each memory
   const writeNote = (mem: (typeof memories)[number]): void => {
     const shortId = normalizeRecordId(mem.id);
-    const filePath = path.join(exportDir, noteFileName(mem.id));
-    // A copy written now would be newer than the user's edit and win over it in the next sync
-    if (otherNotes.get(mem.id)?.hasNewEdit) return;
-
+    const filePath = findNote(mem.id);
+    const linked = [...(outgoingEdges.get(mem.id) ?? []), ...(incomingEdges.get(mem.id) ?? [])];
     const relations = new Set(
-      [...(outgoingEdges.get(mem.id) ?? []), ...(incomingEdges.get(mem.id) ?? [])].map((edge) =>
-        relationKey(edge.source_id, edge.relation_type, edge.target_id)
-      )
+      linked.map((edge) => relationKey(edge.source_id, edge.relation_type, edge.target_id))
+    );
+    const linksToRenamed = linked.some((edge) =>
+      hadOtherName.has(edge.source_id === mem.id ? edge.target_id : edge.source_id)
     );
 
-    // Incremental export check
+    // Incremental export check. A relation added or removed later does not change the memory itself,
+    // but the note must follow.
     const stat = statFileOfVault(filePath);
-    if (stat && !refresh.has(mem.id)) {
-      const dbUpdatedMs = parseDbTimestampMs(mem.updated_at);
-      // If the file on disk is newer or same as the database, skip overwrite
-      if (stat.mtimeMs >= dbUpdatedMs - 2000) {
-        // A relation added or removed later does not change the memory itself, but the note must follow.
-        // A note edited by the user is left alone; sync and reindex keep what it does not know.
-        let listed = listedBefore.get(filePath)?.relations;
-        if (listed && sameRelations(listed, relations)) return;
-        const note = readNote(filePath);
-        if (!note || !isUntouchedNote(note.content, note.mtimeMs)) return;
-        if (!listed) {
-          // Written by a version that did not remember what its notes list
-          const lines = new Set(note.content.split(/\r?\n/));
-          listed = new Set([...relations].filter((r) => lines.has(formatRelation(mem.id, r))));
-          listedNow.set(filePath, { exportedAt: exportTimeOf(note.content), relations: listed });
-        }
-        if (sameRelations(listed, relations)) return;
+    const isCurrent =
+      stat && !refresh.has(mem.id) && stat.mtimeMs >= parseDbTimestampMs(mem.updated_at) - 2000;
+    const saved = listedBefore.get(filePath);
+    let listed = saved?.memoryId === mem.id ? saved.relations : null;
+    if (isCurrent && !linksToRenamed && listed && sameRelations(listed, relations)) return;
+
+    const old = stat && readNote(filePath);
+    if (stat && !old) return; // Being written right now
+    const note = old ? parseMarkdownMemory(old.content) : null;
+    const lines = note?.relation_lines ?? [];
+    const exportedAt = note?.exported_at_ms ?? null;
+    const isUntouched = old && Math.abs((exportedAt ?? 0) - old.mtimeMs) < 2000;
+    if (old && !listed) {
+      // Renamed, moved, or written by a version that did not remember what its notes list
+      const last = findListed(listedBefore, { filePath, memoryId: mem.id, exportedAt });
+      const inNote = readRelations(mem.id, lines, relations).flat();
+      // What is new in an edited note is for the next sync
+      listed =
+        last?.relations ?? new Set(inNote.filter((key) => isUntouched || relations.has(key)));
+      listedNow.set(filePath, { memoryId: mem.id, exportedAt, relations: listed });
+    }
+    // A copy written now would be newer than the user's edit and win over it in the next sync
+    if (otherNote.get(mem.id)?.hasNewEdit) return;
+    if (isCurrent) {
+      // A note edited by the user is left alone; sync and reindex keep what it does not know
+      if (!isUntouched) return;
+      const isShown = (key: string) =>
+        lines.includes(formatRelation(mem.id, key, linkTo).split('\n')[0].trimEnd());
+      if (listed && sameRelations(listed, relations) && [...relations].every(isShown)) return;
+    } else if (old && !isUntouched) {
+      // The memory changed after an edit that no sync has read yet. What the user wrote is kept
+      const known = new Set([...(listed ?? []), ...relations]);
+      const hasNewLine = readRelations(mem.id, lines, known).some(
+        (read) => read.length === 0 || read.some((key) => !known.has(key))
+      );
+      if (!note?.is_exported || note.text !== mem.text || hasNewLine) {
+        const copy = pathInTrash(exportDir, filePath);
+        fs.writeFileSync(copy, old.content, 'utf-8');
+        errors.push(
+          `${path.relative(exportDir, filePath)} was edited, but its memory changed later. The note now shows the memory, and the edited note was kept as ${copy}.`
+        );
       }
     }
 
@@ -278,8 +400,8 @@ updated_at: ${syncTime}
 `;
 
     // Explicit Obsidian Wikilinks (or raw external URIs) for the Obsidian Graph View
-    for (const relation of relations) md += `${formatRelation(mem.id, relation)}\n`;
-    if (relations.size === 0) md += `*No direct relations to other memories.*\n`;
+    for (const relation of relations) md += `${formatRelation(mem.id, relation, linkTo)}\n`;
+    if (relations.size === 0) md += `${NO_RELATIONS}\n`;
 
     // Add hidden metadata block
     let metaStr = '{}';
@@ -301,13 +423,12 @@ ${metaStr}
     // The mtime matches the syncTime so future imports don't re-import the note
     writeVaultFile(filePath, md, syncDate, patience);
 
-    listedNow.set(filePath, { exportedAt: syncDate.getTime(), relations });
+    listedNow.set(filePath, { memoryId: mem.id, exportedAt: syncDate.getTime(), relations });
     exportedFiles.push(filePath);
     exportedCount++;
   };
 
   // One memory that cannot be written must not keep the others out of the vault
-  const errors: string[] = [];
   const failed = new Set<string>();
   for (const mem of [...memories, ...outdated]) {
     try {

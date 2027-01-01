@@ -168,8 +168,9 @@ export function createMcpServer(): McpServer {
       scope: z
         .enum(['local', 'global'])
         .optional()
-        .default('local')
-        .describe('Where to store the memory: local project or global user-wide'),
+        .describe(
+          'Which projects know the memory: local (this one) or global (all). Default: the same as the memory in supersedes, otherwise local'
+        ),
       profile: z
         .enum(['user', 'working', 'agent_core'])
         .optional()
@@ -419,7 +420,7 @@ export function createMcpServer(): McpServer {
 
   server.tool(
     'memory_clear_all',
-    'NUCLEAR OPTION: Completely wipe all memories, vectors, and graph edges from the database. Cannot be undone.',
+    'NUCLEAR OPTION: Erase all memories of this project from the database, with their vectors and relations. Cannot be undone. Markdown notes stay, and the next memory_sync reads them again.',
     {
       confirm: z
         .boolean()
@@ -476,7 +477,8 @@ async function bootstrapStdio() {
   try {
     console.error('[MCP Server] Bootstrapping high-performance bridge on stdio...');
 
-    await DatabaseManager.getInstance();
+    const { name } = DatabaseManager.getInstance();
+    console.error(`[MCP Server] Project memories are in ${name}`);
     const server = createMcpServer();
     const transport = new StdioServerTransport();
     await server.connect(transport);
@@ -496,10 +498,15 @@ async function bootstrapHttp() {
     const { host, port, authToken, corsOrigin } = resolveHttpBindConfig(process.env);
     console.error(`[MCP Server] Bootstrapping Streamable HTTP/SSE daemon on ${host}:${port}...`);
 
-    await DatabaseManager.getInstance();
+    const { name } = DatabaseManager.getInstance();
+    console.error(`[MCP Server] Project memories are in ${name}`);
     const handle = createStreamableHttpServer({ authToken, corsOrigin });
 
-    const server = handle.app.listen(port, host, () => {
+    const server = handle.app.listen(port, host, (error?: Error) => {
+      if (error) {
+        console.error(`[MCP Server] The HTTP daemon could not start: ${error.message}`);
+        process.exit(1);
+      }
       console.error(
         `Cognitive Memory MCP Daemon listening on http://${host}:${port} (Streamable HTTP: /mcp, Legacy SSE: /sse, Health: /health)`
       );
@@ -522,6 +529,10 @@ async function bootstrapHttp() {
   }
 }
 
+// Whatever started the server reads its log. When that is gone, every message fails. Without this,
+// the failure was reported with another message, and the server did nothing else any more
+process.stderr.on('error', () => {});
+
 // Global exception shielding
 process.on('uncaughtException', (err: any) => {
   console.error('[Critical Uncaught Exception]:', err);
@@ -531,7 +542,29 @@ process.on('unhandledRejection', (reason: any, promise: any) => {
   console.error('[Unhandled Promise Rejection]:', reason, 'at:', promise);
 });
 
-if (process.argv[2] === 'init') {
+const USAGE = `Usage: cognitive-memory [command]
+
+Without a command, it runs the MCP server on stdin and stdout. Editors start it that way.
+
+  setup              add the server to the editors on this computer (--dry-run)
+  init               add instructions for agents and hooks to this project (--no-hooks, --agents=claude,cursor)
+  dashboard          show the memories in the browser (--port 3001)
+  restore [id ...]   list memories that are switched off, or switch them on again (--all)
+  reindex [folder]   rebuild the database from the Markdown notes (--force)
+  embed              compute missing vectors of the current embedding model
+  check-refs         report changes in notes that memories point to (--vault <folder>)
+  import-tool        import memories of another tool (--source claude-code|cursor, --dry-run)
+  http               run the MCP server over HTTP
+
+  --help, --version
+`;
+
+// Anywhere, so that asking a command for help does not run it
+if (['--help', '-h'].some((flag) => process.argv.includes(flag)) || process.argv[2] === 'help') {
+  process.stdout.write(USAGE);
+} else if (process.argv[2] === '--version' || process.argv[2] === '-v') {
+  process.stdout.write(`${version}\n`);
+} else if (process.argv[2] === 'init') {
   import('./cli/init.js')
     .then((m) => m.runInit(m.parseInitCliArgs(process.argv.slice(3))))
     .catch((err) => {
@@ -542,7 +575,9 @@ if (process.argv[2] === 'init') {
   import('./hooks/lifecycle.js')
     .then(async (m) => {
       const parsed = m.parseHookCliArgs(process.argv.slice(3));
-      const stdinPayload = parsed.client === 'antigravity' ? await m.readStdinJsonSafe() : null;
+      const antigravity = parsed.client === 'antigravity';
+      const stdinPayload = antigravity ? await m.readStdinJsonSafe() : null;
+      if (antigravity) m.enterWorkspace(stdinPayload);
       const res = await m.runLifecycleHook(parsed.event, {
         client: parsed.client,
         stdoutJson: parsed.stdoutJson,
@@ -558,7 +593,8 @@ if (process.argv[2] === 'init') {
         console.error(JSON.stringify(res, null, 2));
       }
       DatabaseManager.close();
-      if (res.errors.length > 0 && !parsed.stdoutJson) process.exit(1);
+      // It drops that output if the hook fails; the `Stop` hook reports the same errors again
+      if (res.errors.length > 0 && !parsed.stdoutJson && !res.context) process.exit(1);
     })
     .catch((err) => {
       console.error('Hook execution failed:', err);
@@ -617,6 +653,17 @@ if (process.argv[2] === 'init') {
       DatabaseManager.close();
       process.exit(1);
     });
+} else if (process.argv[2] === 'restore') {
+  import('./cli/restore.js')
+    .then((m) => {
+      console.error(JSON.stringify(m.runRestore(process.argv.slice(3)), null, 2));
+      DatabaseManager.close();
+    })
+    .catch((err) => {
+      console.error('Restore failed:', err?.message ?? err);
+      DatabaseManager.close();
+      process.exit(1);
+    });
 } else if (process.argv[2] === 'embed') {
   import('./vectors.js')
     .then((m) => m.fillMissingVectors(['main', 'global']))
@@ -634,10 +681,14 @@ if (process.argv[2] === 'init') {
   process.argv[2] === 'dashboard' ||
   process.argv[2] === 'ui'
 ) {
+  // Both `--port 3001` and `--port=3001` are common
+  const args = process.argv.flatMap((arg) => arg.split('='));
+  const portIdx = args.indexOf('--port');
+  const port = portIdx < 0 ? undefined : Number(args[portIdx + 1] || Number.NaN);
   import('./server/web.js')
-    .then((m) => m.startWebServer())
+    .then((m) => m.startWebServer(port))
     .catch((err) => {
-      console.error('Web server failed:', err);
+      console.error('The dashboard could not start:', err?.message ?? err);
       process.exit(1);
     });
 } else if (

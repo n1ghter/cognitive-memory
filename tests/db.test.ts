@@ -1,4 +1,7 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DatabaseManager, generateId, normalizeRecordId } from '../src/db.js';
 
 describe('DatabaseManager & Utils', () => {
@@ -33,66 +36,43 @@ describe('DatabaseManager & Utils', () => {
     expect(normalizeRecordId(null)).toBe('null');
   });
 
-  it('should use MEMORY_DB_PATH from environment if set', async () => {
-    const { vi } = await import('vitest');
-    const path = await import('node:path');
-    const fs = await import('node:fs');
+  describe('with files', () => {
+    const { HOME, USERPROFILE, MEMORY_DB_PATH, MEMORY_GLOBAL_DB_PATH } = process.env;
+    let dir: string;
 
-    const customPath = path.join(process.cwd(), 'custom_memory.sqlite');
-    process.env.MEMORY_DB_PATH = customPath;
+    /** Loads the module again, which reads the environment only once. */
+    const openDatabase = async (env: Record<string, string>) => {
+      Object.assign(process.env, env);
+      vi.resetModules();
+      const { DatabaseManager: Fresh } = await import('../src/db.js');
+      expect(Fresh.getInstance()).toBeDefined();
+      Fresh.close();
+    };
 
-    vi.resetModules();
-    const dbModule = await import('../src/db.js');
+    beforeEach(() => {
+      // Never in the checkout, which can hold the memories of someone who works on this project
+      dir = fs.mkdtempSync(path.join(os.tmpdir(), 'memory-db-'));
+    });
 
-    const db = dbModule.DatabaseManager.getInstance();
-    expect(db).toBeDefined();
+    afterEach(() => {
+      Object.assign(process.env, { HOME, USERPROFILE, MEMORY_DB_PATH, MEMORY_GLOBAL_DB_PATH });
+      for (const [key, value] of Object.entries({ HOME, USERPROFILE })) {
+        if (value === undefined) delete process.env[key];
+      }
+      vi.resetModules();
+      fs.rmSync(dir, { recursive: true });
+    });
 
-    dbModule.DatabaseManager.close();
+    it('should use MEMORY_DB_PATH from environment if set', async () => {
+      const customPath = path.join(dir, 'custom_memory.sqlite');
+      await openDatabase({ MEMORY_DB_PATH: customPath });
+      expect(fs.existsSync(customPath)).toBe(true);
+    });
 
-    expect(fs.existsSync(customPath)).toBe(true);
-
-    if (fs.existsSync(customPath)) {
-      fs.unlinkSync(customPath);
-    }
-
-    delete process.env.MEMORY_DB_PATH;
-    vi.resetModules();
-  });
-
-  it('should create GLOBAL_DB_DIR if it does not exist', async () => {
-    const { vi } = await import('vitest');
-    const path = await import('node:path');
-    const fs = await import('node:fs');
-
-    const tempHome = path.join(process.cwd(), 'temp_test_home');
-    const tempGlobalDir = path.join(tempHome, '.cognitive-memory');
-
-    // Cleanup before test
-    if (fs.existsSync(tempGlobalDir)) fs.rmSync(tempGlobalDir, { recursive: true, force: true });
-    if (fs.existsSync(tempHome)) fs.rmSync(tempHome, { recursive: true, force: true });
-
-    process.env.HOME = tempHome;
-    process.env.USERPROFILE = tempHome;
-    const globalDbOverride = process.env.MEMORY_GLOBAL_DB_PATH;
-    delete process.env.MEMORY_GLOBAL_DB_PATH;
-
-    vi.resetModules();
-    const dbModule = await import('../src/db.js');
-
-    const db = dbModule.DatabaseManager.getInstance();
-    expect(db).toBeDefined();
-    dbModule.DatabaseManager.close();
-
-    // Verify directory was created
-    expect(fs.existsSync(tempGlobalDir)).toBe(true);
-
-    // Cleanup after test
-    fs.rmSync(tempHome, { recursive: true, force: true });
-
-    // Restore env
-    delete process.env.HOME;
-    delete process.env.USERPROFILE;
-    process.env.MEMORY_GLOBAL_DB_PATH = globalDbOverride;
-    vi.resetModules();
+    it('should create GLOBAL_DB_DIR if it does not exist', async () => {
+      delete process.env.MEMORY_GLOBAL_DB_PATH;
+      await openDatabase({ HOME: dir, USERPROFILE: dir });
+      expect(fs.readdirSync(path.join(dir, '.cognitive-memory'))).toContain('global-memory.sqlite');
+    });
   });
 });

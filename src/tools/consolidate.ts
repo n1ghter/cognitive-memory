@@ -1,5 +1,5 @@
-import { DatabaseManager, generateId } from '../db.js';
-import { areLexicallyDuplicate, getEmbeddingModel, hasFactConflict } from '../retrieval.js';
+import { DatabaseManager, generateId, NOW_IN_MS } from '../db.js';
+import { createDuplicateFinder, getEmbeddingModel, hasFactConflict } from '../retrieval.js';
 
 const MAX_SUGGESTIONS = 10;
 
@@ -9,7 +9,6 @@ interface MemoryRecord {
   text: string;
   importance: number;
   metadata: any;
-  embedding: Buffer | null;
 }
 
 export interface MergeSuggestion {
@@ -42,13 +41,10 @@ export async function executeMemoryConsolidate(options: { suggest?: boolean } = 
     (
       db
         .prepare(
-          `SELECT m.id, m.rowid, m.text, m.importance, m.metadata, v.embedding
-         FROM main.memory m
-         LEFT JOIN main.memory_vector v ON v.memory_id = m.id AND v.model = ?
-         WHERE m.is_active = 1 AND m.valid_until IS NULL
-         ORDER BY m.rowid`
+          `SELECT id, rowid, text, importance, metadata FROM main.memory
+         WHERE is_active = 1 AND valid_until IS NULL ORDER BY rowid`
         )
-        .all(getEmbeddingModel()) as any[]
+        .all() as any[]
     ).map((mem): MemoryRecord => {
       let metadata = {};
       try {
@@ -72,7 +68,7 @@ export async function executeMemoryConsolidate(options: { suggest?: boolean } = 
   return {
     ...base,
     merged,
-    ...(options.suggest === false ? {} : { suggestions: findSuggestions(remaining) }),
+    ...(options.suggest === false ? {} : { suggestions: await findSuggestions(remaining) }),
     status: 'Deduplication complete',
   };
 }
@@ -111,7 +107,7 @@ function mergeIdentical(readActive: () => MemoryRecord[]): {
       DatabaseManager.syncFtsRow('main', keep.rowid, keep.text, keep.metadata, db);
       db.prepare(
         `UPDATE main.memory
-         SET is_active = 0, valid_until = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP,
+         SET is_active = 0, valid_until = ${NOW_IN_MS}, updated_at = CURRENT_TIMESTAMP,
              superseded_by = ?
          WHERE id = ?`
       ).run(keep.id, mem.id);
@@ -126,25 +122,31 @@ function mergeIdentical(readActive: () => MemoryRecord[]): {
 }
 
 /** Lists pairs that look alike by wording or embedding, without changing them. */
-function findSuggestions(memories: MemoryRecord[]): MergeSuggestion[] {
+async function findSuggestions(memories: MemoryRecord[]): Promise<MergeSuggestion[]> {
   const db = DatabaseManager.getInstance();
+  const model = getEmbeddingModel();
+  const vectorOf = db
+    .prepare('SELECT embedding FROM main.memory_vector WHERE memory_id = ? AND model = ?')
+    .pluck();
   const closeTo = db
     .prepare(
       `SELECT memory_id FROM main.memory_vector
        WHERE model = ? AND length(embedding) = ? AND vec_distance_cosine(embedding, ?) <= 0.08`
     )
     .pluck();
+  const findDuplicates = createDuplicateFinder(memories.map((memory) => memory.text));
   const suggestions: MergeSuggestion[] = [];
 
   for (const [i, a] of memories.entries()) {
-    const close = new Set(
-      a.embedding ? closeTo.all(getEmbeddingModel(), a.embedding.length, a.embedding) : []
-    );
-    for (const b of memories.slice(i + 1)) {
+    const vector = vectorOf.get(a.id, model) as Buffer | undefined;
+    // With thousands of vectors this takes seconds, so other calls get their turn in between
+    if (vector) await new Promise((resolve) => setImmediate(resolve));
+    const duplicates = findDuplicates(i);
+    const close = new Set(vector ? closeTo.all(model, vector.length, vector) : []);
+    for (let j = i + 1; j < memories.length; j++) {
+      const b = memories[j];
       if (profileOf(a) !== profileOf(b)) continue;
-      const similar =
-        (close.has(b.id) && !hasFactConflict(a.text, b.text)) ||
-        areLexicallyDuplicate(a.text, b.text);
+      const similar = duplicates.has(j) || (close.has(b.id) && !hasFactConflict(a.text, b.text));
       if (!similar) continue;
       suggestions.push({ a: { id: a.id, text: a.text }, b: { id: b.id, text: b.text } });
       if (suggestions.length === MAX_SUGGESTIONS) return suggestions;

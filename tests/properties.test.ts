@@ -7,6 +7,7 @@ import { DatabaseManager } from '../src/db.js';
 import {
   areLexicallyDuplicate,
   buildFtsQuery,
+  createDuplicateFinder,
   extractCodeTokens,
   formatFtsTermClause,
   hasFactConflict,
@@ -241,6 +242,33 @@ describe('Property-based invariants (fast-check)', () => {
           expect(porterStem(word)).toBe(word.toLowerCase());
         }),
         { numRuns: 40 }
+      );
+    });
+
+    it('createDuplicateFinder finds among many texts what areLexicallyDuplicate finds in pairs', () => {
+      const wordArb = fc.constantFrom(
+        'lamp',
+        'Lamps',
+        'green',
+        'hall',
+        'the',
+        'not',
+        '15',
+        '16',
+        'Oslo'
+      );
+      const textArb = fc.array(wordArb, { maxLength: 6 }).map((words) => words.join(' '));
+      fc.assert(
+        fc.property(fc.array(textArb, { maxLength: 8 }), (texts) => {
+          const find = createDuplicateFinder(texts);
+          for (const [i, a] of texts.entries()) {
+            const pairs = [...texts.keys()].filter(
+              (j) => j > i && areLexicallyDuplicate(a, texts[j])
+            );
+            expect([...find(i)]).toEqual(pairs);
+          }
+        }),
+        { numRuns: 200 }
       );
     });
 

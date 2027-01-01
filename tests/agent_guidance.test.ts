@@ -141,7 +141,7 @@ describe('What an agent learns about the memory without asking', () => {
             encoding: 'utf-8',
             env: { ...env, HOME: tmpDir, USERPROFILE: tmpDir, EMBEDDING_PROVIDER: 'none' },
             timeout: 10000,
-          }).stdout;
+          });
         const message = (id: number, method: string, params: object) =>
           `${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`;
         const start = { protocolVersion: '2025-06-18', capabilities: {} };
@@ -151,13 +151,28 @@ describe('What an agent learns about the memory without asking', () => {
             message(2, 'tools/call', {
               name: 'memory_store',
               arguments: { text: 'pnpm instead of npm.', scope: 'global' },
+            }) +
+            message(3, 'tools/call', {
+              name: 'memory_store',
+              arguments: { text: 'Of this project.' },
             })
         );
 
-        expect(run(['hook', 'SessionStart'])).toBe(
-          'Stored for every project (cognitive-memory):\n- pnpm instead of npm.\n'
-        );
-        expect(run(['hook', 'SessionStart', '--client', 'antigravity'], '{}')).toBe('{}\n');
+        const list = 'Stored for every project (cognitive-memory):\n- pnpm instead of npm.\n';
+        expect(run(['hook', 'SessionStart'])).toMatchObject({ status: 0, stdout: list });
+        const antigravity = ['hook', 'SessionStart', '--client', 'antigravity'];
+        expect(run(antigravity, '{}').stdout).toBe('{}\n');
+        // One path instead of a list, which Antigravity does not document
+        expect(run(antigravity, JSON.stringify({ workspacePaths: tmpDir })).stdout).toBe('{}\n');
+
+        // Claude Code drops the list if the hook fails, so a note that cannot be written must not do that
+        const notes = path.join(tmpDir, 'memories_export');
+        const [note] = fs.readdirSync(notes).filter((file) => file.startsWith('Memory_'));
+        fs.rmSync(path.join(notes, note));
+        fs.mkdirSync(path.join(notes, note));
+        fs.utimesSync(path.join(notes, note), 1e9, 1e9);
+        expect(run(['hook', 'Stop'])).toMatchObject({ status: 1, stdout: '' });
+        expect(run(['hook', 'SessionStart'])).toMatchObject({ status: 0, stdout: list });
       }
     );
   });

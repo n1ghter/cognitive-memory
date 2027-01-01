@@ -34,7 +34,8 @@ export async function executeMemoryClearAll(args: MemoryClearAllArgs) {
     return {
       status: 'success',
       message:
-        'NUCLEAR OPTION TRIGGERED. All memories, vectors, and graph edges have been completely wiped from the database.',
+        'All memories of this project were erased from the database, with their vectors and relations. Global memories stay. ' +
+        'Markdown notes stay as well, and the next memory_sync reads them again: delete the notes too if the memories must not come back.',
     };
   } catch (error) {
     db.exec('ROLLBACK');

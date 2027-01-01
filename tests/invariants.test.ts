@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { compareBaselines } from '../scripts/check-baseline-ratchet.mjs';
 import { validateCommitMessage } from '../scripts/check-commit-msg.mjs';
 import { evaluatePrePushRefs } from '../scripts/check-pre-push.mjs';
+import { getEmbeddingModel } from '../src/retrieval.js';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..');
 
@@ -245,11 +246,44 @@ describe('Repository engineering invariants (AGENTS.md / ADR 0002 / ADR 0004)', 
       devDependencies?: Record<string, string>;
     };
 
-    expect(pkg.files).toEqual(['dist']);
+    expect(pkg.files).toEqual(['dist', 'ui/dist']);
     expect(pkg.main).toBe('dist/index.js');
     expect(pkg.bin?.['cognitive-memory']).toBe('./dist/index.js');
     expect(pkg.devDependencies?.tsx).toBeDefined();
     expect(pkg.devDependencies?.['ts-node']).toBeUndefined();
+  });
+
+  it('keeps the databases and the notes of the Docker container in volumes', () => {
+    const read = (name: string) => fs.readFileSync(path.join(REPO_ROOT, name), 'utf8');
+    const workdir = [...read('Dockerfile').matchAll(/^WORKDIR (\S+)/gm)].at(-1)?.[1];
+    const server = read('docker-compose.yml').split(/^ {2}ollama:/m)[0];
+    const databases = [...server.matchAll(/_DB_PATH=(\S+)/g)].map((m) => m[1]);
+    const volumes = [...server.matchAll(/^ {6}- \w+:(\/\S+)$/gm)].map((m) => m[1]);
+    expect(databases).toHaveLength(2);
+
+    const written = [...databases, path.posix.join(workdir ?? '', 'memories_export')];
+    expect(
+      written.filter((file) => !volumes.some((dir) => `${file}/`.startsWith(`${dir}/`)))
+    ).toEqual([]);
+  });
+
+  it('asks only for the model that the server uses', () => {
+    const read = (name: string) => fs.readFileSync(path.join(REPO_ROOT, name), 'utf8');
+    const model = getEmbeddingModel({});
+    for (const name of ['README.md', 'docker-compose.yml']) {
+      const pulled = [...read(name).matchAll(/ollama pull (\S+)/g)].map((m) => m[1]);
+      expect(pulled, name).toEqual([model]);
+    }
+    expect(read('docker-compose.yml')).toContain(`EMBEDDING_MODEL=\${EMBEDDING_MODEL:-${model}}`);
+    expect(read('.env.example')).toContain(`EMBEDDING_MODEL=${model}\n`);
+  });
+
+  it('marks a version as done in ROADMAP.md only after its release', () => {
+    const read = (name: string) => fs.readFileSync(path.join(REPO_ROOT, name), 'utf8');
+    const released = [...read('CHANGELOG.md').matchAll(/^## \[(\S+)\] - \d{4}/gm)].map((m) => m[1]);
+    const done = [...read('ROADMAP.md').matchAll(/^## ✅ v(\S+)/gm)].map((m) => m[1]);
+    expect(done.length).toBeGreaterThan(0);
+    expect(done.filter((version) => !released.includes(version))).toEqual([]);
   });
 
   it('keeps .agents/skills/pr-preflight/SKILL.md concise (<= 35 lines)', () => {

@@ -24,7 +24,7 @@ Native auto-memory in Claude Code, Cursor, Antigravity, and Windsurf locks your 
 
 - **Zero-Ollama by Default (SQLite FTS5 BM25 + Optional Embeddings):** Works out of the box with zero external services (`EMBEDDING_PROVIDER=none` or automatic offline fallback). When local Ollama is running, words (BM25) and meaning (`sqlite-vec` cosine) are scored together, so search also finds reworded facts.
 - **Search in Any Language:** Word forms are joined, and Chinese and Japanese text is split, without language settings. Tested in English, Russian, Latvian, German, Chinese and Japanese ([ADR 0006](docs/adr/0006-relevance-over-background-and-any-language.md)).
-- **Markdown-First Canonical Truth (`memory_reindex` / `cognitive-memory reindex`):** Bidirectional Obsidian/Markdown sync with YAML frontmatter (`profile`, `status`, `valid_from`, `valid_until`, `superseded_by`) and lossless zero-Ollama index reconstruction from Markdown notes.
+- **Markdown-First Canonical Truth (`memory_reindex` / `cognitive-memory reindex`):** Memories are also Markdown notes with YAML frontmatter (`profile`, `status`, `valid_from`, `valid_until`, `superseded_by`) that you can read and edit in Obsidian. `memory_sync` merges changes in both directions, and the index can be rebuilt from the notes without Ollama. The hooks of `init` only write notes, so an edit reaches the memory with the next `memory_sync`. Whatever you write into an exported note becomes part of its memory; if the memory changed in the meantime, your version is kept in `.trash/`. You can rename exported notes and sort them into folders of the vault.
 - **Temporal Supersession & Bounded 1–2 Hop Graph:** Pass `supersedes` on `memory_store` so updated facts cleanly replace outdated ones (`100%` contradiction resolution, `0%` stale leaks) while preserving history (`includeSuperseded: true`). Enable `includeGraph: true` (`graphDepth: 1 | 2`) to fetch directly linked context and external `grounded_in` pointers in a single call.
 - **Cross-Tool Portability:** One memory store usable simultaneously from Antigravity, Claude Code, Claude Desktop, Cursor, Windsurf, Copilot, and OpenCode (`npx -y @cemised/cognitive-memory setup`).
 - **Federated Scopes (`local` | `global` | `all`) & 3-Tier Profiles (`user` | `working` | `agent_core`):** Isolate project context while sharing user-wide conventions globally.
@@ -37,26 +37,25 @@ Native auto-memory in Claude Code, Cursor, Antigravity, and Windsurf locks your 
 
 ### Prerequisites
 
-- Node.js **v24+**
+- Node.js **v24+** (v22 works from 22.14 on)
 - `pnpm` **v9+** (for building from source)
 - **Optional** [Ollama](https://ollama.com/) on port `11434` to enable dense hybrid embeddings (completely optional — set `EMBEDDING_PROVIDER=none` for explicit lexical-only mode, or leave default `auto` for automatic fallback):
 
   ```bash
   ollama pull qwen3-embedding:8b
-  ollama pull llama3.2
   ```
 
   To use another model, set `EMBEDDING_MODEL`. Your memories are then embedded again in the background; `cognitive-memory embed` does it at once.
 
 ### 1. Connect Your AI Editors (Once Per Machine)
 
-Auto-detects installed editors (Antigravity, Cursor, Claude Desktop, Claude Code, Copilot, Windsurf, OpenCode) and adds the MCP server config:
+Auto-detects installed editors (Antigravity, Cursor, Claude Desktop, Claude Code, Copilot, Windsurf, OpenCode, Codex, Cline) and adds the MCP server config:
 
 ```bash
 npx -y @cemised/cognitive-memory setup
 ```
 
-Restart the editor afterwards. In a project, memories are stored in its `memory.sqlite`. Claude Desktop on macOS starts servers outside any project, so its memories go to `~/.cognitive-memory/memory.sqlite`. To choose the file yourself, set `MEMORY_DB_PATH` in the server's `env`.
+Restart the editor afterwards. The editors then start the installed version, also without a network. To update it, close your editors and run `setup` again: on Windows, npm cannot replace the files of a server that is running.
 
 ### 2. Initialize a Project (Optional)
 
@@ -74,18 +73,43 @@ With the hooks that `init` adds for Claude Code, every new session starts with t
   "mcpServers": {
     "cognitive-memory": {
       "command": "npx",
-      "args": ["-y", "@cemised/cognitive-memory"]
+      "args": ["-y", "--prefer-offline", "@cemised/cognitive-memory"]
     }
   }
 }
 ```
 
-### Docker / Local HTTP SSE Mode
+### Where Your Memories Are
+
+| What | Default location | Setting |
+| --- | --- | --- |
+| Project memories | `memory.sqlite` in the project: the root of the git repository, or the folder where you start the editor if there is none | `MEMORY_DB_PATH` in the server's `env` |
+| Markdown notes | `memories_export/` in the same folder | `vaultPath` of a tool call |
+| Global memories | `~/.cognitive-memory/global-memory.sqlite` | `MEMORY_GLOBAL_DB_PATH` in the server's `env` |
+
+**One repository, one memory:** Sessions in a subfolder or in a linked git worktree use the memory of the main checkout. A submodule has its own. If version 2.0.0 made a `memory.sqlite` in the folder where you start the editor, it stays in use there.
+
+**Editors with one server for all projects:** Some editors, for example Cursor, Antigravity and Claude Desktop, start a server from the config that `setup` writes once for all windows and do not tell it which project you are in. All projects share one memory there, and the log of the server names its file. In Cursor, a project gets its own if you add the server to the `.cursor/mcp.json` of the project, with `"env": { "MEMORY_DB_PATH": "${workspaceFolder}/memory.sqlite" }`.
+
+If the server is started in the file system root, as Claude Desktop does on macOS, or in a folder where it cannot write, project memories and notes go to `~/.cognitive-memory/` as well.
+
+**Memories stay out of your commits:** The server adds its database to `.git/info/exclude`, and `init` adds it to `.gitignore`, which `npm publish` respects as well. The notes folder brings its own `.gitignore`. Delete that file if you want to share the notes with your team. Tools that ignore these rules, such as `docker build`, still see the files, so choose a path outside the project for them.
+
+**Notes are memories:** `memory_sync` brings what you change in the notes into the memory, and the other way round. You can rename notes and move them to folders inside the notes folder. If you delete a note, its memory is switched off. Put the note back, and it is on again. A copy of a note belongs to the same memory: give it an `id:` of its own before you write another fact into it, and keep backups and archives outside of the notes folder, or in a folder whose name starts with a dot. Every project needs a notes folder of its own.
+
+**Switched off is not gone:** Version 2.0.0 switched memories off that nobody had deleted: all exported ones after a few syncs, and those that nobody had used for some weeks. `npx -y @cemised/cognitive-memory restore`, run in the project, lists such memories. `restore --all` switches them on again, and `restore <id>` also brings back a deleted one, unless it was a hard delete. Restart every editor after the update: a server of version 2.0.0 that is still running switches them off again with its next sync.
+
+### Docker / Local HTTP Mode
 
 ```bash
 MCP_AUTH_TOKEN="your-secret-token" docker compose up -d
+claude mcp add --scope user --transport http cognitive-memory http://127.0.0.1:3000/mcp \
+  --header "Authorization: Bearer your-secret-token"
 ```
-By default `--sse` binds strictly to `127.0.0.1:3000`. Binding to a non-loopback host (`MCP_HOST=0.0.0.0`) requires `MCP_AUTH_TOKEN`.
+
+The second command connects Claude Code. Other editors need the same address and header. All of them share one project database, so memories of different projects are not kept apart as they are with `setup`. The database and the notes are in Docker volumes; `docker-compose.yml` says how to use a folder of yours for the notes and how to add Ollama.
+
+Without Docker, `npx -y @cemised/cognitive-memory http` binds strictly to `127.0.0.1:3000`. Binding to a non-loopback host (`MCP_HOST=0.0.0.0`) requires `MCP_AUTH_TOKEN`.
 
 ---
 
@@ -97,11 +121,12 @@ By default `--sse` binds strictly to `127.0.0.1:3000`. Binding to a non-loopback
 | `memory_store`       | Store a memory (zero-Ollama safe) with exact deduplication, `scope`, `profile`, `importance`, zero-copy `metadata.ref` pointers, and `supersedes` temporal versioning.                                              |
 | `memory_relate`      | Create a typed graph edge between two memory nodes or link a memory to an external `obsidian://` / `vault://` URI (`grounded_in`, `references`).                                                                    |
 | `memory_sync`        | Bidirectional sync between local Markdown/Obsidian notes and SQLite.                                                                                                                                                |
-| `memory_export`      | Export memories (active or `includeSuperseded: true`) and graph relations to Markdown files.                                                                                                                        |
-| `memory_reindex`     | Wipe and rebuild the local SQLite FTS5 + optional vector index from canonical Markdown files (`cognitive-memory reindex`). Refuses to run if an active memory has no note or an outdated one, unless `force` is set.                                                            |
+| `memory_export`      | Export the active memories and their relations to Markdown files.                                                                                                                        |
+| `memory_reindex`     | Wipe and rebuild the local SQLite FTS5 + optional vector index from canonical Markdown files (`cognitive-memory reindex`). Refuses to run if an active memory has no note or an outdated one, unless `force` is set. Memories that are switched off stay as they are.                                                            |
 | `memory_consolidate` | "Auto Dream" merging of identical memories, never age-based removal; similar pairs are only suggested.                                                                                                        |
-| `memory_delete`      | Soft-delete (default) or hard-purge a specific memory record, local or global.                                                                                                                                                       |
-| `memory_clear_all`   | Wipe all local memories, vectors, and edges (`confirm: true` required).                                                                                                                                             |
+| `memory_delete`      | Switch off a specific memory, local or global (default, `cognitive-memory restore <id>` undoes it), or erase it (`hard: true`).                                                                                                                                                       |
+| `memory_check_refs`  | Report which notes that a memory points to (`metadata.ref`) have changed or disappeared since. |
+| `memory_clear_all`   | Wipe all local memories, vectors, and edges (`confirm: true` required). Markdown notes stay, and the next `memory_sync` reads them again.                                                                                                                                             |
 
 ---
 
@@ -112,7 +137,7 @@ Every change is verified through a single local & CI harness command:
 ```bash
 pnpm install
 pnpm rebuild better-sqlite3 sqlite-vec
-pnpm verify          # Biome + tsc + build + 116 root tests & eval gates + UI build & 23 UI tests
+pnpm verify          # Biome, tsc, build, tests and eval gates, then the build and tests of the UI
 ```
 
 Run retrieval scorecards directly:
@@ -133,10 +158,12 @@ pnpm eval:languages                                      # six languages, record
 | `vector` (hash baseline)  |     81.3% |     70.8% |     74.8% |     75.3% |                    14.6% |         100.0% |     100.0% (0% leak) |
 | **`hybrid` (both)**       | **87.5%** | **79.2%** | **81.0%** | **82.6%** |                **75.0%** |     **100.0%** | **100.0% (0% leak)** |
 
+The tests compare this table with the evals. Only 6 of the queries have no answer, and the thresholds were chosen with them, so expect less silence in practice. [ADR 0006](docs/adr/0006-relevance-over-background-and-any-language.md#consequences) lists results for held-out questions in six languages, with and without a model.
+
 Optional read-only 3D Graph Explorer:
 
 ```bash
-pnpm dashboard                 # launches local Web UI at http://localhost:3000
+npx -y @cemised/cognitive-memory dashboard   # opens http://localhost:3000; --port 3001 uses another port
 ```
 
 ---

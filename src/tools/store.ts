@@ -4,6 +4,7 @@ import {
   DatabaseManager,
   generateId,
   type MemoryScope,
+  NOW_IN_MS,
   scopeToSchemas,
   type VectorSchema,
 } from '../db.js';
@@ -72,7 +73,7 @@ export interface StoreArgs {
    */
   importance?: number;
   /**
-   * Database to store into: `local` (default) or `global`.
+   * Database to store into: `local` or `global`. Defaults to where the replaced memory is, else `local`.
    */
   scope?: Exclude<MemoryScope, 'all'>;
   /**
@@ -86,19 +87,65 @@ export interface StoreArgs {
   supersedes?: string;
 }
 
+/** How much of a memory to show when it stands in the way of a new one. */
+const MAX_SHOWN_TEXT = 500;
+
+interface StoredMemory {
+  schema: VectorSchema;
+  id: string;
+}
+
 /**
- * Marks an older memory as replaced. The `supersedes` edge is only added when both memories
- * share a database, because edges cannot reference another one.
+ * Returns the active memory that has taken the place of a replaced one, maybe after several steps. If
+ * there is none, or the memory was not replaced, returns the memory itself.
  */
-function markSuperseded(
-  old: { schema: VectorSchema; id: string },
-  newId: string,
-  newSchema: VectorSchema
-): void {
+function findCurrentVersion(named: StoredMemory): StoredMemory {
+  const seen = new Set<string>();
+  for (let next: StoredMemory | null = named; next && !seen.has(next.id); ) {
+    seen.add(next.id);
+    const row = DatabaseManager.getInstance()
+      .prepare(`SELECT is_active, superseded_by FROM ${next.schema}.memory WHERE id = ?`)
+      .get(next.id) as { is_active: number; superseded_by: string | null } | undefined;
+    if (row?.is_active) return next;
+    next = row?.superseded_by ? DatabaseManager.findMemory(row.superseded_by) : null;
+  }
+  return named;
+}
+
+/**
+ * Marks an older memory as replaced by a new one, in the transaction that stores the new one. Returns
+ * its id, or null if the new one has its place already, because a call was repeated.
+ *
+ * If another memory has taken that place, only the agent can tell whether the new fact corrects that
+ * memory or stands beside it: two parts of one memory can become two memories.
+ *
+ * The `supersedes` edge is only added when both memories share a database, because edges cannot
+ * reference another one.
+ */
+function supersede(old: StoredMemory, newId: string, newSchema: VectorSchema): string | null {
   const db = DatabaseManager.getInstance();
+  const current = findCurrentVersion(old);
+  if (current.schema === newSchema && current.id === newId) return null;
+  if (current !== old) {
+    const text = db
+      .prepare(`SELECT text FROM ${current.schema}.memory WHERE id = ?`)
+      .pluck()
+      .get(current.id) as string;
+    const shown = text.length > MAX_SHOWN_TEXT ? `${text.slice(0, MAX_SHOWN_TEXT)}…` : text;
+    throw new Error(
+      `'${old.id}' was already replaced by '${current.id}': "${shown}". Nothing was stored. ` +
+        `Pass '${current.id}' in supersedes to replace that memory, or leave out supersedes to keep both.`
+    );
+  }
+  if (old.schema === 'global' && newSchema === 'main') {
+    throw new Error(
+      `'${old.id}' holds for all projects, and a local memory cannot replace it: the other projects would lose it. ` +
+        'Nothing was stored. Leave out scope to correct it everywhere, or leave out supersedes to add an exception for this project.'
+    );
+  }
   db.prepare(`
     UPDATE ${old.schema}.memory
-    SET valid_until = CURRENT_TIMESTAMP,
+    SET valid_until = ${NOW_IN_MS},
         superseded_by = ?,
         is_active = 0,
         updated_at = CURRENT_TIMESTAMP
@@ -111,6 +158,7 @@ function markSuperseded(
       VALUES (?, ?, ?, 'supersedes', '{}', 0, CURRENT_TIMESTAMP)
     `).run(generateId(), newId, old.id);
   }
+  return old.id;
 }
 
 /**
@@ -121,12 +169,12 @@ function markSuperseded(
  * @returns A promise that resolves with an object containing a success flag and a stored record.
  */
 export async function executeMemoryStore(args: StoreArgs) {
-  const { text, metadata = {}, importance = 0.5, scope = 'local', profile, supersedes } = args;
+  const { text, metadata = {}, importance = 0.5, profile, supersedes } = args;
 
   if (!text || typeof text !== 'string') {
     throw new Error('Invalid input: "text" must be a non-empty string');
   }
-  if (scope !== 'local' && scope !== 'global') {
+  if (args.scope && args.scope !== 'local' && args.scope !== 'global') {
     throw new Error('Invalid input: "scope" must be "local" or "global"');
   }
 
@@ -139,16 +187,19 @@ export async function executeMemoryStore(args: StoreArgs) {
     throw new Error(`Invalid metadata schema: ${err.message}`);
   }
 
-  const [schema] = scopeToSchemas(scope);
   const cleanText = text.trim();
   const db = DatabaseManager.getInstance();
 
-  const superseded = supersedes ? DatabaseManager.findMemory(supersedes) : null;
-  if (supersedes && !superseded) {
+  const named = supersedes ? DatabaseManager.findMemory(supersedes) : null;
+  if (supersedes && !named) {
     throw new Error(
       `Cannot supersede '${supersedes}': no memory with this ID exists. Nothing was stored.`
     );
   }
+  // Everyone who knew the replaced fact has to learn the new one
+  const scope =
+    args.scope ?? (named && findCurrentVersion(named).schema === 'global' ? 'global' : 'local');
+  const [schema] = scopeToSchemas(scope);
 
   // Deduplicate exact content match within the same schema + profile (bypassed during consolidation)
   const isConsolidation = Boolean(normalizedMetadata.consolidated_from);
@@ -184,9 +235,6 @@ export async function executeMemoryStore(args: StoreArgs) {
       }
 
       const updatedImportance = Math.max(existing.importance, importance);
-      const replacesOther =
-        superseded !== null && (superseded.schema !== schema || superseded.id !== existing.id);
-
       db.prepare(`
         UPDATE ${schema}.memory
         SET last_accessed_at = CURRENT_TIMESTAMP,
@@ -198,11 +246,8 @@ export async function executeMemoryStore(args: StoreArgs) {
       `).run(updatedImportance, JSON.stringify(mergedMetadata), existing.rowid);
       DatabaseManager.syncFtsRow(schema, existing.rowid, cleanText, mergedMetadata, db);
 
-      if (replacesOther) {
-        markSuperseded(superseded, existing.id, schema);
-      }
-
-      return { id: existing.id, mergedMetadata, updatedImportance, replacesOther };
+      const supersededId = named && supersede(named, existing.id, schema);
+      return { id: existing.id, mergedMetadata, updatedImportance, supersededId };
     });
 
     // Looked up again under the lock: another server may delete the match in between
@@ -213,7 +258,7 @@ export async function executeMemoryStore(args: StoreArgs) {
       return {
         success: true,
         message: 'Memory updated (idempotent match found)',
-        superseded_id: updated.replacesOther && superseded ? superseded.id : null,
+        superseded_id: updated.supersededId,
         record: {
           id: updated.id,
           text: cleanText,
@@ -262,14 +307,10 @@ export async function executeMemoryStore(args: StoreArgs) {
     DatabaseManager.deleteLegacyVector(schema, info.lastInsertRowid);
     if (embedding) saveVector(db, schema, { id, text: cleanText }, embedding);
 
-    if (superseded) {
-      markSuperseded(superseded, id, schema);
-    }
-
-    return id;
+    return named && supersede(named, id, schema);
   });
 
-  storeTx.immediate();
+  const supersededId = storeTx.immediate();
 
   return {
     success: true,
@@ -277,7 +318,7 @@ export async function executeMemoryStore(args: StoreArgs) {
       ? 'Memory stored successfully'
       : 'Memory stored successfully (lexical FTS5 mode; embeddings offline)',
     indexed_vectors: Boolean(embedding),
-    superseded_id: superseded?.id ?? null,
+    superseded_id: supersededId,
     record: {
       id: id,
       text: cleanText,

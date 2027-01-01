@@ -15,7 +15,13 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
  *   --offline       Skip `git fetch` / `origin/main` behind-check.
  */
 
-const REQUIRED_PACK_FILES = ['dist/index.js', 'package.json', 'README.md', 'LICENSE'];
+const REQUIRED_PACK_FILES = [
+  'dist/index.js',
+  'ui/dist/index.html',
+  'package.json',
+  'README.md',
+  'LICENSE',
+];
 
 /** In-memory databases and no embedder, so a smoke test never touches real memories. */
 const SMOKE_ENV = {
@@ -386,5 +392,13 @@ if (isExecutedDirectly()) {
   console.log(`[PASS] server-smoke (${serverSmoke.output})`);
 
   console.log('[OK] release:check passed.');
-  console.log('Next: npm version <x.y.z> && ALLOW_MAIN_PUSH=1 git push origin main --follow-tags');
+  // The rules of `main` refuse a direct push. A tag pushed with it would still publish the package.
+  console.log(
+    [
+      'Next, because main only takes pull requests:',
+      '  1. On a new branch: npm version <x.y.z> --no-git-tag-version',
+      '  2. Commit that as "chore: release v<x.y.z>" and merge its pull request',
+      '  3. On the updated main: git tag -a v<x.y.z> -m v<x.y.z> && git push origin v<x.y.z>',
+    ].join('\n')
+  );
 }

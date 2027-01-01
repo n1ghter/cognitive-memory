@@ -1,5 +1,7 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -92,6 +94,21 @@ describe('CLI Scripts', () => {
       expect(claudeSettings.hooks.Stop[0].hooks[0].command).toContain('hook Stop');
     });
 
+    it('writes Claude Code hooks that wait neither for the network nor after every answer', () => {
+      const old = 'npx -y @cemised/cognitive-memory hook Stop';
+      const own = { type: 'command', command: './lint.sh' };
+      const settings = { hooks: { Stop: [{ hooks: [own, { type: 'command', command: old }] }] } };
+      const { hooks } = JSON.parse(mergeClaudeSettingsHooks(JSON.stringify(settings)));
+
+      const command = 'npx -y --prefer-offline @cemised/cognitive-memory hook';
+      expect(hooks.Stop).toEqual([
+        { hooks: [own, { type: 'command', command: `${command} Stop`, async: true }] },
+      ]);
+      expect(hooks.SessionStart).toEqual([
+        { hooks: [{ type: 'command', command: `${command} SessionStart` }] },
+      ]);
+    });
+
     it('is 100% deterministic and idempotent (running twice produces byte-identical files)', async () => {
       await runInit({ cwd: tmpDir });
 
@@ -139,6 +156,28 @@ describe('CLI Scripts', () => {
       expect(mergeAntigravityHooksJson(merged, { commandPrefix: 'node /app/dist/index.js' })).toBe(
         merged
       );
+    });
+
+    it('starts a local build in Antigravity hooks only if it is this package', async () => {
+      fs.mkdirSync(path.join(tmpDir, 'dist'));
+      fs.writeFileSync(path.join(tmpDir, 'dist', 'index.js'), '');
+      const readHook = () =>
+        JSON.parse(fs.readFileSync(path.join(tmpDir, '.agents', 'hooks.json'), 'utf-8'))[
+          'cognitive-memory'
+        ];
+
+      fs.writeFileSync(path.join(tmpDir, 'package.json'), '{ "name": "my-app" }');
+      await runInit({ cwd: tmpDir });
+      expect(readHook().enabled).toBe(false);
+      expect(readHook().Stop[0].command).toBe('cognitive-memory hook Stop --client antigravity');
+
+      fs.writeFileSync(
+        path.join(tmpDir, 'package.json'),
+        '{ "name": "@cemised/cognitive-memory" }'
+      );
+      await runInit({ cwd: tmpDir });
+      expect(readHook().enabled).toBe(true);
+      expect(readHook().Stop[0].command).toContain('node ../dist/index.js hook Stop');
     });
 
     it('replaces legacy verbose AGENTS.md checklists and managed blocks while preserving user content', () => {
@@ -274,6 +313,135 @@ describe('CLI Scripts', () => {
     });
   });
 
+  const distIndex = path.resolve(import.meta.dirname, '..', 'dist', 'index.js');
+  const hasDist = process.env.REQUIRE_DIST_E2E === '1' || fs.existsSync(distIndex);
+  describe.runIf(hasDist)('the compiled program', () => {
+    /** Starts the compiled program in an empty folder. */
+    function start(args: string[], env: Record<string, string>) {
+      return spawn(process.execPath, [distIndex, ...args], {
+        cwd: tmpDir,
+        timeout: 20_000,
+        env: {
+          ...process.env,
+          MEMORY_DB_PATH: ':memory:',
+          MEMORY_GLOBAL_DB_PATH: ':memory:',
+          ...env,
+        },
+      });
+    }
+
+    /** Runs the compiled program until it ends by itself. */
+    async function run(args: string[], port = '') {
+      const proc = start(args, { PORT: port });
+      let output = '';
+      for (const stream of [proc.stdout, proc.stderr]) {
+        stream.on('data', (chunk) => {
+          output += chunk;
+        });
+      }
+      const [code] = await once(proc, 'close');
+      return { output, code };
+    }
+
+    it.each([['--help'], ['init', '--help']])(
+      '%s %s shows the commands and does nothing',
+      async (...args) => {
+        const { output, code } = await run(args);
+        expect(output).toMatch(/^Usage: .*\n {2}restore /s);
+        expect(code).toBe(0);
+        expect(fs.readdirSync(tmpDir)).toEqual([]);
+      }
+    );
+
+    it('--version shows the version', async () => {
+      const root = path.resolve(import.meta.dirname, '..');
+      const { version } = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf-8'));
+      expect(await run(['--version'])).toEqual({ output: `${version}\n`, code: 0 });
+    });
+
+    it.each([
+      ['dashboard --port', (port: string) => ['dashboard', '--port', port]],
+      ['dashboard --port=', (port: string) => ['dashboard', `--port=${port}`]],
+      ['HTTP daemon', () => ['--http']],
+    ])('%s says so and fails when the port is taken', async (_name, args) => {
+      const blocker = net.createServer().listen(0, '127.0.0.1');
+      await once(blocker, 'listening');
+      const port = String((blocker.address() as net.AddressInfo).port);
+
+      const { output, code } = await run(args(port), port);
+      blocker.close();
+      expect(output).toContain('EADDRINUSE');
+      expect(output).not.toMatch(/listening on|running at/);
+      expect(code).toBe(1);
+    });
+
+    it('ends with its client, also if it has to write to the log after that', async () => {
+      const server = start([], { NODE_ENV: '', OLLAMA_URL: 'http://127.0.0.1:9' });
+      server.stderr.destroy();
+      server.stdout.resume();
+      const messages = [
+        {
+          method: 'initialize',
+          params: {
+            protocolVersion: '2025-06-18',
+            capabilities: {},
+            clientInfo: { name: 'test', version: '1' },
+          },
+        },
+        // Without Ollama, each of them writes a warning
+        ...['One', 'Two', 'Three'].map((text) => ({
+          method: 'tools/call',
+          params: { name: 'memory_store', arguments: { text } },
+        })),
+      ];
+      server.stdin.end(
+        messages.map((m, id) => `${JSON.stringify({ jsonrpc: '2.0', id, ...m })}\n`).join('')
+      );
+      const [code] = await once(server, 'close');
+      expect(code).toBe(0);
+    });
+
+    it('restore lists hidden memories and says when an id is wrong', async () => {
+      const list = await run(['restore']);
+      const databases = [process.env.MEMORY_DB_PATH, process.env.MEMORY_GLOBAL_DB_PATH];
+      expect(JSON.parse(list.output)).toEqual({ databases, restored: [], hidden: [] });
+      expect(list.code).toBe(0);
+      const wrong = await run(['restore', 'missing']);
+      expect(wrong.output).toMatch(/^Restore failed: 'missing' .*\n$/);
+      expect(wrong.code).toBe(1);
+    });
+
+    it('explains in one line that the port is not a number', async () => {
+      const { output, code } = await run(['dashboard', '--port', 'abc']);
+      expect(output).toMatch(/^The dashboard could not start: .*port.*\n$/m);
+      expect(output).not.toContain('    at ');
+      expect(code).toBe(1);
+    });
+  });
+
+  it('ships the dashboard page in the npm package', () => {
+    // The UI may not be built yet, so pack a stand-in with the real packaging rules
+    const root = path.resolve(import.meta.dirname, '..');
+    for (const file of ['.gitignore', 'ui/.gitignore']) {
+      fs.mkdirSync(path.dirname(path.join(tmpDir, file)), { recursive: true });
+      fs.copyFileSync(path.join(root, file), path.join(tmpDir, file));
+    }
+    // npm 10 runs the script `prepare` although it is told to ignore scripts
+    const { scripts, ...manifest } = JSON.parse(
+      fs.readFileSync(path.join(root, 'package.json'), 'utf-8')
+    );
+    fs.writeFileSync(path.join(tmpDir, 'package.json'), JSON.stringify(manifest));
+    fs.mkdirSync(path.join(tmpDir, 'ui', 'dist'));
+    fs.writeFileSync(path.join(tmpDir, 'ui', 'dist', 'index.html'), '');
+
+    const { stdout } = spawnSync('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], {
+      cwd: tmpDir,
+      encoding: 'utf-8',
+      shell: process.platform === 'win32',
+    });
+    expect(stdout).toContain('ui/dist/index.html');
+  });
+
   describe('setup.ts (multi-IDE atomic patching including Codex & Cline #134)', () => {
     it('injects MCP configuration atomically into Claude, Codex, and Cline configs in isolated temp home', async () => {
       const fakeHome = path.join(tmpDir, 'home');
@@ -344,6 +512,129 @@ describe('CLI Scripts', () => {
         expect.arrayContaining(['Claude Code', 'Codex', 'Cline'])
       );
       expect(fs.readFileSync(codexPath, 'utf-8')).toBe(updatedCodex);
+    });
+
+    /** Runs setup on a Linux home that holds these files and returns a reader for its files. */
+    async function setupHome(files: Record<string, string | null>) {
+      const home = fs.mkdtempSync(path.join(tmpDir, 'home-'));
+      for (const [name, content] of Object.entries(files)) {
+        const file = path.join(home, name);
+        fs.mkdirSync(content === null ? file : path.dirname(file), { recursive: true });
+        if (content !== null) fs.writeFileSync(file, content);
+      }
+      const result = await runSetup({ homedir: home, platform: 'linux' });
+      const read = (name: string) => fs.readFileSync(path.join(home, name), 'utf-8');
+      return { home, result, read, readJson: (name: string) => JSON.parse(read(name)) };
+    }
+    const npxArgs = ['-y', '--prefer-offline', '@cemised/cognitive-memory'];
+
+    it('creates the config of an installed tool that has none yet, in the format of that tool', async () => {
+      const { result, read, readJson } = await setupHome({
+        '.codex': null,
+        '.config/opencode': null,
+        '.cline/data': null,
+        '.cursor': null,
+      });
+      expect(result.configured).toEqual(['Cursor', 'OpenCode', 'Codex', 'Cline CLI']);
+
+      const entry = { command: 'npx', args: npxArgs };
+      expect(readJson('.cursor/mcp.json').mcpServers).toEqual({ 'cognitive-memory': entry });
+      expect(readJson('.cline/data/settings/cline_mcp_settings.json').mcpServers).toEqual({
+        'cognitive-memory': entry,
+      });
+      // OpenCode does not start with an entry in the format of the others
+      expect(readJson('.config/opencode/opencode.json').mcp).toEqual({
+        'cognitive-memory': { type: 'local', command: ['npx', ...npxArgs] },
+      });
+      expect(read('.codex/config.toml')).toBe(
+        '[mcp_servers.cognitive-memory]\ncommand = "npx"\nargs = ["-y", "--prefer-offline", "@cemised/cognitive-memory"]\n'
+      );
+    });
+
+    it('updates the entries that version 2.0.0 wrote', async () => {
+      const old = { command: 'npx', args: ['-y', '@cemised/cognitive-memory'] };
+      const env = { MEMORY_DB_PATH: '/data/memory.sqlite' };
+      const { result, read, readJson } = await setupHome({
+        '.claude.json': JSON.stringify({ mcpServers: { 'cognitive-memory': { ...old, env } } }),
+        '.codex/config.toml':
+          'model = "gpt-5"\n\n[mcp_servers.cognitive-memory]\ncommand = "npx"\nargs = ["-y", "@cemised/cognitive-memory"]\n\n[tui]\n',
+        '.config/opencode/opencode.json': '{}',
+        '.opencode/opencode.json': JSON.stringify({ mcp: { 'cognitive-memory': { ...old, env } } }),
+      });
+      expect(result.configured).toEqual(['Claude Code', 'OpenCode', 'Codex']);
+      expect(readJson('.claude.json').mcpServers['cognitive-memory']).toEqual({
+        command: 'npx',
+        args: npxArgs,
+        env,
+      });
+      expect(read('.codex/config.toml')).toMatch(
+        /^model = "gpt-5"\n\n\[mcp_servers\.cognitive-memory\]\ncommand = "npx"\nargs = \["-y", "--prefer-offline", [^\n]+\n\n\[tui\]\n$/
+      );
+      expect(readJson('.opencode/opencode.json').mcp['cognitive-memory']).toEqual({
+        type: 'local',
+        command: ['npx', ...npxArgs],
+        environment: env,
+      });
+    });
+
+    it('updates such an entry in a config with Windows line ends as well', async () => {
+      const toml =
+        '[mcp_servers.cognitive-memory]\r\ncommand = "npx"\r\nargs = ["-y", "@cemised/cognitive-memory"]\r\n';
+      const { result, read } = await setupHome({ '.codex/config.toml': toml });
+      expect(result.configured).toEqual(['Codex']);
+      expect(read('.codex/config.toml')).toBe(toml.replace('"-y", ', '"-y", "--prefer-offline", '));
+    });
+
+    it('leaves an entry alone that the user wrote', async () => {
+      const own = { command: 'node', args: ['/work/dist/index.js'] };
+      const { result, read } = await setupHome({
+        '.claude.json': JSON.stringify({ mcpServers: { 'cognitive-memory': own } }),
+        '.codex/config.toml': '[mcp_servers."cognitive-memory"]\ncommand = "node"\n',
+      });
+      expect(result.configured).toEqual([]);
+      expect(result.alreadyConfigured).toEqual(['Claude Code', 'Codex']);
+      expect(read('.codex/config.toml')).toBe(
+        '[mcp_servers."cognitive-memory"]\ncommand = "node"\n'
+      );
+    });
+
+    it.each([
+      '[mcp_servers.\'cognitive-memory\']\ncommand = "node"\n',
+      '[mcp_servers]\ncognitive-memory = { command = "node" }\n',
+      'mcp_servers = { other = { command = "other" }, "cognitive-memory" = { command = "node" } }\n',
+      'mcp_servers.cognitive-memory.command = "node"\n',
+      '[ mcp_servers . "cognitive-memory" ]\ncommand = "node"\n',
+    ])(
+      'adds no second entry to a Codex config that has one in another notation: %s',
+      async (toml) => {
+        const { result, read } = await setupHome({ '.codex/config.toml': toml });
+        expect(result.alreadyConfigured).toEqual(['Codex']);
+        expect(read('.codex/config.toml')).toBe(toml);
+      }
+    );
+
+    it('takes no comment, path or other package for an entry of a Codex config', async () => {
+      const toml =
+        '# [mcp_servers.cognitive-memory]\n[mcp_servers.own]\ncommand = "/bin/cognitive-memory"\nargs = ["@me/cognitive-memory"]\n';
+      const { result, read } = await setupHome({ '.codex/config.toml': toml });
+      expect(result.configured).toEqual(['Codex']);
+      expect(read('.codex/config.toml')).toContain(`${toml}\n[mcp_servers.cognitive-memory]\n`);
+    });
+
+    it('adds the server to the group of an OpenCode 2 config', async () => {
+      const other = { type: 'local', command: ['other'] };
+      const { readJson } = await setupHome({
+        '.config/opencode/opencode.jsonc': JSON.stringify({ mcp: { servers: { other } } }),
+      });
+      expect(readJson('.config/opencode/opencode.jsonc').mcp).toEqual({
+        servers: { other, 'cognitive-memory': { type: 'local', command: ['npx', ...npxArgs] } },
+      });
+    });
+
+    it('goes on with the other tools when a config cannot be read', async () => {
+      const { home, result } = await setupHome({ '.claude.json': null, '.codex': null });
+      expect(result.errors).toEqual([expect.stringContaining(path.join(home, '.claude.json'))]);
+      expect(result.configured).toEqual(['Codex']);
     });
 
     it('handles invalid JSON config gracefully without crashing', async () => {
@@ -433,9 +724,11 @@ describe('CLI Scripts', () => {
         const { answer, stderr } = startServer(root, tmpDir);
 
         expect(answer?.result?.serverInfo?.name, stderr).toBe('cognitive-memory');
-        expect(fs.readdirSync(path.join(tmpDir, '.cognitive-memory'))).toEqual(
+        const files = path.join(tmpDir, '.cognitive-memory');
+        expect(fs.readdirSync(files)).toEqual(
           expect.arrayContaining(['global-memory.sqlite', 'memory.sqlite'])
         );
+        expect(stderr).toContain(`memories are in ${path.join(files, 'memory.sqlite')}`);
       }
     );
 

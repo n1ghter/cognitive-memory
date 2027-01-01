@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DatabaseManager } from '../src/db.js';
+import { readListedRelations } from '../src/note_relations.js';
 import { executeMemoryClearAll } from '../src/tools/clear.js';
 import { executeMemoryDelete } from '../src/tools/delete.js';
 import { executeMemoryExport } from '../src/tools/export.js';
@@ -107,6 +108,55 @@ describe('Relations in notes', () => {
       expect(relations()).toEqual(['only_here']);
     });
 
+    // `prettier --write .` also formats the notes of a project, and editors can do it when they save
+    it.each([
+      [
+        'Prettier',
+        (content: string) =>
+          content.replace('## Graph Relations', '$&\n').replace(/^\*(No direct .*)\*$/m, '_$1_'),
+      ],
+      ['Prettier 2 with four spaces', (content: string) => content.replace(/^- /gm, '-   ')],
+      [
+        'Prettier with short lines',
+        (content: string) =>
+          content.replace(/ (\[\[.*)/g, (_, link) => `\n  ${link.replace(/ /g, '\n  ')}`),
+      ],
+      [
+        'a linter that prefers other marks',
+        (content: string) =>
+          content
+            .replace(/^- /gm, '* ')
+            .replace(/\*\*(\w+)\*\*/g, '__$1__')
+            .replace('Graph Relations', 'Graph relations')
+            .replace(' Memory [', ' memory ['),
+      ],
+    ])('reads notes as before after %s', async (_formatter, format) => {
+      const alone = await store('Gamma stands alone');
+      await executeMemoryExport({ vaultPath: vault });
+      fs.renameSync(note(`Memory_${b}`), note('My VPN for Beta'));
+      await relate('depends_on');
+      await executeMemorySync({ vaultPath: vault });
+      const memories = () =>
+        db().prepare('SELECT id, text, metadata, is_active FROM memory ORDER BY id').all();
+      const before = memories();
+
+      const linked = read(note(`Memory_${a}`));
+      for (const name of [`Memory_${a}`, 'My VPN for Beta', `Memory_${alone}`]) {
+        edit(note(name), format);
+      }
+      expect(read(note(`Memory_${a}`))).not.toBe(linked);
+      await readNotes();
+      expect(memories()).toEqual(before);
+      expect(relations()).toEqual(['depends_on']);
+    });
+
+    it('takes a bold line that is no relation for a part of the text', async () => {
+      await executeMemoryExport({ vaultPath: vault });
+      edit(note(`Memory_${a}`), addLine('- **Important:** ask Ann first'));
+      await readNotes();
+      expect(text(a)).toBe('Alpha is deployed by hand\n\n- **Important:** ask Ann first');
+    });
+
     it('follows a note that was renamed in Obsidian', async () => {
       await relate('kept');
       await relate('removed');
@@ -203,6 +253,22 @@ describe('Relations in notes', () => {
     await executeMemorySync({ vaultPath: vault });
     expect(relations()).toEqual(['links_to']);
     expect(read(note(`Memory_${a}`))).toContain('**links_to**');
+  });
+
+  it('recognizes the notes of a folder that Windows programs spell in different ways', async () => {
+    await relate('links_to');
+    await executeMemoryExport({ vaultPath: vault });
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform') as PropertyDescriptor;
+    Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
+    try {
+      // VS Code starts servers in c:\..., a terminal in C:\...
+      const listed = readListedRelations(db(), vault.toUpperCase());
+      expect([...listed.keys()].sort()).toEqual(
+        [a, b].map((id) => path.join(vault.toUpperCase(), `Memory_${id}.md`)).sort()
+      );
+    } finally {
+      Object.defineProperty(process, 'platform', platform);
+    }
   });
 
   it('keeps a relation to a renamed note that cannot be read right now', async () => {

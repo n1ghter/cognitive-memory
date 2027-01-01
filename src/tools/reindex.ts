@@ -1,13 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { EmbeddingCache } from '../cache.js';
-import { DatabaseManager, normalizeRecordId } from '../db.js';
+import { DatabaseManager, getDefaultVaultPath, normalizeRecordId } from '../db.js';
 import { applyNoteRelations, readListedRelations } from '../note_relations.js';
-import { projectDir } from '../paths.js';
 import { getEmbeddingProvider } from '../retrieval.js';
 import { parseDbTimestampMs } from './export.js';
 import {
   applyPreparedImportBatch,
+  keepOtherNotes,
   listVaultNotes,
   MTIME_TOLERANCE_MS,
   prepareReindexImport,
@@ -35,9 +35,7 @@ export async function executeMemoryReindex(args: ReindexArgs = {}): Promise<{
   errors: string[];
   warning?: string;
 }> {
-  const vaultDir = args.vaultPath
-    ? path.resolve(args.vaultPath)
-    : path.join(projectDir(), 'memories_export');
+  const vaultDir = args.vaultPath ? path.resolve(args.vaultPath) : getDefaultVaultPath();
 
   if (!fs.existsSync(vaultDir)) {
     throw new Error(`Markdown vault directory does not exist: ${vaultDir}`);
@@ -45,8 +43,10 @@ export async function executeMemoryReindex(args: ReindexArgs = {}): Promise<{
 
   const db = DatabaseManager.getInstance();
   const before = contentSnapshot(db);
-  const listedBefore = readListedRelations(db);
-  const onDisk = listVaultNotes(vaultDir);
+  const listedBefore = readListedRelations(db, vaultDir);
+  const onDisk = new Map(
+    listVaultNotes(vaultDir, 'all', listedBefore).map((note) => [note.memoryId, note])
+  );
 
   // Everything without a note in the vault is lost in the rebuild, so check before touching the DB
   const active = db
@@ -69,7 +69,7 @@ export async function executeMemoryReindex(args: ReindexArgs = {}): Promise<{
     .prepare(
       `SELECT id, is_active, updated_at,
               is_active = 0 AND (valid_until IS NOT NULL OR superseded_by IS NOT NULL) AS replaced,
-              COALESCE(json_extract(metadata, '$.is_external'), 0) AS external
+              is_active = 0 AND importance = 0 AS devalued
        FROM main.memory`
     )
     .all() as {
@@ -77,7 +77,7 @@ export async function executeMemoryReindex(args: ReindexArgs = {}): Promise<{
     is_active: number;
     updated_at: string | null;
     replaced: number;
-    external: number;
+    devalued: number;
   }[];
   // A note written before its memory changed would bring back the old metadata
   const outdated = rows.filter(
@@ -95,12 +95,13 @@ export async function executeMemoryReindex(args: ReindexArgs = {}): Promise<{
   // Notes carry ids without their prefix; without this map every id would change
   const originalIds = new Map(rows.map(({ id }) => [normalizeRecordId(id), id]));
   // Replaced memories stay as they are here: export writes no note for them, and an older note still
-  // shows them as active. Only an edit made since then, or `force`, brings them back.
+  // shows them as active. So do those that version 2.0.0 deleted, which left no other sign than an
+  // importance of 0. Only an edit made since then, or `force`, brings them back.
   const history = new Set(
     rows
-      .filter(({ id, replaced }) => {
+      .filter(({ id, replaced, devalued }) => {
         const isBackByEdit = hasActiveNote(id) && (args.force || onDisk.get(id)?.hasNewEdit);
-        return replaced && !isBackByEdit;
+        return (replaced || devalued) && !isBackByEdit;
       })
       .map(({ id }) => id)
   );
@@ -116,6 +117,10 @@ export async function executeMemoryReindex(args: ReindexArgs = {}): Promise<{
   const embedded = new Set(batch.map((item) => item.fullId));
   refuseToLose((id) => embedded.has(id));
 
+  // The last note of a memory counts
+  const chosen = new Map(batch.map((note) => [note.fullId, note]));
+  const errors = [...chosen.values()].flatMap((note) => keepOtherNotes(vaultDir, note, batch));
+
   // 2. Replace everything in one transaction
   let applied = { imported: 0, vectorCount: 0 };
   const swapTx = db.transaction(() => {
@@ -129,10 +134,9 @@ export async function executeMemoryReindex(args: ReindexArgs = {}): Promise<{
       .all() as { id: string; accessed_count: number; last_accessed_at: string }[];
 
     db.prepare('DELETE FROM main.edges').run();
-    const remove = db.prepare('DELETE FROM main.memory WHERE id = ?');
-    for (const { id, external } of rows) {
-      if (!history.has(id) && !external) remove.run(id);
-    }
+    // The others have no note, or an outdated one, so this is the only place that still holds them.
+    // Not all were switched off on purpose: version 2.0.0 let memories fade (see `runRestore`).
+    db.prepare('DELETE FROM main.memory WHERE is_active = 1 AND valid_until IS NULL').run();
     db.prepare('DELETE FROM main.embedding_cache').run();
     DatabaseManager.clearLegacyVectors('main');
 
@@ -175,7 +179,7 @@ export async function executeMemoryReindex(args: ReindexArgs = {}): Promise<{
     vault_path: vaultDir,
     indexed_memories: applied.imported,
     indexed_vectors: applied.vectorCount,
-    errors: [],
+    errors,
     ...(getEmbeddingProvider() !== 'none' && withoutVector > 0
       ? {
           warning: `${withoutVector} of ${applied.imported} memories were indexed without a vector because the embedding model did not answer. Only lexical search finds them until the model answers again.`,

@@ -1,5 +1,12 @@
 import { EmbeddingCache } from '../cache.js';
-import { DatabaseManager, type MemoryScope, scopeToSchemas, type VectorSchema } from '../db.js';
+import {
+  DatabaseManager,
+  IS_HIDDEN,
+  isHiddenByItself,
+  type MemoryScope,
+  scopeToSchemas,
+  type VectorSchema,
+} from '../db.js';
 import {
   buildFtsQuery,
   canOverruleWords,
@@ -446,6 +453,11 @@ export async function executeMemorySearch(args: SearchArgs) {
       const edgeRows = db
         .prepare(`
           WITH RECURSIVE
+            links AS (
+              SELECT * FROM ${schema}.edges WHERE NOT EXISTS (
+                SELECT 1 FROM ${schema}.memory WHERE id IN (source_id, target_id) AND ${IS_HIDDEN}
+              )
+            ),
             seeds(node_id, depth) AS (
               SELECT id, 0 FROM ${schema}.memory WHERE id IN (${placeholders})
               UNION
@@ -453,7 +465,7 @@ export async function executeMemorySearch(args: SearchArgs) {
                 CASE WHEN e.source_id = s.node_id THEN e.target_id ELSE e.source_id END,
                 s.depth + 1
               FROM seeds s
-              JOIN ${schema}.edges e
+              JOIN links e
                 ON e.source_id = s.node_id OR e.target_id = s.node_id
               WHERE s.depth < ?
             )
@@ -464,7 +476,7 @@ export async function executeMemorySearch(args: SearchArgs) {
             COALESCE(e.is_external, 0) AS is_external,
             MIN(s.depth) + 1 AS hop
           FROM seeds s
-          JOIN ${schema}.edges e
+          JOIN links e
             ON e.source_id = s.node_id OR e.target_id = s.node_id
           WHERE s.depth < ?
           GROUP BY e.source_id, e.target_id, e.relation_type, e.is_external
@@ -522,6 +534,21 @@ export async function executeMemorySearch(args: SearchArgs) {
       edges: [...edgeMap.values()],
       neighbors: [...neighborMap.values()],
     };
+  }
+
+  if (ranked.length === 0) {
+    // `npx` updates version 2.0.0 by itself, so its users may learn here that it hid their memories
+    const hidden = schemas.flatMap((schema) => {
+      const count = db
+        .prepare(`SELECT COUNT(*) FROM ${schema}.memory WHERE ${isHiddenByItself(schema)}`)
+        .pluck()
+        .get() as number;
+      return count > 0 ? [`${count} in ${DatabaseManager.fileOf(schema)}`] : [];
+    });
+    if (hidden.length > 0) {
+      const hint = `Memories that are switched off although no deletion was recorded: ${hidden.join(', ')}. \`npx -y @cemised/cognitive-memory restore\`, run in the project folder, lists them.`;
+      warning = warning ? `${warning} ${hint}` : hint;
+    }
   }
 
   return {

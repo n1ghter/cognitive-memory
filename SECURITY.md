@@ -2,12 +2,12 @@
 
 ## Supported Versions
 
-Security fixes and dependency updates are actively provided for the current major release line:
+Security fixes are published only as a new release:
 
-| Version | Supported          |
-| ------- | ------------------ |
-| 2.0.x   | :white_check_mark: |
-| < 2.0.0 | :x:                |
+| Version        | Supported          |
+| -------------- | ------------------ |
+| Latest release | :white_check_mark: |
+| Older releases | :x:                |
 
 ## Security Architecture Defaults
 
@@ -18,6 +18,7 @@ Security fixes and dependency updates are actively provided for the current majo
   - Binds exclusively to loopback (`127.0.0.1`) by default.
   - Restricts CORS to localhost origins unless explicitly overridden via `MCP_CORS_ORIGIN`.
   - Refuses to bind to non-loopback hosts (e.g., `0.0.0.0`) unless `MCP_AUTH_TOKEN` is configured, enforcing timing-safe Bearer token validation on every request.
+- **Dashboard (`dashboard`):** Binds to `127.0.0.1`, sends no CORS headers and rejects requests with a foreign `Host` header.
 - **Zero-telemetry / offline operation:** Core retrieval (`SQLite FTS5` BM25) and Markdown reindexing make zero outbound network calls.
 
 ## Reporting a Vulnerability

@@ -8,17 +8,15 @@ Our focus is building a **vendor-neutral, cross-tool, Markdown-first, zero-Ollam
 
 ---
 
-## ✅ v1.6.0 — Stabilization, Security & Harness Foundation
+## ✅ v2.0.0 — Zero-Ollama Hybrid Engine & Markdown-First Storage
+
+### Stabilization, Security & Harness Foundation (planned as v1.6.0)
 
 - [x] Federated `local` / `global` / `all` memory scope with model-sized global vector tables (`#119`)
 - [x] Isolated `:memory:` global DB in test suite (zero pollution of `~/.cognitive-memory`) (`#119`)
 - [x] Engine hardening: Ollama timeouts, O(1) bounded LRU cache, single-pass CTE cosine search, exact content deduplication, zero-copy `ref` pointers, external URI relations, 3-tier memory profiles (`#121`, co-authored with `@include9it`)
 - [x] Hardened SSE transport (loopback default, localhost CORS, timing-safe Bearer auth for remote bind) (`#121`)
 - [x] Full-stack CI (`ci.yml`), tag-verified `release.yml`, unified `pnpm verify` harness, zero root security alerts (`#122`)
-
----
-
-## ✅ v2.0.0 — Zero-Ollama Hybrid Engine & Markdown-First Storage
 
 ### Milestone 2.0a: Zero-Dependency Hybrid Retrieval (`FTS5` + Optional Dense RRF)
 
@@ -36,7 +34,9 @@ Our focus is building a **vendor-neutral, cross-tool, Markdown-first, zero-Ollam
 
 ---
 
-## ✅ v2.1.0 — Cross-Tool Portability, Deterministic Engine Boost & Hooks
+## 🚧 v2.1.0 — Cross-Tool Portability, Deterministic Engine Boost & Hooks
+
+On `main`, not released yet.
 
 - [x] **Deterministic Eval Baseline Gate (`evals/baseline.json`):** Enforce committed offline baseline floors in CI plus Track D round-trip/grounding invariants and Track E dogfooding workflow (`#140`, `#152`).
 - [x] **Deterministic Retrieval & Auto-Dream Boost:** Upgraded SQLite FTS5 to `porter unicode61`, code-aware tokenization & weighted `metadata` column (`#149`), calibrated IDF-weighted Default-Threshold Recall (`60.4% → 75.0%` at `100%` Negative Abstention, `#148`), and raised zero-LLM Auto-Dream dedup recall (`75% → 100%` at `100%` precision, `#150`) (`#153`).
@@ -45,6 +45,8 @@ Our focus is building a **vendor-neutral, cross-tool, Markdown-first, zero-Ollam
 - [x] **Streamable HTTP Local Daemon:** Upgraded HTTP mode to MCP Streamable HTTP (`StreamableHTTPServerTransport` at `/mcp`, `/health`, graceful shutdown, backwards-compatible `/sse`) with loopback-first security defaults so multiple local IDEs share one warm daemon cleanly (`#135`).
 - [x] **Zero Security Alerts:** Resolved the final moderate Dependabot advisory in frozen `ui/` (`#144`, `#147`).
 - [x] **Search in Any Language & Relevance Over Background:** Word forms without per-language code, one relevance score instead of RRF and a fixed similarity threshold, and evals in six languages over recorded embeddings ([ADR 0006](docs/adr/0006-relevance-over-background-and-any-language.md), `#171`).
+- [x] **Data Safety:** Memories no longer disappear with age, notes and database are compared with what they were at the last sync, several servers can share a vault, and an interrupted reindex, sync or upgrade loses nothing (`#170`).
+- [x] **Safe Change of the Embedding Model:** Vectors carry the name of their model and are renewed in the background (`#175`).
 
 ---
 

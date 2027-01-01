@@ -15,6 +15,7 @@
       - any-glob-to-any-file:
           - "src/db.ts"
           - "src/note_relations.ts"
+          - "src/git_exclude.ts"
           - "src/paths.ts"
           - "src/vectors.ts"
           - "src/tools/sync.ts"

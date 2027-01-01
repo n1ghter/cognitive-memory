@@ -1018,23 +1018,45 @@ export function hasFactConflict(a: string, b: string): boolean {
  * and differing proper entities).
  */
 export function areLexicallyDuplicate(a: string, b: string, threshold: number = 0.6): boolean {
-  const cleanA = a.trim();
-  const cleanB = b.trim();
-  if (!cleanA || !cleanB) return false;
-  if (cleanA.toLowerCase() === cleanB.toLowerCase()) return true;
+  return createDuplicateFinder([a, b], threshold)(0).has(1);
+}
 
-  if (hasFactConflict(cleanA, cleanB)) return false;
-
-  const normA = normalizeForDedup(cleanA);
-  const normB = normalizeForDedup(cleanB);
-  const tokensA = tokenizeForDedup(normA);
-  const tokensB = tokenizeForDedup(normB);
-
-  if (tokensA.size === 0 || tokensB.size === 0) return false;
-  let intersection = 0;
-  for (const t of tokensA) {
-    if (tokensB.has(t)) intersection++;
+/**
+ * Prepares a search for near-duplicates among many texts (see areLexicallyDuplicate). An index tells
+ * how many words two texts share: comparing thousands of texts pair by pair takes minutes.
+ *
+ * @returns A function that lists the near-duplicates of a text which come after it, by position.
+ */
+export function createDuplicateFinder(
+  texts: string[],
+  threshold: number = 0.6
+): (index: number) => Set<number> {
+  const clean = texts.map((text) => text.trim());
+  const lowerCase = clean.map((text) => text.toLowerCase());
+  const words = clean.map((text) => tokenizeForDedup(normalizeForDedup(text)));
+  const usedBy = new Map<string, number[]>();
+  for (const [i, own] of words.entries()) {
+    for (const word of own) {
+      const users = usedBy.get(word);
+      if (users) users.push(i);
+      else usedBy.set(word, [i]);
+    }
   }
-  const union = tokensA.size + tokensB.size - intersection;
-  return union > 0 && intersection / union >= threshold;
+
+  return (i) => {
+    const shared = new Uint32Array(texts.length);
+    for (const word of words[i]) {
+      for (const j of usedBy.get(word) ?? []) shared[j]++;
+    }
+    const found = new Set<number>();
+    if (!clean[i]) return found;
+    for (let j = i + 1; j < texts.length; j++) {
+      const all = words[i].size + words[j].size - shared[j];
+      const isAlike = shared[j] > 0 && shared[j] / all >= threshold;
+      if (lowerCase[i] === lowerCase[j] || (isAlike && !hasFactConflict(clean[i], clean[j]))) {
+        found.add(j);
+      }
+    }
+    return found;
+  };
 }

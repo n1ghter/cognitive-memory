@@ -31,6 +31,19 @@ vi.mock('../src/ollama.js', () => ({
   },
 }));
 
+/** Some systems have no sqlite-vec. */
+const extension = vi.hoisted(() => ({ missing: false }));
+
+vi.mock('sqlite-vec', async (importOriginal) => {
+  const real = await importOriginal<typeof import('sqlite-vec')>();
+  return {
+    load: (database: Parameters<typeof real.load>[0]) => {
+      if (extension.missing) throw new Error('Unsupported platform for sqlite-vec');
+      real.load(database);
+    },
+  };
+});
+
 let dir: string;
 let DatabaseManager: typeof import('../src/db.js')['DatabaseManager'];
 let tools: {
@@ -267,6 +280,61 @@ describe('Vectors and their model', () => {
     expect(await suggested()).toBe(0);
     await vectors.fillMissingVectors(['main']);
     expect(await suggested()).toBe(1);
+  });
+
+  describe('on a system without sqlite-vec, such as Windows on ARM or Alpine Linux', () => {
+    afterEach(() => {
+      extension.missing = false;
+    });
+
+    it('compares vectors as sqlite-vec does', async () => {
+      const pairs = [
+        [
+          [1, 0, 0],
+          [1, 0, 0],
+        ],
+        [
+          [1, 0, 0],
+          [-1, 0, 0],
+        ],
+        [
+          [0.5, -0.2, 0.8],
+          [0.1, 0.9, 0.3],
+        ],
+        [
+          [3, 4, 0],
+          [0.003, 0.0041, 0],
+        ],
+      ];
+      const distances = () =>
+        pairs.map(
+          ([a, b]) =>
+            db()
+              .prepare('SELECT vec_distance_cosine(?, ?)')
+              .pluck()
+              .get(vectors.toVector(a), vectors.toVector(b)) as number
+        );
+      const expected = distances();
+      extension.missing = true;
+      await start('model-a');
+      for (const [i, distance] of distances().entries()) {
+        expect(distance).toBeCloseTo(expected[i], 6);
+      }
+    });
+
+    it('works on a database that has the vector table of version 2.0.0', async () => {
+      db().exec('CREATE VIRTUAL TABLE main.vec_memory USING vec0(embedding float[32])');
+      extension.missing = true;
+      await start('model-a');
+      const found = await byMeaning('the harbour lamp is green');
+      expect(texts(found)).toEqual(['The harbour lamp is green']);
+
+      await tools.remove({ id: found.results[0].id, hard: true });
+      const vaultPath = path.join(dir, 'vault');
+      await tools.exportNotes({ vaultPath });
+      expect(await tools.reindex({ vaultPath })).toMatchObject({ success: true });
+      expect(texts(await byMeaning('our boat sleeps in winter'))).toHaveLength(1);
+    });
   });
 
   it('the seed script refuses real databases', () => {

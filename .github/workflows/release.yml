@@ -19,6 +19,13 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Verify tag is on main
+        run: |
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "The commit of $GITHUB_REF_NAME is not on main. Merge it first, then push the tag again."
+            exit 1
+          fi
+
       - name: Verify tag matches package.json version
         run: |
           TAG_VERSION="${GITHUB_REF_NAME#v}"
@@ -59,6 +66,7 @@ jobs:
             const entries = fs.readFileSync(0, "utf8").split(/\r?\n/).filter(Boolean);
             const required = [
               "package/dist/index.js",
+              "package/ui/dist/index.html",
               "package/package.json",
               "package/README.md",
               "package/LICENSE",

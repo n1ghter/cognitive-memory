@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { MemoryScope } from '../db.js';
+import { projectDirHere } from '../paths.js';
 import { computeContentSha256, computeRefSourceHash } from '../tools/obsidian_bridge.js';
 import { executeMemoryStore, type MemoryProfile, type PointerMetadata } from '../tools/store.js';
 
@@ -422,10 +423,12 @@ export async function runImportTool(options: ImportToolOptions): Promise<ImportT
   const scope = options.scope ?? 'local';
   const dryRun = Boolean(options.dryRun);
 
+  // `memory_check_refs` looks for the files from there
+  const baseDir = options.cwd ? cwd : projectDirHere();
   const candidates =
     options.source === 'claude-code'
-      ? parseClaudeCodeMemory(resolvedPath, { baseDir: cwd, profile: options.profile })
-      : parseCursorRules(resolvedPath, { baseDir: cwd, profile: options.profile });
+      ? parseClaudeCodeMemory(resolvedPath, { baseDir, profile: options.profile })
+      : parseCursorRules(resolvedPath, { baseDir, profile: options.profile });
 
   const entries: ImportToolResult['entries'] = [];
   let imported = 0;

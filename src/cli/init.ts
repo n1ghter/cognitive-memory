@@ -1,5 +1,8 @@
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { addIgnoreRules, databaseRules, findWorkTree, NOTES_GITIGNORE } from '../git_exclude.js';
+import { projectDir, projectDirHere } from '../paths.js';
 
 export type InitAgentTarget = 'antigravity' | 'claude' | 'cursor';
 
@@ -21,7 +24,10 @@ export interface InitResult {
 export const MANAGED_BLOCK_START = '<!-- cognitive-memory:start -->';
 export const MANAGED_BLOCK_END = '<!-- cognitive-memory:end -->';
 
-const CLAUDE_HOOK_COMMAND_PREFIX = 'npx -y @cemised/cognitive-memory hook';
+/** `--prefer-offline`: a hook must not wait for the network (see `setup`). */
+const CLAUDE_HOOK_COMMAND_PREFIX = 'npx -y --prefer-offline @cemised/cognitive-memory hook';
+/** Part of every command that this and earlier versions wrote. */
+const CLAUDE_HOOK_MARKER = '@cemised/cognitive-memory hook';
 const ANTIGRAVITY_HOOK_NAME = 'cognitive-memory';
 
 /**
@@ -71,6 +77,8 @@ alwaysApply: false
 interface ClaudeHookEntry {
   type: 'command';
   command: string;
+  /** Runs the hook in the background. */
+  async?: true;
 }
 
 interface ClaudeHookMatcherGroup {
@@ -78,10 +86,11 @@ interface ClaudeHookMatcherGroup {
   hooks: ClaudeHookEntry[];
 }
 
-const CLAUDE_HOOK_SPEC: Record<'SessionStart' | 'PreCompact' | 'Stop', string> = {
-  SessionStart: `${CLAUDE_HOOK_COMMAND_PREFIX} SessionStart`,
-  PreCompact: `${CLAUDE_HOOK_COMMAND_PREFIX} PreCompact`,
-  Stop: `${CLAUDE_HOOK_COMMAND_PREFIX} Stop`,
+const CLAUDE_HOOK_SPEC: Record<'SessionStart' | 'PreCompact' | 'Stop', ClaudeHookEntry> = {
+  SessionStart: { type: 'command', command: `${CLAUDE_HOOK_COMMAND_PREFIX} SessionStart` },
+  PreCompact: { type: 'command', command: `${CLAUDE_HOOK_COMMAND_PREFIX} PreCompact` },
+  // Runs after every answer, and nothing waits for the notes that it writes
+  Stop: { type: 'command', command: `${CLAUDE_HOOK_COMMAND_PREFIX} Stop`, async: true },
 };
 
 /**
@@ -127,7 +136,7 @@ export function mergeClaudeSettingsHooks(existingJsonText: string): string {
     settings.hooks = {};
   }
 
-  for (const [event, command] of Object.entries(CLAUDE_HOOK_SPEC)) {
+  for (const [event, hook] of Object.entries(CLAUDE_HOOK_SPEC)) {
     const currentGroups: ClaudeHookMatcherGroup[] = Array.isArray(settings.hooks[event])
       ? settings.hooks[event]
       : [];
@@ -136,7 +145,7 @@ export function mergeClaudeSettingsHooks(existingJsonText: string): string {
       (group) =>
         Array.isArray(group?.hooks) &&
         group.hooks.some(
-          (h) => typeof h?.command === 'string' && h.command.includes(CLAUDE_HOOK_COMMAND_PREFIX)
+          (h) => typeof h?.command === 'string' && h.command.includes(CLAUDE_HOOK_MARKER)
         )
     );
 
@@ -147,9 +156,7 @@ export function mergeClaudeSettingsHooks(existingJsonText: string): string {
         return {
           ...group,
           hooks: group.hooks.map((h) =>
-            typeof h?.command === 'string' && h.command.includes(CLAUDE_HOOK_COMMAND_PREFIX)
-              ? { type: 'command', command }
-              : h
+            typeof h?.command === 'string' && h.command.includes(CLAUDE_HOOK_MARKER) ? hook : h
           ),
         };
       });
@@ -157,13 +164,25 @@ export function mergeClaudeSettingsHooks(existingJsonText: string): string {
       settings.hooks[event] = [
         ...currentGroups,
         {
-          hooks: [{ type: 'command', command }],
+          hooks: [hook],
         },
       ];
     }
   }
 
   return `${JSON.stringify(settings, null, 2)}\n`;
+}
+
+/** Tells whether `dir` is a checkout of this package. Many projects have a `dist/index.js` of their own. */
+function isOwnCheckout(dir: string): boolean {
+  try {
+    const { name } = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf-8'));
+    return (
+      name === '@cemised/cognitive-memory' && fs.existsSync(path.join(dir, 'dist', 'index.js'))
+    );
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -180,8 +199,7 @@ export function resolveAntigravityHookCommand(
   if (explicitCommand?.trim()) {
     return { commandPrefix: explicitCommand.trim(), hasLocalBinary: true };
   }
-  const localDist = path.join(cwd, 'dist', 'index.js');
-  if (fs.existsSync(localDist)) {
+  if (isOwnCheckout(cwd)) {
     return { commandPrefix: 'node ../dist/index.js', hasLocalBinary: true };
   }
   return { commandPrefix: 'cognitive-memory', hasLocalBinary: false };
@@ -228,6 +246,16 @@ export function mergeAntigravityHooksJson(
   };
 
   return `${JSON.stringify(hooksDoc, null, 2)}\n`;
+}
+
+/** Tells whether git tracks files in `dir`. Assumes so if git cannot tell. */
+function hasTrackedFiles(dir: string): boolean {
+  const { status, stdout } = spawnSync('git', ['-C', dir, 'ls-files', '.'], {
+    // Windows looks for a program in the current folder first, and the project can hold one
+    cwd: path.dirname(process.execPath),
+    encoding: 'utf-8',
+  });
+  return status !== 0 || stdout !== '';
 }
 
 function escapeRegExp(str: string): string {
@@ -326,6 +354,28 @@ export async function runInit(options: InitOptions = {}): Promise<InitResult> {
   if (includeHooks && agents.has('cursor')) {
     const cursorRulePath = path.join(cwd, '.cursor', 'rules', 'cognitive-memory.mdc');
     writeIfChanged(cursorRulePath, CURSOR_RULE_TEMPLATE, result);
+  }
+
+  // 4. The project's memories stay private
+  if (findWorkTree(cwd)) {
+    // The server hides its database in this clone (see `excludeFromGit`), but only this file reaches
+    // the clones of others and `npm publish`
+    const gitignorePath = path.join(projectDirHere(cwd), '.gitignore');
+    try {
+      const changed = addIgnoreRules(gitignorePath, databaseRules('memory.sqlite'));
+      result[changed ? 'createdOrUpdated' : 'unchanged'].push(gitignorePath);
+    } catch (err: any) {
+      console.error(`Could not add memory.sqlite to .gitignore: ${err.message}`);
+    }
+
+    // Notes that an earlier version exported, unless the project shares them
+    for (const dir of new Set([cwd, projectDir(cwd)])) {
+      const notesDir = path.join(dir, 'memories_export');
+      const ignorePath = path.join(notesDir, '.gitignore');
+      if (fs.existsSync(notesDir) && !fs.existsSync(ignorePath) && !hasTrackedFiles(notesDir)) {
+        writeIfChanged(ignorePath, NOTES_GITIGNORE, result);
+      }
+    }
   }
 
   console.error(

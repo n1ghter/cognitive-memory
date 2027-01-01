@@ -1,4 +1,7 @@
-import { DatabaseManager } from '../db.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import { DatabaseManager, metadataField } from '../db.js';
+import { isInside } from '../paths.js';
 import { executeMemoryConsolidate } from '../tools/consolidate.js';
 import { executeMemoryExport } from '../tools/export.js';
 
@@ -7,7 +10,7 @@ export type HookClient = 'generic' | 'claude' | 'antigravity';
 
 export interface AntigravityHookInput {
   conversationId?: string;
-  workspacePaths?: string[];
+  workspacePaths?: string | string[];
   hookEventName?: string;
   cwd?: string;
   terminationReason?: string;
@@ -179,7 +182,7 @@ export function formatGlobalMemories(): string {
     .prepare(
       `SELECT text FROM global.memory
        WHERE is_active = 1 AND valid_until IS NULL
-         AND COALESCE(json_extract(metadata, '$.profile'), 'user') != 'working'
+         AND COALESCE(${metadataField('profile')}, 'user') != 'working'
        ORDER BY importance DESC, created_at DESC`
     )
     .pluck()
@@ -199,6 +202,19 @@ export function formatGlobalMemories(): string {
   const more = texts.length - lines.length;
   if (more > 0) lines.push(`${more} more: call memory_search with scope "global".`);
   return `Stored for every project (cognitive-memory):\n${lines.join('\n')}\n`;
+}
+
+/**
+ * Goes to the project that a hook of Antigravity belongs to. Relative commands run in the folder of
+ * `hooks.json`, which is `.agents`, and the input of the hook lists the open projects. How it writes
+ * their paths on Windows is not documented.
+ */
+export function enterWorkspace(input: AntigravityHookInput | null): void {
+  const start = process.cwd();
+  const projects = [input?.workspacePaths ?? []].flat().filter((dir) => fs.existsSync(dir));
+  const project = projects.find((dir) => isInside(start, dir)) ?? projects[0];
+  if (project) process.chdir(project);
+  else if (path.basename(start) === '.agents') process.chdir('..');
 }
 
 /**

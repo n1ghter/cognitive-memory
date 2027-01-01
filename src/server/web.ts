@@ -77,7 +77,14 @@ export function startWebServer(port: number = 3000) {
   });
   /* v8 ignore stop */
 
-  const server = app.listen(port, '127.0.0.1', () => {
+  const server = app.listen(port, '127.0.0.1', (error?: Error) => {
+    if (error) {
+      console.error(
+        `The dashboard could not start: ${error.message}. Use --port to choose another port.`
+      );
+      process.exitCode = 1;
+      return;
+    }
     const url = `http://localhost:${port}`;
     /* v8 ignore start */
     if (process.env.NODE_ENV !== 'test') {

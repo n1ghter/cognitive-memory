@@ -2,10 +2,11 @@ node_modules
 dist
 .env
 
-# SQLite local databases
+# Local databases and exported notes
 *.sqlite
 *.sqlite-shm
 *.sqlite-wal
+memories_export/
 
 # GitNexus indexes
 .gitnexus
