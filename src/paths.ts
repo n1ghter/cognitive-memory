@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { findMainCheckout } from './git_exclude.js';
+import { findMainCheckout, findWorkTree } from './git_exclude.js';
 
 /** The folder for files that belong to the user and not to a project. */
 export const HOME_DIR = path.join(os.homedir(), '.cognitive-memory');
@@ -33,6 +33,15 @@ export function projectDir(start: string = sessionDir(), homedir: string = os.ho
     // Without access to the files of git, the folder counts as the project
   }
   return start;
+}
+
+/**
+ * Returns the folder that stands for the project in the checkout of `start`: the same as `projectDir`,
+ * but in a linked worktree its own root.
+ */
+export function projectDirHere(start: string = sessionDir()): string {
+  const project = projectDir(start);
+  return isInside(start, project) ? project : (findWorkTree(start) ?? project);
 }
 
 /**
