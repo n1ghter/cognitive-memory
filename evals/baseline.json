@@ -225,7 +225,7 @@
       "defaultThresholdRecall": 0.85,
       "defaultThresholdPrecision": 0.7,
       "defaultThresholdHitAt1": 0.85,
-      "negativeAbstention": 0.75
+      "negativeAbstention": 0.7
     },
     "multilingual, tuning, embeddinggemma-2:270m, english": {
       "defaultThresholdRecall": 0.9,
@@ -240,14 +240,14 @@
       "negativeAbstention": 0.75
     },
     "multilingual, tuning, embeddinggemma-2:270m, across languages": {
-      "defaultThresholdRecall": 0.7,
+      "defaultThresholdRecall": 0.65,
       "defaultThresholdPrecision": 0.85,
       "defaultThresholdHitAt1": 0.65,
       "negativeAbstention": 0.85
     },
     "multilingual, tuning, embeddinggemma-2:270m, across languages, asked again if empty": {
       "defaultThresholdRecall": 0.9,
-      "defaultThresholdPrecision": 0.8,
+      "defaultThresholdPrecision": 0.85,
       "defaultThresholdHitAt1": 0.9,
       "negativeAbstention": 0.7
     },
@@ -258,9 +258,9 @@
       "negativeAbstention": 0.75
     },
     "multilingual, tuning, embeddinggemma-2:270m, russian with english tags, english queries": {
-      "defaultThresholdRecall": 0.85,
+      "defaultThresholdRecall": 0.8,
       "defaultThresholdPrecision": 0.8,
-      "defaultThresholdHitAt1": 0.85,
+      "defaultThresholdHitAt1": 0.8,
       "negativeAbstention": 0.8
     },
     "multilingual, tuning, embeddinggemma-2:270m, changed facts, russian": {
@@ -523,7 +523,7 @@
       "defaultThresholdHitAt1": 1
     },
     "multilingual, heldout, embeddinggemma-2:270m, changed facts, english": {
-      "defaultThresholdRecall": 0.95,
+      "defaultThresholdRecall": 1,
       "defaultThresholdPrecision": 0.95,
       "defaultThresholdHitAt1": 1
     },

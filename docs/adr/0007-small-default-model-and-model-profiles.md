@@ -37,7 +37,7 @@ Answers found / silent without an answer, with the default settings of `memory_s
 | Model | Russian | English | Latvian, German, Chinese, Japanese | Memories in English, questions in Russian, and the reverse | Memory in use |
 | --- | --- | --- | --- | --- | --- |
 | none | 76% / 60% | 87% / 46% | 76% / 55% | 24% / 97% | |
-| `embeddinggemma-2:270m` | 88% / 67% | 96% / 56% | 90% / 55% | 83% / 84% | 0.6 GB |
+| `embeddinggemma-2:270m` | 88% / 67% | 96% / 56% | 90% / 55% | 83% / 83% | 0.6 GB |
 | `qwen3-embedding:8b` | 92% / 73% | 95% / 63% | 88% / 66% | 88% / 90% | 5.9 GB |
 | Giga-Embeddings 480M | 85% / 81% | 92% / 79% | 84% / 77% | 71% / 95% | 1.1 GB |
 | Giga-Embeddings 3B | 93% / 79% | 92% / 85% | 85% / 80% | 79% / 97% | 3.2 GB |
@@ -52,4 +52,4 @@ Answers found / silent without an answer, with the default settings of `memory_s
 
 - `tests/models.test.ts` checks the prefixes, the choice of the model and the update from version 2.1, `tests/relevance.test.ts` the first memories and low similarities.
 - `pnpm verify` runs the questions of all six languages over recorded embeddings of the default, `qwen3-embedding` and Giga-Embeddings 480M (`tests/multilingual.test.ts`) against the floors in `evals/baseline.json`.
-- `pnpm eval:languages --split heldout` prints the table above, except for Giga-Embeddings 3B, whose vectors are not recorded in the repository.
+- `pnpm eval:languages --split heldout` prints the table above, except for Giga-Embeddings 3B, whose vectors are not recorded in the repository. Those of the default come from the file that `ollama pull` downloaded on 2027-01-01 (`111e84992a04`).
