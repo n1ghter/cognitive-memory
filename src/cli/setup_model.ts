@@ -18,14 +18,13 @@ interface Offer {
   isLarge?: boolean;
 }
 
-const GIGA =
-  'returns less that does not fit, for memories in English or Russian (by Sber, community build)';
+const GIGA = 'finds a little more and returns less that does not fit (by Sber, community build)';
 
-/** Models that find more than the default, or return less that does not fit. The README compares them. */
+/** Models that find more than the default, or also return less that does not fit. The README compares them. */
 export const OFFERS: Offer[] = [
   {
     model: 'qwen3-embedding:8b',
-    about: '4.7 GB, finds more, in any language',
+    about: '4.7 GB, finds a little more',
     isLarge: true,
   },
   {

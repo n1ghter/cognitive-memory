@@ -72,7 +72,8 @@ With decision 9, the agent gets more of the right memories. For the single facts
 - **Limits of the word rule:** It joins some unrelated words (`contract` and `contrast`) and misses forms whose beginning changes (German `laufen` and `lief`). Memories that share only the beginning of a word are read past, up to 400,000 characters of text.
 - **Few vectors:** With three or fewer comparable vectors there is no background, and the old rule applies: a similarity of at least `threshold`, or a confident word match. The same happens if most similarities are below `0.05`, as with vectors of another model. A few models also place up to half of the unrelated texts that low, so they need a better check before they can be recommended. [ADR 0007](0007-small-default-model-and-model-profiles.md) adds one for models that were measured.
 - **Results** carry `relevance` instead of `rrf_score`. Weak matches carry it as well, but no metadata.
-- **Not known yet:** Whether agents read the weak matches, and leave out those that do not answer. One vector for each sentence could lift more notes above the limit. It was not tried, because it needs another index and new embeddings for all memories.
+- **A small language model used the weak matches.** With the answers of `memory_search` (`qwen3-embedding:8b`), qwen3.5 4B answered 20 of 21 Russian questions about the longer notes, and 13 without the weak matches. Of 20 questions that the notes do not answer, it answered one wrongly with them and none without.
+- **Not known yet:** Whether larger agents do the same. One vector for each sentence could lift more notes above the limit. It was not tried, because it needs another index and new embeddings for all memories.
 
 ## Verification
 

@@ -68,17 +68,17 @@ Without a model, search compares words. With one, it also finds facts that are w
 ollama pull embeddinggemma-2:270m
 ```
 
-Search uses it from then on. Larger models find more, or return less that does not fit:
+Search uses it from then on. With any of these models, nearly every right memory reaches the agent. They differ in how often they also return something that does not fit:
 
-| Model | Download | Finds the answer | Silent if there is none | Suits |
-| --- | ---: | ---: | ---: | --- |
-| No model, words only | – | 57% | 71% | |
-| `embeddinggemma-2:270m` (default) | 0.3 GB | 88% | 69% | Any computer, memories in any language |
-| `qwen3-embedding:8b` | 4.7 GB | 90% | 76% | Strong computers, memories in any language |
-| `huggingface.co/p4ulbr4dl3y/giga-embeddings-instruct-480M-0826-GGUF:Q8_0` | 0.5 GB | 80% | 86% | Any computer, memories in English or Russian |
-| `huggingface.co/ai-babai/giga-embeddings-0826-3b-gguf:Q4_K_M` | 2.0 GB | 86% | 88% | Strong computers, memories in English or Russian |
+| Model | Download | Right memory shown | Same for longer notes | No results if there is no answer | Suits |
+| --- | ---: | ---: | ---: | ---: | --- |
+| No model, words only | – | 61% | 39% | 71% | |
+| `embeddinggemma-2:270m` (default) | 0.3 GB | 97% | 91% | 69% | Any computer |
+| `qwen3-embedding:8b` | 4.7 GB | 98% | 93% | 76% | Strong computers |
+| `huggingface.co/p4ulbr4dl3y/giga-embeddings-instruct-480M-0826-GGUF:Q8_0` | 0.5 GB | 98% | 96% | 86% | Any computer |
+| `huggingface.co/ai-babai/giga-embeddings-0826-3b-gguf:Q4_K_M` | 2.0 GB | 99% | 99% | 88% | Strong computers |
 
-The numbers come from the held-out questions of the [evals](evals/README.md#track-f-languages), in six languages ([more](docs/adr/0007-small-default-model-and-model-profiles.md#consequences)). A strong computer has a graphics card with 8 GB, or Apple Silicon and 16 GB; `setup` names the models that suit yours. Both Giga-Embeddings are by Sber, and their files for Ollama are community builds.
+The numbers come from the held-out questions of the [evals](evals/README.md#track-f-languages), in six languages; the longer notes are in English, with questions in English and Russian ([more](docs/adr/0007-small-default-model-and-model-profiles.md#consequences)). `weak_matches` count as shown, but not as results. A strong computer has a graphics card with 8 GB, or Apple Silicon and 16 GB; `setup` names the models that suit yours. Both Giga-Embeddings are by Sber, which promises Russian and English only, and their files for Ollama are community builds.
 
 To use another model, pull it. Then close your editors and name it once for all of them:
 
