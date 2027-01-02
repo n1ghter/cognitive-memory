@@ -105,6 +105,20 @@ const MAX_CHARS_READ = 400_000;
  */
 const MIN_DOCS_FOR_IDF = 10;
 
+/**
+ * The embedding of a memory is a mix of all that it says, so a fact among others looks less similar
+ * than it would alone, and the right memory can stay below the limit. If fewer memories than this
+ * reach it, the closest others come along as weak matches. An agent loses more by a missed memory
+ * than by an extra line.
+ */
+const MIN_SHOWN = 3;
+
+const WEAK_MATCHES_NOTE =
+  'Weak matches fit the query less well, but one of them may still answer it. Read them before you conclude that nothing is stored, and ignore them if they are about something else. If none of them answers and they are in another language than the query, search again in theirs.';
+
+const NOTHING_FOUND_NOTE =
+  'Nothing was found by the words of the query. Search again in another language that memories may be written in, for example English.';
+
 export interface SubgraphEdge {
   source_id: string;
   target_id: string;
@@ -180,6 +194,7 @@ export async function executeMemorySearch(args: SearchArgs) {
   const { ftsQuery, terms } = shouldRunBm25 ? buildFtsQuery(query) : { ftsQuery: '', terms: [] };
   const bm25Candidates: WordCandidate[] = [];
   let totalDocs = 0;
+  let hasMemories = false;
   const termDocFreqs = new Map<string, number>();
 
   if (shouldRunBm25 && ftsQuery) {
@@ -202,6 +217,7 @@ export async function executeMemorySearch(args: SearchArgs) {
         termDocFreqs.set(term, (termDocFreqs.get(term) ?? 0) + (dfRow?.df ?? 0));
       }
     }
+    hasMemories = totalDocs > 0;
     totalDocs = Math.max(MIN_DOCS_FOR_IDF, totalDocs);
 
     for (const schema of schemas) {
@@ -404,22 +420,33 @@ export async function executeMemorySearch(args: SearchArgs) {
     totalDocs,
   });
 
-  let ranked: CandidateRow[];
+  let relevant: CandidateRow[] = confidentMatches;
+  let closest: CandidateRow[] = bm25Candidates;
 
   if (effectiveMode === 'hybrid' || effectiveMode === 'vector') {
     const confidentKeys = new Set(confidentMatches.map((row) => row.key));
-    ranked = selectRelevant(
-      [...mergedMap.values()],
-      {
-        background,
-        overrulesWords: canOverruleWords(query, getEmbeddingModel()),
-        threshold,
-      },
-      (row) => confidentKeys.has(row.key)
-    ).slice(0, limit);
-  } else {
-    ranked = confidentMatches.slice(0, limit);
+    const select = (lowest: number) =>
+      selectRelevant(
+        [...mergedMap.values()],
+        {
+          background,
+          overrulesWords: canOverruleWords(query, getEmbeddingModel()),
+          threshold: lowest,
+        },
+        (row) => confidentKeys.has(row.key)
+      );
+    relevant = select(threshold);
+    closest = select(0);
   }
+
+  const ranked = relevant.slice(0, limit);
+  const shown = new Set(ranked.map((row) => row.key));
+  const weakMatches = closest
+    .filter((row) => !shown.has(row.key))
+    .slice(0, Math.max(0, Math.min(MIN_SHOWN, limit) - ranked.length));
+  let note: string | undefined;
+  if (weakMatches.length > 0) note = WEAK_MATCHES_NOTE;
+  else if (ranked.length === 0 && hasMemories) note = NOTHING_FOUND_NOTE;
 
   // 5. Update last_accessed_at and increment accessed_count per schema
   for (const schema of schemas) {
@@ -589,6 +616,19 @@ export async function executeMemorySearch(args: SearchArgs) {
         scope: r.schema === 'global' ? 'global' : 'local',
       };
     }),
+    ...(weakMatches.length > 0
+      ? {
+          weak_matches: weakMatches.map((r) => ({
+            id: r.id,
+            text: r.text,
+            relevance: r.relevance === undefined ? null : Math.round(r.relevance * 100) / 100,
+            created_at: r.created_at,
+            ...(r.superseded_by ? { superseded_by: r.superseded_by } : {}),
+            scope: r.schema === 'global' ? 'global' : 'local',
+          })),
+        }
+      : {}),
+    ...(note ? { note } : {}),
     ...(graph ? { graph } : {}),
   };
 }

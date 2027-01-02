@@ -1191,7 +1191,7 @@ describe('Data safety regressions', () => {
       expect(runRestore([]).hidden).toMatchObject([{ id: deleted }]);
     });
 
-    it('are mentioned when a search finds nothing', async () => {
+    it('are mentioned when a search finds nothing that fits', async () => {
       const backup = await store('The backup runs at three');
       const everywhere = await store('Answer briefly', { scope: 'global' });
       await store('Port is 9100', { supersedes: await store('Port is 9000') });
@@ -1210,6 +1210,10 @@ describe('Data safety regressions', () => {
         `: 1 in ${own}, 1 in ${shared}. \`npx -y @cemised/cognitive-memory restore`
       );
       expect(await search('Which port?')).toBeUndefined();
+      const weak = await executeMemorySearch({
+        query: 'Which port does the nightly backup server of our new customer in Berlin use?',
+      });
+      expect(weak).toMatchObject({ results: [], weak_matches: [{}], warning: all });
     });
   });
 

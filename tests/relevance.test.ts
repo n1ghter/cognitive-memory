@@ -11,6 +11,7 @@ import {
   selectRelevant,
   type WordMatch,
 } from '../src/retrieval.js';
+import { executeMemoryClearAll } from '../src/tools/clear.js';
 import { executeMemorySearch } from '../src/tools/search.js';
 import { executeMemoryStore } from '../src/tools/store.js';
 
@@ -341,6 +342,86 @@ describe('relevance above the background of a query', () => {
         ['Coffee is ordered on Mondays', 0.4],
       ]);
       expect(await search('Who makes the rota?')).toEqual(['Shifts are planned by Vera']);
+    });
+
+    describe('weak matches', () => {
+      const QUERY = 'Who makes the rota?';
+      const texts = (rows: { text: string }[] = []) => rows.map(({ text }) => text);
+      const closest = (count: number, similarity = 0.45): [string, number][] =>
+        Array.from({ length: count }, (_, i) => [`Long note ${i}`, similarity - i / 100]);
+
+      it('are the three closest memories if none reaches the limit', async () => {
+        await storeWithSimilarities([...unrelated(8, 0.3), ...closest(4)]);
+
+        const answer = await executeMemorySearch({ query: QUERY, includeGraph: true });
+
+        expect(answer.results).toEqual([]);
+        expect(texts(answer.weak_matches)).toEqual(['Long note 0', 'Long note 1', 'Long note 2']);
+        expect(answer.note).toMatch(/one of them may still answer/);
+        expect(answer).not.toHaveProperty('graph');
+      });
+
+      it('fill the results up to three', async () => {
+        const answers = (count: number) => closest(count, 0.8);
+        await storeWithSimilarities([...unrelated(8, 0.3), ...answers(2)]);
+        const two = await executeMemorySearch({ query: QUERY });
+        expect(two.results).toHaveLength(2);
+        expect(texts(two.weak_matches)).toEqual(['Unrelated note number 0']);
+
+        await executeMemoryClearAll({ confirm: true });
+        await storeWithSimilarities([...unrelated(8, 0.3), ...answers(3)]);
+        const three = await executeMemorySearch({ query: QUERY });
+        expect(three.results).toHaveLength(3);
+        expect(three).not.toHaveProperty('weak_matches');
+        expect(three).not.toHaveProperty('note');
+      });
+
+      it('respect a limit below three', async () => {
+        await storeWithSimilarities([...unrelated(8, 0.3), ...closest(4)]);
+        const { weak_matches } = await executeMemorySearch({ query: QUERY, limit: 1 });
+        expect(texts(weak_matches)).toEqual(['Long note 0']);
+      });
+
+      it('do not exist if the caller switches the threshold off', async () => {
+        await storeWithSimilarities(closest(2));
+        const answer = await executeMemorySearch({ query: QUERY, threshold: 0 });
+        expect(answer.results).toHaveLength(2);
+        expect(answer).not.toHaveProperty('weak_matches');
+      });
+
+      it.each([
+        { title: 'without a background', memories: closest(2) },
+        { title: 'whose vectors are of another model', memories: closest(5, 0.04) },
+      ])('are found among $title', async ({ memories }) => {
+        await storeWithSimilarities(memories);
+        const { results, weak_matches } = await executeMemorySearch({ query: QUERY });
+        expect(results).toEqual([]);
+        expect(texts(weak_matches)).toEqual(memories.slice(0, 3).map(([text]) => text));
+      });
+
+      it('carry what an agent needs, say that a fact was replaced, and do not count as used', async () => {
+        await storeWithSimilarities([...unrelated(8, 0.3), ['The rota is made by Ivo', 0.3]]);
+        const [old] = (await executeMemorySearch({ query: 'rota Ivo', threshold: 0 })).results;
+        const { record } = await executeMemoryStore({ text: 'Ask Vera', supersedes: old.id });
+
+        const { weak_matches } = await executeMemorySearch({
+          query: 'Who decides about the rota?',
+          includeSuperseded: true,
+        });
+
+        expect(weak_matches?.find(({ id }) => id === old.id)).toEqual({
+          id: old.id,
+          text: 'The rota is made by Ivo',
+          relevance: 0.08,
+          created_at: old.created_at,
+          superseded_by: record.id,
+          scope: 'local',
+        });
+        const used = DatabaseManager.getInstance()
+          .prepare('SELECT accessed_count FROM memory WHERE id = ?')
+          .pluck();
+        expect(used.get(old.id)).toBe(1);
+      });
     });
 
     it('keeps the order of storage for equal memories', async () => {

@@ -52,7 +52,7 @@ export function createMcpServer(): McpServer {
 
   server.tool(
     'memory_search',
-    'Find facts stored in earlier sessions: decisions, conventions, preferences and past fixes. Returns only memories that fit the query, or nothing.',
+    'Find facts stored in earlier sessions: decisions, conventions, preferences and past fixes. `results` fit the query, `weak_matches` are the closest others.',
     {
       query: z
         .string()
@@ -74,7 +74,7 @@ export function createMcpServer(): McpServer {
         .optional()
         .default(0.6)
         .describe(
-          'How well a memory must fit the query (0.0 to 1.0); 0 returns the best matches unfiltered'
+          'How well a memory must fit the query to be in `results` (0.0 to 1.0); 0 returns the best matches unfiltered'
         ),
       scope: z
         .enum(['local', 'global', 'all'])

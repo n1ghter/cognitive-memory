@@ -1,0 +1,808 @@
+{
+  "memories": [
+    {
+      "key": "p1",
+      "en": "The GTFS feed of the harbour authority is imported every night at 03:20 by `apps/worker/src/import/gtfs.ts`. The feed is a zip of about 40 MB and sometimes arrives truncated, so the importer compares the size with the Content-Length header and keeps yesterday's timetable if they differ. A failed import is not retried before the next night, only an alert goes to the #ops channel."
+    },
+    {
+      "key": "p2",
+      "en": "Tickets are QR codes signed with Ed25519, so that inspectors can check them on board without a network connection. The private key lives only in the payment service; the inspector app ships with the two newest public keys. Keys are rotated every 1 March, and the old one stays valid for 45 days because commuters buy monthly passes in advance."
+    },
+    {
+      "key": "p3",
+      "en": "Bug from October: departures after midnight were shown one day early for users in Finland. Cause: `service_date` was parsed with `new Date()`, which assumes UTC for date-only strings, and then formatted in the local zone. Fixed by keeping service dates as plain strings and converting only departure times with Temporal.ZonedDateTime. Regression test: `timetable/midnight.test.ts`."
+    },
+    {
+      "key": "p4",
+      "en": "We stay on PostgreSQL 17 and do not move to a separate time series database for vessel positions. Positions are written to a table partitioned by day, partitions older than 30 days are dropped by pg_cron. With 14 ships and one position every 10 seconds this is about 120,000 rows a day, which is far below what would justify another system."
+    },
+    {
+      "key": "p5",
+      "en": "Deployment goes through Kamal from the `release` branch, never from a laptop. The web service runs on two small servers in Helsinki behind a floating address; the worker runs only on the second one, because two workers would send every reminder twice. A rollback is `kamal rollback <version>` and takes about 40 seconds."
+    },
+    {
+      "key": "p6",
+      "en": "Map tiles come from our own PMTiles file on object storage instead of a commercial provider, because the app has to work on routes without coverage and the licence of the provider forbade storing tiles for offline use. The file is rebuilt on the first Sunday of each month from OpenStreetMap data and cut to the Baltic Sea, which keeps it under 900 MB. Zoom levels above 14 are left out."
+    },
+    {
+      "key": "p7",
+      "en": "Delay notifications are only sent if a departure moves by six minutes or more, and at most once per departure and passenger in 15 minutes. Users complained in the summer about a flood of messages when the harbour corrected times back and forth. The limits are in `packages/rules/src/notify.ts` and have to be changed together with the text in the help centre."
+    },
+    {
+      "key": "p8",
+      "en": "The end-to-end tests on GitHub Actions failed at random for two weeks with 'element not attached'. It was not the tests: the runner had only two cores and the animation of the seat map took longer than the timeout. Animations are now switched off with the `prefers-reduced-motion` setting in `playwright.config.ts`. Do not raise the timeouts again, that only hides slow rendering."
+    },
+    {
+      "key": "p9",
+      "en": "Payments run through Adyen for cards and through Trustly for direct bank transfers; paying in instalments was ruled out because the fees for small fares would eat a third of the margin. Refunds must be started from the back office, not from the provider's dashboard, otherwise the seat stays blocked. The sandbox account is shared with the accounting team, so don't delete its test merchants."
+    },
+    {
+      "key": "p10",
+      "en": "A seat is held for eight minutes while somebody pays. The hold is a row in `seat_hold` with an expiry time, not a lock in Redis, because a restart of Redis in June released all holds and eleven cabins were sold twice. A job removes expired holds every 30 seconds. If you need a longer hold for group bookings, use the `group` flag, which allows 48 hours."
+    },
+    {
+      "key": "p11",
+      "en": "The contrast of the route colours failed the accessibility audit in May. Each line now has a dark variant for text and a light one for areas, defined in `tokens/routes.json`, and the build fails if a pair has less than 4.5 to 1. The green of line 3 was changed for this reason, so older screenshots and the printed map look different."
+    },
+    {
+      "key": "p12",
+      "en": "Public API: partners such as the tourist offices use `/v2`. Version 1 was switched off on 30 September and returns 410 with a link to the migration guide. New fields may be added at any time, but a field is never renamed or removed inside a version. Partner keys are limited to 600 requests a minute, and the limit is raised only after asking Mirja."
+    },
+    {
+      "key": "p13",
+      "en": "Logs must not contain names, e-mail addresses or ticket numbers. The logger in `packages/log` replaces known fields with a hash, but it can't see free text, so don't log request bodies. Logs are kept for 14 days in Loki, audit events about refunds for seven years in their own table, because the tax office asks for them."
+    },
+    {
+      "key": "p14",
+      "en": "Branches are named after the ticket, for example `tern-412-seat-map`, and are merged with a squash so that main has one commit per ticket. Commits on main start with the ticket number, because the release notes are generated from them. Stacked branches are fine, but say so in the description, otherwise Jonas merges them in the wrong order."
+    },
+    {
+      "key": "p15",
+      "en": "When the wind forecast for a route is above 20 metres per second, the duty officer gets a suggestion to cancel, but the system never cancels by itself. This was decided after a wrong forecast on 12 February cancelled nine departures on a calm day. The suggestion needs two people to confirm it in the back office."
+    },
+    {
+      "key": "p16",
+      "en": "The app is translated into Finnish, Swedish, Estonian, Latvian, German and English. Texts are in `locales/*.ftl` (Fluent) and come from Weblate; edits made directly in the repository are overwritten by the next sync on Monday. Russian was removed in version 5.2 because nobody could review it. Missing texts fall back to English."
+    },
+    {
+      "key": "p17",
+      "en": "The connection search was slow for trips with two changes, up to 9 seconds. The reason was a nested loop over all stops; it now uses the RAPTOR algorithm from `packages/router` and answers in 120 ms at the 95th percentile. The router keeps the whole timetable in memory, about 350 MB, so the web servers need at least 2 GB. Footpaths between piers are limited to 12 minutes."
+    },
+    {
+      "key": "p18",
+      "en": "Integration tests run against a real database in a container, not against mocks, because the mocks hid two wrong joins last year. Each test file gets its own schema, created from a template in about 80 ms. Run them with `pnpm test:db`; they need Docker. On the CI they run in four shards."
+    },
+    {
+      "key": "p19",
+      "en": "On-call changes every Wednesday at 10:00. The person on duty answers alarms within 15 minutes between 5:00 and 23:00, when ships are running. At night only the payment alarm may wake somebody. The rota is in the calendar 'Tern duty'; swap there, not by message, because the alarm system reads that calendar."
+    },
+    {
+      "key": "p20",
+      "en": "Formatting and linting are done by Biome, Prettier and ESLint were removed in March. The rule against default exports is on purpose, because renaming them broke the translations of screen titles twice. The pre-commit hook fixes files by itself, so commit again if it reports changes."
+    },
+    {
+      "key": "p21",
+      "en": "Cabin photos are converted to AVIF with a JPEG fallback at upload time. Originals are kept in the `raw` bucket, because the first conversion in 2025 lost the colour profile and all pictures had to be sent again by the shipping companies. Uploads above 25 MB are refused with a message that names the limit."
+    },
+    {
+      "key": "p22",
+      "en": "Login is without a password: a code with six digits by e-mail, valid for ten minutes. Passkeys are planned for the spring, and social logins were ruled out, because many older passengers share one tablet. Sessions last 90 days in the app and 12 hours in the back office, where a second factor is required."
+    },
+    {
+      "key": "p23",
+      "en": "Feature flags live in a table and are cached for 60 seconds, so a switch is not immediate. Flags older than three months are listed by `pnpm flags:stale` and have to be removed with their code in the same pull request. The flag `new-checkout` is still needed until the shipping company Ostra has moved."
+    },
+    {
+      "key": "p24",
+      "en": "The move from the old booking system took place in the night of 14 November. What we learned: 1. The old system stored prices as floating point numbers, so 312 bookings were off by one cent; they were corrected by hand with a list from accounting. 2. Bookings of children had no date of birth, therefore the new field is optional and the check at the gate asks for it. 3. The export of the old system stops silently at 65,536 rows, so it has to be cut by month. 4. E-mails to customers were switched off during the import with the setting `MAIL_SINK=1`, and somebody forgot to switch them on again until noon, so 1,900 confirmations were sent late. For the next shipping company (planned for April) use the checklist in `docs/migration.md`, which contains all of this, and do a rehearsal with a copy two weeks before."
+    },
+    {
+      "key": "p25",
+      "en": "Architecture in short: the repository is a pnpm workspace with three apps. `apps/web` is the public site and the API (Fastify), `apps/worker` runs imports, reminders and clean-up jobs, `apps/mobile` is the React Native app for passengers and inspectors, built twice with different entry points. Shared code is in `packages/`. Apps may import packages, packages may not import apps, and `packages/rules` may not import anything with side effects, so that it also runs inside the phone. Jobs are put into the table `job` and picked up with `FOR UPDATE SKIP LOCKED`; there is no message broker, and we don't want one before there are more than about 50 jobs per second. Events for partners are sent by webhooks with three attempts, after 1, 10 and 60 minutes. The back office is not a separate app but a part of `apps/web` under `/desk`, only reachable through the company VPN."
+    },
+    {
+      "key": "p26",
+      "en": "Incident on 3 July, 07:10 to 08:25: passengers could not open their tickets. Timeline: at 07:05 the certificate of the storage domain expired, because the renewal job had been paused during the move to the new provider. The app tried to load the ticket image and showed an empty page instead of the QR code that was already on the phone. Inspectors let everybody on board after a call from the duty officer. Changes afterwards: the app always shows the stored code first and loads the image later; certificates are checked by an external monitor that warns 21 days before the end; and the rule that nobody pauses a scheduled job without an entry in the duty calendar. Still open: the inspectors have no way to tell the office that scanning fails on a whole ship."
+    },
+    {
+      "key": "p27",
+      "en": "Prices are calculated in cents as integers and rounded only once, at the end, half up. A discount for children (50 %) is applied before the discount for return trips (10 %), never after it, because the contracts with the shipping companies say so. The examples from the contracts are in `packages/rules/test/contracts.csv`, and a change that breaks one of them needs a yes from Mirja."
+    },
+    {
+      "key": "p28",
+      "en": "The inspector phones are Samsung XCover 7 devices that belong to the shipping companies. They have no Google account, so updates come through our own server and the companies' device management, about a week after a release. Do not use Play Services in the inspector build. Scanning in the dark works only with the torch switched on, the app does that by itself below 10 lux."
+    },
+    {
+      "key": "p29",
+      "en": "The statistics for the harbour authority go out on the 5th of each month as a CSV file with semicolons and Windows line endings, because their program from 2009 reads nothing else. Passenger numbers per departure are rounded to the nearest five for privacy. The job is `worker/jobs/harbour-report.ts`; if the 5th is a Sunday, they still expect it on that day."
+    },
+    {
+      "key": "p30",
+      "en": "Vehicles longer than 7 metres can't be booked online. They have to call the terminal, because the deck plan is made by hand there. The form shows the phone number of the departure harbour as soon as somebody types a bigger length."
+    },
+    {
+      "key": "g1",
+      "en": "How the user wants answers: in German, short, with the result in the first sentence. No lists of what was tried, no praise, no summary at the end. Code comments, commit messages and names stay in English. When something is uncertain, say how sure you are and what would settle it. Long texts such as plans and reports go into a file in `docs/`, and the chat gets only the link and one sentence about it. The user reads on the phone in the train, so tables wider than three columns are useless there."
+    },
+    {
+      "key": "g2",
+      "en": "Rules for Git in all projects: never push to main, never force-push a branch that somebody else has checked out, and never skip hooks with `--no-verify`. Open pull requests as drafts and mark them as ready only after the checks are green and the description says how it was tested. One topic per pull request, ideally below 400 changed lines. If a rebase gets complicated, stop and ask instead of resolving conflicts in files you don't know. The user merges personally, usually in the evening, and likes to see the oldest pull request first."
+    },
+    {
+      "key": "g3",
+      "en": "Tools on the user's computer: fish as the shell and Homebrew for packages. Node versions come from `mise`, not from nvm. Docker Desktop was removed because of its licence; containers run with OrbStack, and the socket is where tools expect it. The second computer is used only for meetings, never install anything there. Port 5432 is taken by a local database of another project, therefore containers publish theirs on 5433. Scripts must not play sounds, because they often run during a call."
+    },
+    {
+      "key": "g4",
+      "en": "Before adding a dependency: look whether the standard library or something that is already installed does the job; check that it had a release in the last twelve months, that it has more than one maintainer, and that its licence is MIT, BSD, Apache 2.0 or ISC. GPL and AGPL are not allowed in anything that is shipped to customers. Pin exact versions, commit the lockfile, and wait seven days after a release before updating, because of the attacks on npm packages in 2025. Packages that run install scripts need a separate yes. Updates are collected in one pull request on the first Monday of the month, security fixes go out at once. Small helpers of less than about 30 lines are written by ourselves instead of installed."
+    },
+    {
+      "key": "g5",
+      "en": "What the user expects from tests: first a test that fails for the right reason, then the fix. Test names are sentences that describe the behaviour, not the function. No snapshots for anything larger than ten lines, because nobody reads the difference. Random data needs a printed seed. A test that fails now and then is treated as a bug with high priority: find the reason or delete the test, but never add a retry. Coverage numbers are not a goal; the user prefers a few tests through the public interface to many with mocks. Slow tests (more than one second) get the tag `slow` and run only on the CI. Before saying that something works, run it, and paste the command and the last lines of its output."
+    },
+    {
+      "key": "g6",
+      "en": "About the user: works usually from 7:30 to 16:00, with a long break between 11 and 12. On Thursdays there are meetings all morning, so questions that need a decision should arrive on Wednesday. Prefers written messages to calls, also in a hurry; if a call is unavoidable, send the points in writing before. Learned programming with Delphi and likes comparisons with it, knows SQL very well, TypeScript well, Rust only from reading, and wants explanations for anything about React Native. Pays attention to energy use: long computations should run at night, when electricity is cheap, and models in the cloud should be used sparingly. No appointments after 16:30, not even short ones. Holidays this year: the last two weeks of July and the week after Christmas. Drinks tea, not coffee. Signs messages with an initial and expects no greeting at the start of an answer. For birthdays of colleagues there is a list in the calendar, and a reminder two days before is welcome. Does not want to hear about productivity methods."
+    },
+    {
+      "key": "g7",
+      "en": "Handling of secrets, valid for every project: passwords and keys are only in 1Password, in the vault of the project. Programs get them at the start through `op run --env-file=.env.tpl`, so that `.env.tpl` with references can be committed and a real `.env` never exists. If a key shows up in a log, a chat or a commit, treat it as stolen: revoke it first, then clean up, then write down how it happened. Keys for production are never used on a developer's machine, not even for reading; for questions about real data there is a copy with invented names that is refreshed every Sunday. Access for a new colleague: ask the user, who adds them to the groups `dev` and `vpn`; access to production needs a second person from the management. When somebody leaves, all shared keys are changed within a day. API keys for language models have a monthly limit of 50 euros each, and the first warning comes at 80 %. SSH keys are of the type ed25519 with a passphrase and live in the agent of 1Password, so don't generate new ones without being asked. Certificates for internal services come from the company's own authority and last a year; the renewal is a manual step on the second Tuesday of January. Backups are encrypted with age, and the recipient keys are printed on paper in the safe at the office, together with the recovery codes for the domain registrar and the package registry. Once a quarter the user tests whether a backup can be restored, and the result goes into `docs/restore-log.md`."
+    }
+  ],
+  "queries": [
+    {
+      "category": "question",
+      "relevant": ["p1"],
+      "en": "At what time of day do we load the harbour's schedule data?",
+      "ru": "В какое время загружается расписание от порта?"
+    },
+    {
+      "category": "phrase",
+      "relevant": ["p1"],
+      "en": "damaged timetable download what happens",
+      "ru": "расписание скачалось не полностью"
+    },
+    {
+      "category": "question",
+      "relevant": ["p2"],
+      "en": "How can a conductor verify a ticket when there is no internet at sea?",
+      "ru": "Как контролёр проверит билет в море без интернета?"
+    },
+    {
+      "category": "phrase",
+      "relevant": ["p2"],
+      "en": "signing key replacement schedule",
+      "ru": "когда меняются ключи подписи"
+    },
+    {
+      "category": "question",
+      "relevant": ["p3"],
+      "en": "Why did people see trips on the wrong day around midnight?",
+      "ru": "Почему рейсы около полуночи показывались не тем днём?"
+    },
+    {
+      "category": "phrase",
+      "relevant": ["p3"],
+      "en": "date parsing UTC mistake",
+      "ru": "ошибка с часовым поясом в датах"
+    },
+    {
+      "category": "question",
+      "relevant": ["p4"],
+      "en": "Should we introduce TimescaleDB for the GPS data of the ships?",
+      "ru": "Нужна ли нам отдельная база для координат кораблей?"
+    },
+    {
+      "category": "phrase",
+      "relevant": ["p4"],
+      "en": "how long are ship coordinates stored",
+      "ru": "сколько хранятся координаты судов"
+    },
+    {
+      "category": "question",
+      "relevant": ["p5"],
+      "en": "How do I go back to the last good version if a release is broken?",
+      "ru": "Как вернуть предыдущую версию, если релиз сломан?"
+    },
+    {
+      "category": "phrase",
+      "relevant": ["p5"],
+      "en": "why only one background process",
+      "ru": "почему фоновый процесс только один"
+    },
+    {
+      "category": "question",
+      "relevant": ["p6"],
+      "en": "Why don't we simply use Mapbox for the map in the app?",
+      "ru": "Почему мы не берём карты у готового сервиса вроде Mapbox?"
+    },
+    {
+      "category": "phrase",
+      "relevant": ["p6"],
+      "en": "how often map data is refreshed",
+      "ru": "как часто обновляется карта"
+    },
+    {
+      "category": "question",
+      "relevant": ["p7"],
+      "en": "How late must a ferry be before passengers get a message?",
+      "ru": "При каком опоздании парома пассажиры получают сообщение?"
+    },
+    {
+      "category": "phrase",
+      "relevant": ["p7"],
+      "en": "too many alerts on the phone",
+      "ru": "жалобы на слишком частые уведомления"
+    },
+    {
+      "category": "question",
+      "relevant": ["p8"],
+      "en": "The browser tests are unstable in the pipeline, may I give them more time?",
+      "ru": "Браузерные тесты в CI то проходят, то нет. Можно увеличить время ожидания?"
+    },
+    {
+      "category": "phrase",
+      "relevant": ["p8"],
+      "en": "flaky Playwright cause",
+      "ru": "почему мигали тесты Playwright"
+    },
+    {
+      "category": "question",
+      "relevant": ["p9"],
+      "en": "Why can't passengers buy now and pay later?",
+      "ru": "Почему билет нельзя оплатить частями?"
+    },
+    {
+      "category": "phrase",
+      "relevant": ["p9"],
+      "en": "how to give a passenger the money back",
+      "ru": "как вернуть деньги пассажиру"
+    },
+    {
+      "category": "question",
+      "relevant": ["p10"],
+      "en": "How long does a place stay reserved during checkout?",
+      "ru": "Сколько минут место остаётся за покупателем во время оплаты?"
+    },
+    {
+      "category": "phrase",
+      "relevant": ["p10"],
+      "en": "the same cabin sold two times",
+      "ru": "каюты проданы дважды"
+    },
+    {
+      "category": "question",
+      "relevant": ["p11"],
+      "en": "Which minimum contrast does the build demand?",
+      "ru": "Какой минимальный контраст требует сборка?"
+    },
+    {
+      "category": "phrase",
+      "relevant": ["p11"],
+      "en": "why the green looks different",
+      "ru": "почему изменился зелёный цвет линии"
+    },
+    {
+      "category": "question",
+      "relevant": ["p12"],
+      "en": "Can a partner still call the old interface?",
+      "ru": "Могут ли партнёры ещё пользоваться старой версией API?"
+    },
+    {
+      "category": "phrase",
+      "relevant": ["p12"],
+      "en": "rate limit for partners",
+      "ru": "лимит запросов для партнёров"
+    },
+    {
+      "category": "question",
+      "relevant": ["p13"],
+      "en": "May I print the whole HTTP message for debugging?",
+      "ru": "Можно ли для отладки писать в журнал весь запрос?"
+    },
+    {
+      "category": "phrase",
+      "relevant": ["p13"],
+      "en": "how long refund records are kept",
+      "ru": "сколько хранить записи о возвратах"
+    },
+    {
+      "category": "question",
+      "relevant": ["p14"],
+      "en": "What should I call my branch?",
+      "ru": "Как назвать ветку для новой задачи?"
+    },
+    {
+      "category": "phrase",
+      "relevant": ["p14"],
+      "en": "where release notes come from",
+      "ru": "откуда берётся список изменений релиза"
+    },
+    {
+      "category": "question",
+      "relevant": ["p15"],
+      "en": "Does the software call off trips on its own in a storm?",
+      "ru": "Отменяет ли система рейсы сама при шторме?"
+    },
+    {
+      "category": "phrase",
+      "relevant": ["p15"],
+      "en": "maximum wind speed",
+      "ru": "предел по ветру"
+    },
+    {
+      "category": "question",
+      "relevant": ["p16"],
+      "en": "Where do I correct a wrong translation?",
+      "ru": "Где исправить неверный перевод?"
+    },
+    {
+      "category": "phrase",
+      "relevant": ["p16"],
+      "en": "which languages are supported",
+      "ru": "на каких языках приложение"
+    },
+    {
+      "category": "question",
+      "relevant": ["p17"],
+      "en": "How much RAM does a web server need at least, and why?",
+      "ru": "Сколько памяти нужно веб-серверу и почему?"
+    },
+    {
+      "category": "phrase",
+      "relevant": ["p17"],
+      "en": "route planner method",
+      "ru": "алгоритм поиска маршрутов"
+    },
+    {
+      "category": "question",
+      "relevant": ["p18", "g5"],
+      "en": "Do we fake the database in tests?",
+      "ru": "Подменяем ли мы базу данных в тестах?"
+    },
+    {
+      "category": "phrase",
+      "relevant": ["p18"],
+      "en": "run tests with Postgres on my machine",
+      "ru": "запустить тесты с базой у себя"
+    },
+    {
+      "category": "question",
+      "relevant": ["p19"],
+      "en": "Who gets woken up at three in the morning if something breaks?",
+      "ru": "Кого разбудят в три часа ночи, если что-то сломается?"
+    },
+    {
+      "category": "phrase",
+      "relevant": ["p19"],
+      "en": "swap a week of duty",
+      "ru": "поменяться дежурством"
+    },
+    {
+      "category": "question",
+      "relevant": ["p20"],
+      "en": "Why is `export default` forbidden here?",
+      "ru": "Почему здесь запрещён export default?"
+    },
+    {
+      "category": "phrase",
+      "relevant": ["p20"],
+      "en": "code formatter",
+      "ru": "чем форматируем код"
+    },
+    {
+      "category": "question",
+      "relevant": ["p21"],
+      "en": "Do we still have the original pictures after they were compressed?",
+      "ru": "Сохраняем ли мы исходные снимки после преобразования?"
+    },
+    {
+      "category": "phrase",
+      "relevant": ["p21"],
+      "en": "largest allowed picture file",
+      "ru": "максимальный размер загружаемого файла"
+    },
+    {
+      "category": "question",
+      "relevant": ["p22"],
+      "en": "Can people sign in with Google or Facebook?",
+      "ru": "Можно ли войти через Google или Facebook?"
+    },
+    {
+      "category": "phrase",
+      "relevant": ["p22"],
+      "en": "after what time am I signed out",
+      "ru": "через сколько выбрасывает из аккаунта"
+    },
+    {
+      "category": "question",
+      "relevant": ["p23"],
+      "en": "I turned on a new function and nothing happened, is that normal?",
+      "ru": "Я включил новую функцию, а ничего не изменилось. Это нормально?"
+    },
+    {
+      "category": "phrase",
+      "relevant": ["p23"],
+      "en": "clean up old toggles",
+      "ru": "удалить старые флаги"
+    },
+    {
+      "category": "question",
+      "relevant": ["p24"],
+      "en": "Why did customers hear about their reservation hours late after we changed the system?",
+      "ru": "Почему после перехода на новую систему письма с подтверждением пришли с опозданием?"
+    },
+    {
+      "category": "phrase",
+      "relevant": ["p24"],
+      "en": "CSV export cut off after many lines",
+      "ru": "выгрузка обрывается на числе строк"
+    },
+    {
+      "category": "question",
+      "relevant": ["p24"],
+      "en": "When does the next ferry operator join us, and what should we prepare?",
+      "ru": "Когда переезжает следующая паромная компания и что сделать заранее?"
+    },
+    {
+      "category": "question",
+      "relevant": ["p25"],
+      "en": "Why don't we use RabbitMQ or Kafka?",
+      "ru": "Почему у нас нет RabbitMQ или Kafka?"
+    },
+    {
+      "category": "phrase",
+      "relevant": ["p25"],
+      "en": "how often webhooks are repeated",
+      "ru": "повторные попытки вебхуков"
+    },
+    {
+      "category": "question",
+      "relevant": ["p25"],
+      "en": "Where is the code of the screens for our staff, and who can open them?",
+      "ru": "Где лежит интерфейс для сотрудников и кто может его открыть?"
+    },
+    {
+      "category": "question",
+      "relevant": ["p26"],
+      "en": "What caused the outage in the summer when nobody could show a ticket?",
+      "ru": "Из-за чего летом пассажиры не могли показать билеты?"
+    },
+    {
+      "category": "phrase",
+      "relevant": ["p26"],
+      "en": "warning before TLS certificate ends",
+      "ru": "предупреждение об истечении сертификата"
+    },
+    {
+      "category": "question",
+      "relevant": ["p26"],
+      "en": "What is left to do after the July outage?",
+      "ru": "Что осталось доделать после июльского сбоя?"
+    },
+    {
+      "category": "question",
+      "relevant": ["p27"],
+      "en": "In which order are the child fare and the return reduction applied?",
+      "ru": "В каком порядке считаются детская скидка и скидка за обратный билет?"
+    },
+    {
+      "category": "phrase",
+      "relevant": ["p27"],
+      "en": "rounding of amounts",
+      "ru": "округление сумм"
+    },
+    {
+      "category": "question",
+      "relevant": ["p28"],
+      "en": "Why do staff phones get a new version later than the passengers?",
+      "ru": "Почему обновления на телефоны контролёров приходят позже?"
+    },
+    {
+      "category": "phrase",
+      "relevant": ["p28"],
+      "en": "scan codes at night",
+      "ru": "сканирование билетов в темноте"
+    },
+    {
+      "category": "question",
+      "relevant": ["p29"],
+      "en": "Which file format does the port want for its monthly numbers?",
+      "ru": "В каком формате порт ждёт ежемесячную статистику?"
+    },
+    {
+      "category": "phrase",
+      "relevant": ["p29"],
+      "en": "hide exact passenger counts",
+      "ru": "как скрываем точное число пассажиров"
+    },
+    {
+      "category": "question",
+      "relevant": ["p30"],
+      "en": "Can somebody with a long camper reserve through the website?",
+      "ru": "Можно ли забронировать на сайте место для длинного автодома?"
+    },
+    {
+      "category": "phrase",
+      "relevant": ["p30"],
+      "en": "length limit for cars",
+      "ru": "предел длины машины"
+    },
+    {
+      "category": "question",
+      "relevant": ["g1"],
+      "en": "In which language should I write to the user?",
+      "ru": "На каком языке отвечать пользователю?"
+    },
+    {
+      "category": "phrase",
+      "relevant": ["g1"],
+      "en": "where to put a long plan",
+      "ru": "куда положить длинный план"
+    },
+    {
+      "category": "question",
+      "relevant": ["g2"],
+      "en": "Who presses the merge button, and when?",
+      "ru": "Кто и когда вливает pull request?"
+    },
+    {
+      "category": "phrase",
+      "relevant": ["g2"],
+      "en": "how big may a change be",
+      "ru": "насколько большим может быть pull request"
+    },
+    {
+      "category": "question",
+      "relevant": ["g3"],
+      "en": "Which program runs containers on this computer?",
+      "ru": "Чем на этом компьютере запускать контейнеры?"
+    },
+    {
+      "category": "phrase",
+      "relevant": ["g3"],
+      "en": "Postgres port conflict",
+      "ru": "порт Postgres занят"
+    },
+    {
+      "category": "question",
+      "relevant": ["g4"],
+      "en": "Is a library under the AGPL okay for us?",
+      "ru": "Можно ли взять библиотеку с лицензией AGPL?"
+    },
+    {
+      "category": "phrase",
+      "relevant": ["g4"],
+      "en": "when to upgrade npm modules",
+      "ru": "когда обновлять зависимости"
+    },
+    {
+      "category": "question",
+      "relevant": ["g5"],
+      "en": "A test breaks once in twenty runs, should I repeat it automatically?",
+      "ru": "Тест падает раз в двадцать запусков. Добавить автоматический повтор?"
+    },
+    {
+      "category": "phrase",
+      "relevant": ["g5"],
+      "en": "opinion about snapshot files",
+      "ru": "отношение к снимкам в тестах"
+    },
+    {
+      "category": "question",
+      "relevant": ["g6"],
+      "en": "What is a good time to schedule a meeting with the user?",
+      "ru": "Когда лучше назначить встречу с пользователем?"
+    },
+    {
+      "category": "phrase",
+      "relevant": ["g6"],
+      "en": "experience with Rust",
+      "ru": "насколько хорошо знает Rust"
+    },
+    {
+      "category": "question",
+      "relevant": ["g6"],
+      "en": "Should I phone or write if something is urgent?",
+      "ru": "Позвонить или написать, если вопрос срочный?"
+    },
+    {
+      "category": "question",
+      "relevant": ["g7"],
+      "en": "I found a token in the history of the repository, what comes first?",
+      "ru": "В истории коммитов нашёлся токен. Что делать сначала?"
+    },
+    {
+      "category": "phrase",
+      "relevant": ["g7"],
+      "en": "spending cap for AI keys",
+      "ru": "лимит расходов на ключи нейросетей"
+    },
+    {
+      "category": "question",
+      "relevant": ["g7"],
+      "en": "How does a new developer get into our systems?",
+      "ru": "Как новый разработчик получает доступ к системам?"
+    },
+    {
+      "category": "none-near-miss",
+      "relevant": [],
+      "en": "How much does a monthly pass cost?",
+      "ru": "Сколько стоит месячный абонемент?"
+    },
+    {
+      "category": "none-near-miss",
+      "relevant": [],
+      "en": "who prints the paper map",
+      "ru": "кто печатает бумажную карту"
+    },
+    {
+      "category": "none-near-miss",
+      "relevant": [],
+      "en": "What is the phone number of the duty officer?",
+      "ru": "Какой номер телефона у дежурного офицера?"
+    },
+    {
+      "category": "none-near-miss",
+      "relevant": [],
+      "en": "name of our object storage provider",
+      "ru": "как называется наш провайдер хранилища"
+    },
+    {
+      "category": "none-near-miss",
+      "relevant": [],
+      "en": "What does Jonas do besides merging?",
+      "ru": "Чем ещё занимается Йонас?"
+    },
+    {
+      "category": "none-near-miss",
+      "relevant": [],
+      "en": "passengers carried last year",
+      "ru": "сколько пассажиров перевезли за год"
+    },
+    {
+      "category": "none-near-miss",
+      "relevant": [],
+      "en": "Which colour does line 5 have?",
+      "ru": "Какого цвета пятая линия?"
+    },
+    {
+      "category": "none-near-miss",
+      "relevant": [],
+      "en": "end of the contract with Ostra",
+      "ru": "когда заканчивается договор с Ostra"
+    },
+    {
+      "category": "none-near-miss",
+      "relevant": [],
+      "en": "Up to which wave height does a ship leave the harbour?",
+      "ru": "При какой высоте волн судно ещё выходит из порта?"
+    },
+    {
+      "category": "none-near-miss",
+      "relevant": [],
+      "en": "install Kamal on a new server",
+      "ru": "установить Kamal на новый сервер"
+    },
+    {
+      "category": "none-near-miss",
+      "relevant": [],
+      "en": "How long does the battery of the inspector phones last?",
+      "ru": "На сколько хватает батареи телефонов контролёров?"
+    },
+    {
+      "category": "none-near-miss",
+      "relevant": [],
+      "en": "Where does the user go on holiday?",
+      "ru": "Куда пользователь едет в отпуск?"
+    },
+    {
+      "category": "none-near-miss",
+      "relevant": [],
+      "en": "How many texts are still missing in Estonian?",
+      "ru": "Сколько текстов ещё не переведено на эстонский?"
+    },
+    {
+      "category": "none-near-miss",
+      "relevant": [],
+      "en": "Adyen fee per card payment",
+      "ru": "комиссия Adyen за один платёж картой"
+    },
+    {
+      "category": "none-near-miss",
+      "relevant": [],
+      "en": "Which printer do the terminals use for tickets?",
+      "ru": "На каком принтере в терминалах печатают билеты?"
+    },
+    {
+      "category": "none-unrelated",
+      "relevant": [],
+      "en": "How do I center a box with CSS grid?",
+      "ru": "Как выровнять блок по центру через CSS grid?"
+    },
+    {
+      "category": "none-unrelated",
+      "relevant": [],
+      "en": "recipe for pea soup",
+      "ru": "рецепт горохового супа"
+    },
+    {
+      "category": "none-unrelated",
+      "relevant": [],
+      "en": "Write a haiku about autumn.",
+      "ru": "Напиши хайку про осень."
+    },
+    {
+      "category": "none-unrelated",
+      "relevant": [],
+      "en": "ingress setup in Kubernetes",
+      "ru": "настройка ingress в Kubernetes"
+    },
+    {
+      "category": "none-unrelated",
+      "relevant": [],
+      "en": "What is the capital of Mongolia?",
+      "ru": "Какая столица у Монголии?"
+    },
+    {
+      "category": "none-unrelated",
+      "relevant": [],
+      "en": "model inheritance in Django",
+      "ru": "наследование моделей в Django"
+    },
+    {
+      "category": "none-unrelated",
+      "relevant": [],
+      "en": "How do I file my tax return?",
+      "ru": "Как подать налоговую декларацию?"
+    },
+    {
+      "category": "none-unrelated",
+      "relevant": [],
+      "en": "naming types in a GraphQL schema",
+      "ru": "как называть типы в схеме GraphQL"
+    },
+    {
+      "category": "none-unrelated",
+      "relevant": [],
+      "en": "Which camera should I buy for a trip to the mountains?",
+      "ru": "Какую камеру купить для поездки в горы?"
+    },
+    {
+      "category": "none-unrelated",
+      "relevant": [],
+      "en": "Terraform state locking",
+      "ru": "блокировка состояния Terraform"
+    },
+    {
+      "category": "none-unrelated",
+      "relevant": [],
+      "en": "Explain how garbage collection works in Java.",
+      "ru": "Объясни, как работает сборка мусора в Java."
+    },
+    {
+      "category": "none-unrelated",
+      "relevant": [],
+      "en": "sheet music for the violin",
+      "ru": "ноты для скрипки"
+    },
+    {
+      "category": "none-unrelated",
+      "relevant": [],
+      "en": "Is there a rule for company cars?",
+      "ru": "Есть ли правила для служебных машин?"
+    },
+    {
+      "category": "none-unrelated",
+      "relevant": [],
+      "en": "size of an Elasticsearch cluster",
+      "ru": "размер кластера Elasticsearch"
+    },
+    {
+      "category": "none-unrelated",
+      "relevant": [],
+      "en": "How do I train a neural network on X-ray images?",
+      "ru": "Как обучить нейросеть на рентгеновских снимках?"
+    }
+  ]
+}

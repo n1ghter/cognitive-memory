@@ -127,6 +127,7 @@ describe('Repository engineering invariants (AGENTS.md / ADR 0002 / ADR 0004)', 
     const cyrillicAllowlist = new Set([
       'evals/dataset.json',
       'evals/multilingual/heldout.json',
+      'evals/multilingual/long.json',
       'evals/multilingual/tuning.json',
       'src/retrieval.ts',
       'src/wordforms.ts',

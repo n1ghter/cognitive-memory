@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-30",
+  "updatedAt": "2027-01-02",
   "tolerance": 0.0001,
   "profiles": {
     "offline-bm25": {
@@ -267,6 +267,13 @@
       "defaultThresholdPrecision": 0.9,
       "defaultThresholdHitAt1": 0.95
     },
+    "multilingual, heldout, words only, long memories, english questions": {
+      "defaultThresholdRecall": 0.55,
+      "defaultThresholdPrecision": 0.2,
+      "defaultThresholdHitAt1": 0.35,
+      "recallWithWeakMatches": 0.65,
+      "negativeAbstention": 0.25
+    },
     "multilingual, heldout, qwen3-embedding:0.6b, russian": {
       "defaultThresholdRecall": 0.8,
       "defaultThresholdPrecision": 0.8,
@@ -319,6 +326,20 @@
       "defaultThresholdPrecision": 0.9,
       "defaultThresholdHitAt1": 1
     },
+    "multilingual, heldout, qwen3-embedding:0.6b, long memories, english questions": {
+      "defaultThresholdRecall": 0.6,
+      "defaultThresholdPrecision": 0.7,
+      "defaultThresholdHitAt1": 0.55,
+      "recallWithWeakMatches": 0.85,
+      "negativeAbstention": 0.6
+    },
+    "multilingual, heldout, qwen3-embedding:0.6b, long memories, russian questions": {
+      "defaultThresholdRecall": 0.35,
+      "defaultThresholdPrecision": 0.75,
+      "defaultThresholdHitAt1": 0.35,
+      "recallWithWeakMatches": 0.85,
+      "negativeAbstention": 0.9
+    },
     "multilingual, heldout, qwen3-embedding:8b, russian": {
       "defaultThresholdRecall": 0.9,
       "defaultThresholdPrecision": 0.8,
@@ -370,6 +391,20 @@
       "defaultThresholdRecall": 0.95,
       "defaultThresholdPrecision": 0.95,
       "defaultThresholdHitAt1": 1
+    },
+    "multilingual, heldout, qwen3-embedding:8b, long memories, english questions": {
+      "defaultThresholdRecall": 0.65,
+      "defaultThresholdPrecision": 0.8,
+      "defaultThresholdHitAt1": 0.6,
+      "recallWithWeakMatches": 0.9,
+      "negativeAbstention": 0.7
+    },
+    "multilingual, heldout, qwen3-embedding:8b, long memories, russian questions": {
+      "defaultThresholdRecall": 0.5,
+      "defaultThresholdPrecision": 0.85,
+      "defaultThresholdHitAt1": 0.5,
+      "recallWithWeakMatches": 0.9,
+      "negativeAbstention": 0.85
     }
   }
 }

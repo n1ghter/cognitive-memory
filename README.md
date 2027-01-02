@@ -119,7 +119,7 @@ Without Docker, `npx -y @cemised/cognitive-memory http` binds strictly to `127.0
 
 | Tool                 | Purpose                                                                                                                                                                                                             |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `memory_search`      | Search by words (FTS5 BM25) and optional embeddings (`mode: hybrid \| bm25 \| vector`), `scope` (`all` by default, or `local` \| `global`), `profile`, `includeSuperseded`, and bounded 1–2 hop `includeGraph` (`graphDepth: 1 \| 2`). |
+| `memory_search`      | Search by words (FTS5 BM25) and optional embeddings (`mode: hybrid \| bm25 \| vector`). `results` fit the query; if there are fewer than three, the closest others come along as `weak_matches`. Takes `scope` (`all` by default, or `local` \| `global`), `profile`, `includeSuperseded`, and bounded 1–2 hop `includeGraph` (`graphDepth: 1 \| 2`). |
 | `memory_store`       | Store a memory (zero-Ollama safe) with exact deduplication, `scope`, `profile`, `importance`, zero-copy `metadata.ref` pointers, and `supersedes`, which replaces an older memory as a whole and returns its text. |
 | `memory_relate`      | Create a typed graph edge between two memory nodes or link a memory to an external `obsidian://` / `vault://` URI (`grounded_in`, `references`).                                                                    |
 | `memory_sync`        | Bidirectional sync between local Markdown/Obsidian notes and SQLite.                                                                                                                                                |
@@ -160,7 +160,7 @@ pnpm eval:languages                                      # six languages, record
 | `vector` (hash baseline)  |     81.3% |     70.8% |     74.8% |     75.3% |                    14.6% |         100.0% |     100.0% (0% leak) |
 | **`hybrid` (both)**       | **87.5%** | **79.2%** | **81.0%** | **82.6%** |                **75.0%** |     **100.0%** | **100.0% (0% leak)** |
 
-The tests compare this table with the evals. Only 6 of the queries have no answer, and the thresholds were chosen with them, so expect less silence in practice. [ADR 0006](docs/adr/0006-relevance-over-background-and-any-language.md#consequences) lists results for held-out questions in six languages, with and without a model.
+The tests compare this table with the evals. It counts `results` only, not `weak_matches`. Only 6 of the queries have no answer, and the thresholds were chosen with them, so expect less silence in practice. [ADR 0006](docs/adr/0006-relevance-over-background-and-any-language.md#consequences) lists results for held-out questions in six languages, with and without a model.
 
 Optional read-only 3D Graph Explorer:
 
