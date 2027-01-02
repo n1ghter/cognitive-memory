@@ -228,6 +228,18 @@ describe('Zero-Ollama FTS5 BM25 & Hybrid Retrieval', () => {
       expect(metaText).not.toContain('agent_core');
     });
 
+    it.each([
+      ['small letters and digits', '7f'.repeat(100_000)],
+      ['capital letters', 'GATTACA'.repeat(30_000)],
+    ])(
+      'splits a huge word of %s at once, because the server cannot answer in the meantime',
+      { timeout: 5000 },
+      (_, word) => {
+        expect(extractCodeTokens(word)).toBe('');
+        expect(extractCodeTokens(`seq-${word}`)).toBe(`seq ${word} seq${word}`.toLowerCase());
+      }
+    );
+
     it('matches camelCase/snake_case code identifiers, morphological variants, and weighted metadata in zero-Ollama mode', async () => {
       process.env.EMBEDDING_PROVIDER = 'none';
 
