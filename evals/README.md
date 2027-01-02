@@ -65,7 +65,7 @@ pnpm eval:languages                   # tuning questions
 pnpm eval:languages --split heldout   # last check of a finished change
 
 # Add a model: embeds all texts with local Ollama and writes a file of about 340 KB
-EMBEDDING_MODEL=embeddinggemma pnpm eval:languages --record
+EMBEDDING_MODEL=bge-m3 pnpm eval:languages --record
 ```
 
 Floors in `baseline.json` are the measured values rounded down to steps of 5 points. A single question can move a result by several points, so small differences mean little. The texts were written by an AI model, and the Latvian, German, Chinese and Japanese ones were not checked by native speakers.

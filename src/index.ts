@@ -4,6 +4,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import { DatabaseManager } from './db.js';
+import { getEmbeddingModel } from './models.js';
 import { createHttpMcpApp, isLoopbackHost, resolveHttpBindConfig } from './server/http.js';
 import { executeMemoryClearAll } from './tools/clear.js';
 import { executeMemoryConsolidate } from './tools/consolidate.js';
@@ -546,7 +547,7 @@ const USAGE = `Usage: cognitive-memory [command]
 
 Without a command, it runs the MCP server on stdin and stdout. Editors start it that way.
 
-  setup              add the server to the editors on this computer (--dry-run)
+  setup              add the server to the editors on this computer (--model <name>, --dry-run)
   init               add instructions for agents and hooks to this project (--no-hooks, --agents=claude,cursor)
   dashboard          show the memories in the browser (--port 3001)
   restore [id ...]   list memories that are switched off, or switch them on again (--all)
@@ -602,10 +603,14 @@ if (['--help', '-h'].some((flag) => process.argv.includes(flag)) || process.argv
       process.exit(1);
     });
 } else if (process.argv[2] === 'setup') {
-  import('./cli/setup.js')
-    .then((m) => m.runSetup(m.parseSetupCliArgs(process.argv.slice(3))))
+  Promise.all([import('./cli/setup.js'), import('./cli/setup_model.js')])
+    .then(async ([{ parseSetupCliArgs, runSetup }, { runModelSetup }]) => {
+      const options = parseSetupCliArgs(process.argv.slice(3));
+      await runSetup(options);
+      await runModelSetup(options);
+    })
     .catch((err) => {
-      console.error('Setup failed:', err);
+      console.error('Setup failed:', err?.message ?? err);
       process.exit(1);
     });
 } else if (process.argv[2] === 'import-tool') {
@@ -668,7 +673,7 @@ if (['--help', '-h'].some((flag) => process.argv.includes(flag)) || process.argv
   import('./vectors.js')
     .then((m) => m.fillMissingVectors(['main', 'global']))
     .then((res) => {
-      console.error(JSON.stringify(res, null, 2));
+      console.error(JSON.stringify({ model: getEmbeddingModel(), ...res }, null, 2));
       DatabaseManager.close();
     })
     .catch((err) => {

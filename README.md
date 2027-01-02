@@ -39,13 +39,7 @@ Native auto-memory in Claude Code, Cursor, Antigravity, and Windsurf locks your 
 
 - Node.js **v24+** (v22 works from 22.14 on)
 - `pnpm` **v9+** (for building from source)
-- **Optional** [Ollama](https://ollama.com/) on port `11434` to enable dense hybrid embeddings (completely optional — set `EMBEDDING_PROVIDER=none` for explicit lexical-only mode, or leave default `auto` for automatic fallback):
-
-  ```bash
-  ollama pull qwen3-embedding:8b
-  ```
-
-  To use another model, set `EMBEDDING_MODEL`. Your memories are then embedded again in the background; `cognitive-memory embed` does it at once.
+- **Optional:** [Ollama](https://ollama.com/download), to [search by meaning](#3-search-by-meaning-optional)
 
 ### 1. Connect Your AI Editors (Once Per Machine)
 
@@ -65,6 +59,40 @@ npx -y @cemised/cognitive-memory init
 ```
 
 With the hooks that `init` adds for Claude Code, every new session starts with the memories stored for all projects (`scope: "global"`, at most 20).
+
+### 3. Search by Meaning (Optional)
+
+Without a model, search compares words. With one, it also finds facts that are worded differently or stored in another language. Install an up-to-date [Ollama](https://ollama.com/download), which runs the model on your computer, and download the default model:
+
+```bash
+ollama pull embeddinggemma-2:270m
+```
+
+Search uses it from then on. With any of these models, nearly every right memory reaches the agent. They differ in how often they also return something that does not fit:
+
+| Model | Download | Right memory shown | Same for longer notes | No results if there is no answer | Suits |
+| --- | ---: | ---: | ---: | ---: | --- |
+| No model, words only | – | 61% | 39% | 71% | |
+| `embeddinggemma-2:270m` (default) | 0.3 GB | 97% | 91% | 69% | Any computer |
+| `qwen3-embedding:8b` | 4.7 GB | 98% | 93% | 76% | Strong computers |
+| `huggingface.co/p4ulbr4dl3y/giga-embeddings-instruct-480M-0826-GGUF:Q8_0` | 0.5 GB | 98% | 96% | 86% | Any computer |
+| `huggingface.co/ai-babai/giga-embeddings-0826-3b-gguf:Q4_K_M` | 2.0 GB | 99% | 99% | 88% | Strong computers |
+
+The numbers come from the held-out questions of the [evals](evals/README.md#track-f-languages), in six languages; the longer notes are in English, with questions in English and Russian ([more](docs/adr/0007-small-default-model-and-model-profiles.md#consequences)). `weak_matches` count as shown, but not as results. A strong computer has a graphics card with 8 GB, or Apple Silicon and 16 GB; `setup` names the models that suit yours. Both Giga-Embeddings are by Sber, which promises Russian and English only, and their files for Ollama are community builds.
+
+To use another model, pull it. Then close your editors and name it once for all of them:
+
+```bash
+npx -y @cemised/cognitive-memory setup --model qwen3-embedding:8b
+```
+
+`ollama pull` of Giga-Embeddings 3B can end with `no Location header in response`. Ollama 0.40.26 stumbles over the licence file, after the model itself has arrived. This completes it:
+
+```bash
+curl http://127.0.0.1:11434/api/create -d '{"model": "huggingface.co/ai-babai/giga-embeddings-0826-3b-gguf:Q4_K_M", "files": {"model.gguf": "sha256:6107a9c6639d275c708fa227d5a3cfb285b2cc4b123ef39b1fecb760bd4ef5c0"}}'
+```
+
+`EMBEDDING_MODEL` in the `env` of a server goes before that choice, and `EMBEDDING_PROVIDER=none` turns models off. Memories that the model has not read yet are embedded in the background, a part with every search; `cognitive-memory embed` does it at once. If you have `qwen3-embedding:8b`, the default up to version 2.1, and not the new one, it stays in use.
 
 ### Manual MCP Configuration
 

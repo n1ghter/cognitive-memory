@@ -1,3 +1,4 @@
+import { profileOf } from './models.js';
 import {
   extractIndexVariants,
   foldWord,
@@ -442,11 +443,6 @@ export function getEmbeddingProvider(env: NodeJS.ProcessEnv = process.env): Embe
   return 'auto';
 }
 
-/** Resolves the Ollama model that embeds memories and queries. */
-export function getEmbeddingModel(env: NodeJS.ProcessEnv = process.env): string {
-  return env.EMBEDDING_MODEL || 'qwen3-embedding:8b';
-}
-
 // ============================================================================
 // Query Tokenization, FTS5 Query Building, IDF Coverage & Confidence Gating
 // ============================================================================
@@ -760,15 +756,13 @@ const GAIN_WITHOUT_VECTOR = 0.6;
 const MIN_POSSIBLE_ANSWERS = 3;
 
 /**
- * Real texts rarely score lower than this: 1% of the pairs in the evals with `qwen3-embedding:0.6b`,
- * none with 8B. A lower value usually means that the vector does not describe the text, because it
- * is random or comes from another model. If that is true of most memories, search falls back to the
- * plain `threshold`. A few models also place up to half of the unrelated texts lower.
+ * Some models place most unrelated texts near zero, and others none. So that all of them give a
+ * background, it only counts similarities from here on. Of a model that was not measured, a lower
+ * value rather means that the vector does not describe the text. If that is true of most memories,
+ * search falls back to the plain `threshold`.
  */
 export const MIN_COMPARABLE_SIMILARITY = 0.05;
 
-/** Multilingual models whose similarity was reliable in every language of the evals. */
-const MEASURED_MULTILINGUAL_MODELS = /qwen3-embedding|embeddinggemma|granite-embedding:278m/i;
 const LATIN_ONLY_RE = /^[\p{Script=Latin}\P{L}]*$/u;
 
 /**
@@ -777,7 +771,7 @@ const LATIN_ONLY_RE = /^[\p{Script=Latin}\P{L}]*$/u;
  * scripts only the measured multilingual models may.
  */
 export function canOverruleWords(query: string, embeddingModel: string): boolean {
-  return LATIN_ONLY_RE.test(query) || MEASURED_MULTILINGUAL_MODELS.test(embeddingModel);
+  return LATIN_ONLY_RE.test(query) || profileOf(embeddingModel) !== undefined;
 }
 
 export interface SimilarityTotals {
@@ -795,16 +789,20 @@ export interface SimilarityTotals {
  * about 0.2 to 0.7), so the same raw similarity can mean a direct hit or nothing at all.
  *
  * @param topSimilarities The highest similarities in descending order.
- * @returns The background, or null when too few memories are left to estimate it, or when most
- * vectors are not comparable with the query, for example after switching the embedding model.
+ * @param usual The usual background of the model if it was measured. It stands in while too few
+ * memories are left to estimate one.
+ * @returns The background. Without a usual one, it is null when it cannot be estimated, or when most
+ * vectors do not seem to describe their texts.
  */
 export function estimateBackground(
   { vectors, comparable, sum }: SimilarityTotals,
-  topSimilarities: number[]
+  topSimilarities: number[],
+  usual?: number
 ): number | null {
   const tenth = Math.min(Math.floor(comparable / 10), topSimilarities.length);
   const possibleAnswers = Math.max(MIN_POSSIBLE_ANSWERS, tenth);
-  if (comparable <= possibleAnswers || comparable < vectors / 2) return null;
+  if (comparable <= possibleAnswers) return usual ?? null;
+  if (usual === undefined && comparable < vectors / 2) return null;
   const answersSum = topSimilarities.slice(0, possibleAnswers).reduce((total, s) => total + s, 0);
   return (sum - answersSum) / (comparable - possibleAnswers);
 }
@@ -814,6 +812,8 @@ export interface RelevanceContext {
   background: number | null;
   /** Result of `canOverruleWords`. */
   overrulesWords: boolean;
+  /** Whether the model was measured, so that a similarity below `MIN_COMPARABLE_SIMILARITY` is real. */
+  isMeasured: boolean;
   threshold: number;
 }
 
@@ -823,19 +823,23 @@ export interface RelevanceCandidate {
   words?: WordMatch;
 }
 
+function isComparable(similarity: number | undefined, isMeasured: boolean): similarity is number {
+  return similarity !== undefined && (isMeasured || similarity >= MIN_COMPARABLE_SIMILARITY);
+}
+
 /**
  * Scores how well a memory answers the query: the similarity gained over the query's background,
  * as a share of the largest possible gain, plus a bonus for matching words. This puts every model
  * and language on the same scale.
  */
 function scoreRelevance(
-  { vecSimilarity: similarity = 0, words }: RelevanceCandidate,
-  background: number | null
+  { vecSimilarity: similarity, words }: RelevanceCandidate,
+  { background, isMeasured }: RelevanceContext
 ): number {
   const coverage = words?.coverage ?? 0;
   const wordBonus = WORD_MATCH_WEIGHT * coverage;
-  if (background === null) return similarity + wordBonus;
-  if (similarity < MIN_COMPARABLE_SIMILARITY) return GAIN_WITHOUT_VECTOR * coverage + wordBonus;
+  if (background === null) return (similarity ?? 0) + wordBonus;
+  if (!isComparable(similarity, isMeasured)) return GAIN_WITHOUT_VECTOR * coverage + wordBonus;
   return (similarity - background) / Math.max(1 - background, Number.EPSILON) + wordBonus;
 }
 
@@ -851,19 +855,20 @@ function scoreRelevance(
  */
 export function selectRelevant<T extends RelevanceCandidate>(
   rows: T[],
-  { background, overrulesWords, threshold }: RelevanceContext,
+  context: RelevanceContext,
   isConfidentMatch: (row: T) => boolean
 ): (T & { relevance: number })[] {
+  const { background, overrulesWords, isMeasured, threshold } = context;
   const ranked = rows
-    .map((row) => ({ ...row, relevance: scoreRelevance(row, background) }))
+    .map((row) => ({ ...row, relevance: scoreRelevance(row, context) }))
     .sort((a, b) => b.relevance - a.relevance);
   if (threshold <= 0) return ranked;
 
   const lowestRelevance = threshold * TYPICAL_ANSWER_RELEVANCE;
   return ranked.filter((row) => {
-    const similarity = row.vecSimilarity ?? 0;
+    const similarity = row.vecSimilarity;
+    if (!isComparable(similarity, isMeasured)) return isConfidentMatch(row);
     if (background === null) return similarity >= threshold || isConfidentMatch(row);
-    if (similarity < MIN_COMPARABLE_SIMILARITY) return isConfidentMatch(row);
     return (
       row.relevance >= lowestRelevance ||
       ((row.words?.coverage ?? 0) > 0.999 && similarity >= background) ||

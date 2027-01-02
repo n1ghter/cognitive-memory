@@ -221,6 +221,110 @@
       "defaultThresholdPrecision": 0.95,
       "defaultThresholdHitAt1": 1
     },
+    "multilingual, tuning, embeddinggemma-2:270m, russian": {
+      "defaultThresholdRecall": 0.85,
+      "defaultThresholdPrecision": 0.7,
+      "defaultThresholdHitAt1": 0.85,
+      "negativeAbstention": 0.7
+    },
+    "multilingual, tuning, embeddinggemma-2:270m, english": {
+      "defaultThresholdRecall": 0.9,
+      "defaultThresholdPrecision": 0.65,
+      "defaultThresholdHitAt1": 0.95,
+      "negativeAbstention": 0.65
+    },
+    "multilingual, tuning, embeddinggemma-2:270m, other languages": {
+      "defaultThresholdRecall": 0.85,
+      "defaultThresholdPrecision": 0.8,
+      "defaultThresholdHitAt1": 0.85,
+      "negativeAbstention": 0.75
+    },
+    "multilingual, tuning, embeddinggemma-2:270m, across languages": {
+      "defaultThresholdRecall": 0.65,
+      "defaultThresholdPrecision": 0.85,
+      "defaultThresholdHitAt1": 0.65,
+      "negativeAbstention": 0.85
+    },
+    "multilingual, tuning, embeddinggemma-2:270m, across languages, asked again if empty": {
+      "defaultThresholdRecall": 0.9,
+      "defaultThresholdPrecision": 0.85,
+      "defaultThresholdHitAt1": 0.9,
+      "negativeAbstention": 0.7
+    },
+    "multilingual, tuning, embeddinggemma-2:270m, russian and english in one query": {
+      "defaultThresholdRecall": 0.85,
+      "defaultThresholdPrecision": 0.75,
+      "defaultThresholdHitAt1": 0.85,
+      "negativeAbstention": 0.75
+    },
+    "multilingual, tuning, embeddinggemma-2:270m, russian with english tags, english queries": {
+      "defaultThresholdRecall": 0.8,
+      "defaultThresholdPrecision": 0.8,
+      "defaultThresholdHitAt1": 0.8,
+      "negativeAbstention": 0.8
+    },
+    "multilingual, tuning, embeddinggemma-2:270m, changed facts, russian": {
+      "defaultThresholdRecall": 0.8,
+      "defaultThresholdPrecision": 0.95,
+      "defaultThresholdHitAt1": 1
+    },
+    "multilingual, tuning, embeddinggemma-2:270m, changed facts, english": {
+      "defaultThresholdRecall": 0.95,
+      "defaultThresholdPrecision": 0.95,
+      "defaultThresholdHitAt1": 1
+    },
+    "multilingual, tuning, huggingface.co/p4ulbr4dl3y/giga-embeddings-instruct-480M-0826-GGUF:Q8_0, russian": {
+      "defaultThresholdRecall": 0.8,
+      "defaultThresholdPrecision": 0.8,
+      "defaultThresholdHitAt1": 0.85,
+      "negativeAbstention": 0.8
+    },
+    "multilingual, tuning, huggingface.co/p4ulbr4dl3y/giga-embeddings-instruct-480M-0826-GGUF:Q8_0, english": {
+      "defaultThresholdRecall": 0.85,
+      "defaultThresholdPrecision": 0.75,
+      "defaultThresholdHitAt1": 0.85,
+      "negativeAbstention": 0.8
+    },
+    "multilingual, tuning, huggingface.co/p4ulbr4dl3y/giga-embeddings-instruct-480M-0826-GGUF:Q8_0, other languages": {
+      "defaultThresholdRecall": 0.8,
+      "defaultThresholdPrecision": 0.8,
+      "defaultThresholdHitAt1": 0.75,
+      "negativeAbstention": 0.8
+    },
+    "multilingual, tuning, huggingface.co/p4ulbr4dl3y/giga-embeddings-instruct-480M-0826-GGUF:Q8_0, across languages": {
+      "defaultThresholdRecall": 0.6,
+      "defaultThresholdPrecision": 0.9,
+      "defaultThresholdHitAt1": 0.6,
+      "negativeAbstention": 0.9
+    },
+    "multilingual, tuning, huggingface.co/p4ulbr4dl3y/giga-embeddings-instruct-480M-0826-GGUF:Q8_0, across languages, asked again if empty": {
+      "defaultThresholdRecall": 0.85,
+      "defaultThresholdPrecision": 0.9,
+      "defaultThresholdHitAt1": 0.85,
+      "negativeAbstention": 0.8
+    },
+    "multilingual, tuning, huggingface.co/p4ulbr4dl3y/giga-embeddings-instruct-480M-0826-GGUF:Q8_0, russian and english in one query": {
+      "defaultThresholdRecall": 0.8,
+      "defaultThresholdPrecision": 0.85,
+      "defaultThresholdHitAt1": 0.85,
+      "negativeAbstention": 0.85
+    },
+    "multilingual, tuning, huggingface.co/p4ulbr4dl3y/giga-embeddings-instruct-480M-0826-GGUF:Q8_0, russian with english tags, english queries": {
+      "defaultThresholdRecall": 0.75,
+      "defaultThresholdPrecision": 0.8,
+      "defaultThresholdHitAt1": 0.75,
+      "negativeAbstention": 0.85
+    },
+    "multilingual, tuning, huggingface.co/p4ulbr4dl3y/giga-embeddings-instruct-480M-0826-GGUF:Q8_0, changed facts, russian": {
+      "defaultThresholdRecall": 0.75,
+      "defaultThresholdPrecision": 1,
+      "defaultThresholdHitAt1": 0.95
+    },
+    "multilingual, tuning, huggingface.co/p4ulbr4dl3y/giga-embeddings-instruct-480M-0826-GGUF:Q8_0, changed facts, english": {
+      "defaultThresholdRecall": 0.85,
+      "defaultThresholdPrecision": 1,
+      "defaultThresholdHitAt1": 1
+    },
     "multilingual, heldout, words only, russian": {
       "defaultThresholdRecall": 0.75,
       "defaultThresholdPrecision": 0.75,
@@ -405,6 +509,138 @@
       "defaultThresholdHitAt1": 0.5,
       "recallWithWeakMatches": 0.9,
       "negativeAbstention": 0.85
+    },
+    "multilingual, heldout, embeddinggemma-2:270m, russian": {
+      "defaultThresholdRecall": 0.85,
+      "defaultThresholdPrecision": 0.75,
+      "defaultThresholdHitAt1": 0.85,
+      "negativeAbstention": 0.65
+    },
+    "multilingual, heldout, embeddinggemma-2:270m, english": {
+      "defaultThresholdRecall": 0.95,
+      "defaultThresholdPrecision": 0.7,
+      "defaultThresholdHitAt1": 0.95,
+      "negativeAbstention": 0.55
+    },
+    "multilingual, heldout, embeddinggemma-2:270m, other languages": {
+      "defaultThresholdRecall": 0.85,
+      "defaultThresholdPrecision": 0.7,
+      "defaultThresholdHitAt1": 0.85,
+      "negativeAbstention": 0.5
+    },
+    "multilingual, heldout, embeddinggemma-2:270m, across languages": {
+      "defaultThresholdRecall": 0.8,
+      "defaultThresholdPrecision": 0.85,
+      "defaultThresholdHitAt1": 0.85,
+      "negativeAbstention": 0.8
+    },
+    "multilingual, heldout, embeddinggemma-2:270m, across languages, asked again if empty": {
+      "defaultThresholdRecall": 0.9,
+      "defaultThresholdPrecision": 0.85,
+      "defaultThresholdHitAt1": 0.9,
+      "negativeAbstention": 0.6
+    },
+    "multilingual, heldout, embeddinggemma-2:270m, russian and english in one query": {
+      "defaultThresholdRecall": 0.9,
+      "defaultThresholdPrecision": 0.8,
+      "defaultThresholdHitAt1": 0.9,
+      "negativeAbstention": 0.65
+    },
+    "multilingual, heldout, embeddinggemma-2:270m, russian with english tags, english queries": {
+      "defaultThresholdRecall": 0.85,
+      "defaultThresholdPrecision": 0.85,
+      "defaultThresholdHitAt1": 0.9,
+      "negativeAbstention": 0.8
+    },
+    "multilingual, heldout, embeddinggemma-2:270m, changed facts, russian": {
+      "defaultThresholdRecall": 0.85,
+      "defaultThresholdPrecision": 1,
+      "defaultThresholdHitAt1": 1
+    },
+    "multilingual, heldout, embeddinggemma-2:270m, changed facts, english": {
+      "defaultThresholdRecall": 1,
+      "defaultThresholdPrecision": 0.95,
+      "defaultThresholdHitAt1": 1
+    },
+    "multilingual, heldout, embeddinggemma-2:270m, long memories, english questions": {
+      "defaultThresholdRecall": 0.45,
+      "defaultThresholdPrecision": 0.8,
+      "defaultThresholdHitAt1": 0.45,
+      "recallWithWeakMatches": 0.9,
+      "negativeAbstention": 0.6
+    },
+    "multilingual, heldout, embeddinggemma-2:270m, long memories, russian questions": {
+      "defaultThresholdRecall": 0.2,
+      "defaultThresholdPrecision": 0.9,
+      "defaultThresholdHitAt1": 0.2,
+      "recallWithWeakMatches": 0.85,
+      "negativeAbstention": 0.9
+    },
+    "multilingual, heldout, huggingface.co/p4ulbr4dl3y/giga-embeddings-instruct-480M-0826-GGUF:Q8_0, russian": {
+      "defaultThresholdRecall": 0.8,
+      "defaultThresholdPrecision": 0.9,
+      "defaultThresholdHitAt1": 0.85,
+      "negativeAbstention": 0.8
+    },
+    "multilingual, heldout, huggingface.co/p4ulbr4dl3y/giga-embeddings-instruct-480M-0826-GGUF:Q8_0, english": {
+      "defaultThresholdRecall": 0.9,
+      "defaultThresholdPrecision": 0.8,
+      "defaultThresholdHitAt1": 0.9,
+      "negativeAbstention": 0.75
+    },
+    "multilingual, heldout, huggingface.co/p4ulbr4dl3y/giga-embeddings-instruct-480M-0826-GGUF:Q8_0, other languages": {
+      "defaultThresholdRecall": 0.8,
+      "defaultThresholdPrecision": 0.8,
+      "defaultThresholdHitAt1": 0.8,
+      "negativeAbstention": 0.75
+    },
+    "multilingual, heldout, huggingface.co/p4ulbr4dl3y/giga-embeddings-instruct-480M-0826-GGUF:Q8_0, across languages": {
+      "defaultThresholdRecall": 0.7,
+      "defaultThresholdPrecision": 0.95,
+      "defaultThresholdHitAt1": 0.7,
+      "negativeAbstention": 0.9
+    },
+    "multilingual, heldout, huggingface.co/p4ulbr4dl3y/giga-embeddings-instruct-480M-0826-GGUF:Q8_0, across languages, asked again if empty": {
+      "defaultThresholdRecall": 0.85,
+      "defaultThresholdPrecision": 0.9,
+      "defaultThresholdHitAt1": 0.9,
+      "negativeAbstention": 0.8
+    },
+    "multilingual, heldout, huggingface.co/p4ulbr4dl3y/giga-embeddings-instruct-480M-0826-GGUF:Q8_0, russian and english in one query": {
+      "defaultThresholdRecall": 0.85,
+      "defaultThresholdPrecision": 0.85,
+      "defaultThresholdHitAt1": 0.85,
+      "negativeAbstention": 0.8
+    },
+    "multilingual, heldout, huggingface.co/p4ulbr4dl3y/giga-embeddings-instruct-480M-0826-GGUF:Q8_0, russian with english tags, english queries": {
+      "defaultThresholdRecall": 0.75,
+      "defaultThresholdPrecision": 0.95,
+      "defaultThresholdHitAt1": 0.8,
+      "negativeAbstention": 0.9
+    },
+    "multilingual, heldout, huggingface.co/p4ulbr4dl3y/giga-embeddings-instruct-480M-0826-GGUF:Q8_0, changed facts, russian": {
+      "defaultThresholdRecall": 0.95,
+      "defaultThresholdPrecision": 1,
+      "defaultThresholdHitAt1": 1
+    },
+    "multilingual, heldout, huggingface.co/p4ulbr4dl3y/giga-embeddings-instruct-480M-0826-GGUF:Q8_0, changed facts, english": {
+      "defaultThresholdRecall": 0.95,
+      "defaultThresholdPrecision": 0.95,
+      "defaultThresholdHitAt1": 1
+    },
+    "multilingual, heldout, huggingface.co/p4ulbr4dl3y/giga-embeddings-instruct-480M-0826-GGUF:Q8_0, long memories, english questions": {
+      "defaultThresholdRecall": 0.4,
+      "defaultThresholdPrecision": 0.85,
+      "defaultThresholdHitAt1": 0.4,
+      "recallWithWeakMatches": 0.95,
+      "negativeAbstention": 0.7
+    },
+    "multilingual, heldout, huggingface.co/p4ulbr4dl3y/giga-embeddings-instruct-480M-0826-GGUF:Q8_0, long memories, russian questions": {
+      "defaultThresholdRecall": 0.3,
+      "defaultThresholdPrecision": 1,
+      "defaultThresholdHitAt1": 0.3,
+      "recallWithWeakMatches": 0.95,
+      "negativeAbstention": 0.9
     }
   }
 }

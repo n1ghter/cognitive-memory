@@ -1,6 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import fs from 'node:fs';
+import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -331,8 +332,8 @@ describe('CLI Scripts', () => {
     }
 
     /** Runs the compiled program until it ends by itself. */
-    async function run(args: string[], port = '') {
-      const proc = start(args, { PORT: port });
+    async function run(args: string[], env: Record<string, string> = {}) {
+      const proc = start(args, { PORT: '', ...env });
       let output = '';
       for (const stream of [proc.stdout, proc.stderr]) {
         stream.on('data', (chunk) => {
@@ -368,7 +369,7 @@ describe('CLI Scripts', () => {
       await once(blocker, 'listening');
       const port = String((blocker.address() as net.AddressInfo).port);
 
-      const { output, code } = await run(args(port), port);
+      const { output, code } = await run(args(port), { PORT: port });
       blocker.close();
       expect(output).toContain('EADDRINUSE');
       expect(output).not.toMatch(/listening on|running at/);
@@ -409,6 +410,46 @@ describe('CLI Scripts', () => {
       const wrong = await run(['restore', 'missing']);
       expect(wrong.output).toMatch(/^Restore failed: 'missing' .*\n$/);
       expect(wrong.code).toBe(1);
+    });
+
+    it('uses the model that setup --model stored', async () => {
+      const asked: string[] = [];
+      const ollama = http.createServer(async (req, res) => {
+        let body = '';
+        for await (const chunk of req) body += chunk;
+        if (body) asked.push(JSON.parse(body).model);
+        res.end(JSON.stringify({ models: [{ name: 'bge-m3:latest' }], embeddings: [[1, 0]] }));
+      });
+      await once(ollama.listen(0, '127.0.0.1'), 'listening');
+      const env = {
+        HOME: tmpDir,
+        USERPROFILE: tmpDir,
+        MEMORY_GLOBAL_DB_PATH: path.join(tmpDir, 'global.sqlite'),
+        EMBEDDING_MODEL: '',
+        OLLAMA_URL: `http://127.0.0.1:${(ollama.address() as net.AddressInfo).port}`,
+      };
+      try {
+        // A dry run, because a real one would also change the editors of a developer on Windows
+        const setup = await run(['setup', '--model', 'bge-m3', '--dry-run'], env);
+        expect(setup.output).toContain('is on, with the model bge-m3.');
+        const file = setup.output.match(
+          /Would save the embedding model bge-m3 in (.+)\. Restart/
+        )?.[1];
+        fs.mkdirSync(path.dirname(file as string), { recursive: true });
+        fs.writeFileSync(file as string, 'bge-m3\n');
+
+        const embed = await run(['embed'], env);
+        expect(JSON.parse(embed.output)).toEqual({ model: 'bge-m3', embedded: 0, failed: 0 });
+        expect(asked).toEqual(['bge-m3']);
+
+        const wrong = await run(['setup', '--model'], env);
+        expect(wrong).toEqual({
+          output: expect.stringMatching(/^Setup failed: --model needs the name .*\n$/),
+          code: 1,
+        });
+      } finally {
+        ollama.close();
+      }
     });
 
     it('explains in one line that the port is not a number', async () => {

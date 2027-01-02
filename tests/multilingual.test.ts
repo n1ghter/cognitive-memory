@@ -12,7 +12,8 @@ const runs = SPLITS.flatMap((split) => embedders.map((model) => ({ split, model 
 /** Every run stores and searches several hundred texts, which takes seconds on slow CI runners. */
 const TIMEOUT_MS = 60_000;
 
-// Real embeddings of qwen3-embedding, recorded once. Raise the floors when search improves.
+// Real embeddings, recorded once from the models that the README compares. Raise the floors when
+// search improves.
 describe('questions in six languages', () => {
   beforeEach(() => {
     // The cache logs every text that it embeds, which would be thousands of lines

@@ -52,6 +52,7 @@ On `main`, not released yet.
 
 ## 🧭 v2.2.0 — Pluggable Embedders, Scale & Dogfooding Evals
 
+- [x] **A Default Model for Any Computer:** `embeddinggemma-2:270m` instead of `qwen3-embedding:8b`, larger models offered by `setup`, and prefixes for each model ([ADR 0007](docs/adr/0007-small-default-model-and-model-profiles.md), `#143`).
 - [ ] **Pluggable Embedders:** Clean `EmbeddingProvider` interface supporting `none`, local Ollama, OpenAI-compatible endpoints, or lazy-loaded local ONNX models with automatic deterministic fallback (`#143`).
 - [ ] **Scale & Track E Dogfooding Benchmarks:** Large-corpus latency/memory benchmarks and continuous regression ingestion from real cross-tool usage.
 
