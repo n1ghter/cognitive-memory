@@ -69,11 +69,11 @@ function isShared(vaultDir: string): boolean {
 export function hideFromGit(vaultDir: string): boolean {
   const file = path.join(vaultDir, '.gitignore');
   try {
-    if (fs.existsSync(file) || isShared(vaultDir)) return false;
     // Git does not follow a link, and it leads to a vault of the user's own
     if (fs.lstatSync(vaultDir).isSymbolicLink()) return false;
-    // Fails if there is a link, which could lead to a file outside of the vault
-    fs.writeFileSync(file, NOTES_GITIGNORE, { flag: 'wx' });
+    // A link counts as a file, also if it leads to none: writing would create one outside of the vault
+    if (fs.lstatSync(file, { throwIfNoEntry: false }) || isShared(vaultDir)) return false;
+    fs.writeFileSync(file, NOTES_GITIGNORE);
   } catch (err: any) {
     console.error(`[Notes] Could not keep ${vaultDir} out of git: ${err.message}`);
     return false;

@@ -362,9 +362,6 @@ describe('The folder of the notes', () => {
       fs.symlinkSync(path.join(dir, 'elsewhere'), ignoreFile(), 'junction');
       await (await start(project)).export();
       expect(fs.existsSync(path.join(dir, 'elsewhere'))).toBe(false);
-      expect(console.error).toHaveBeenCalledWith(
-        expect.stringMatching(/Could not keep .* out of git/)
-      );
     });
 
     describe('whose settings came with a downloaded project', () => {
@@ -390,8 +387,9 @@ describe('The folder of the notes', () => {
         fs.rmSync(path.join(project, '.git', 'objects', folder.slice(0, 2)), { recursive: true });
         git('config', 'core.repositoryFormatVersion', '1');
         git('config', 'extensions.partialClone', 'origin');
-        git('config', 'remote.origin.url', 'ssh://example.com/project');
-        addProgram('ssh');
+        git('config', 'remote.origin.url', 'ssh://localhost:1/project');
+        git('config', 'core.sshCommand', addProgram('ssh'));
+        // Some sandboxes start git without that setting. It then looks for the usual program
         vi.stubEnv('PATH', `${dir}${path.delimiter}${process.env.PATH}`);
       }
 
