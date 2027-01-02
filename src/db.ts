@@ -12,14 +12,6 @@ import { HAS_INDEX_VARIANTS_GLOB, NEEDS_INDEX_VARIANTS_GLOB } from './wordforms.
 const GLOBAL_DB_PATH =
   process.env.MEMORY_GLOBAL_DB_PATH || path.join(HOME_DIR, 'global-memory.sqlite');
 
-/** The folder for Markdown notes when a tool is called without `vaultPath`. */
-export function getDefaultVaultPath(): string {
-  // The notes lie beside the database, unless the user named a file for that
-  const { name } = DatabaseManager.getInstance();
-  const dir = process.env.MEMORY_DB_PATH ? projectDir() : path.dirname(name);
-  return path.join(dir, 'memories_export');
-}
-
 /**
  * Which memory database a tool reads from or writes to:
  * `local` is the project DB, `global` the attached user-wide DB, `all` both.
@@ -204,7 +196,7 @@ export class DatabaseManager {
    * such as `/`; the database then lives in the home folder, unless `MEMORY_DB_PATH` names a file.
    */
   private static openProjectDb(): Database.Database {
-    const file = process.env.MEMORY_DB_PATH || path.join(projectDir(), 'memory.sqlite');
+    const file = process.env.MEMORY_DB_PATH?.trim() || path.join(projectDir(), 'memory.sqlite');
     const dir = path.dirname(file);
     if (file !== ':memory:' && !fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
     try {

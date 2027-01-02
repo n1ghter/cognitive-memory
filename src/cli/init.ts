@@ -1,7 +1,7 @@
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { addIgnoreRules, databaseRules, findWorkTree, NOTES_GITIGNORE } from '../git_exclude.js';
+import { addIgnoreRules, databaseRules, findWorkTree } from '../git_exclude.js';
+import { hideFromGit } from '../notes_folder.js';
 import { projectDir, projectDirHere } from '../paths.js';
 
 export type InitAgentTarget = 'antigravity' | 'claude' | 'cursor';
@@ -248,16 +248,6 @@ export function mergeAntigravityHooksJson(
   return `${JSON.stringify(hooksDoc, null, 2)}\n`;
 }
 
-/** Tells whether git tracks files in `dir`. Assumes so if git cannot tell. */
-function hasTrackedFiles(dir: string): boolean {
-  const { status, stdout } = spawnSync('git', ['-C', dir, 'ls-files', '.'], {
-    // Windows looks for a program in the current folder first, and the project can hold one
-    cwd: path.dirname(process.execPath),
-    encoding: 'utf-8',
-  });
-  return status !== 0 || stdout !== '';
-}
-
 function escapeRegExp(str: string): string {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -371,9 +361,8 @@ export async function runInit(options: InitOptions = {}): Promise<InitResult> {
     // Notes that an earlier version exported, unless the project shares them
     for (const dir of new Set([cwd, projectDir(cwd)])) {
       const notesDir = path.join(dir, 'memories_export');
-      const ignorePath = path.join(notesDir, '.gitignore');
-      if (fs.existsSync(notesDir) && !fs.existsSync(ignorePath) && !hasTrackedFiles(notesDir)) {
-        writeIfChanged(ignorePath, NOTES_GITIGNORE, result);
+      if (fs.existsSync(notesDir) && hideFromGit(notesDir)) {
+        result.createdOrUpdated.push(path.join(notesDir, '.gitignore'));
       }
     }
   }

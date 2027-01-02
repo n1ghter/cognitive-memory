@@ -1,7 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { DatabaseManager, generateId, getDefaultVaultPath, normalizeRecordId } from '../db.js';
-import { NOTES_GITIGNORE } from '../git_exclude.js';
+import { DatabaseManager, generateId, normalizeRecordId } from '../db.js';
 import {
   findListed,
   formatRelation,
@@ -16,7 +15,7 @@ import {
   sameRelations,
   saveListedRelations,
 } from '../note_relations.js';
-import { pathKey } from '../paths.js';
+import { getDefaultVaultPath, hideNotesFromGit } from '../notes_folder.js';
 import {
   type FolderSearch,
   isOutdatedNote,
@@ -197,13 +196,9 @@ export async function executeMemoryExport(args: ExportArgs = {}): Promise<{
 }> {
   const exportDir = args.vaultPath ? path.resolve(args.vaultPath) : getDefaultVaultPath();
 
-  if (!fs.existsSync(exportDir)) {
-    fs.mkdirSync(exportDir, { recursive: true });
-    // A vault in another place is the user's own. Agents also name the default one
-    if (pathKey(exportDir) === pathKey(path.resolve(getDefaultVaultPath()))) {
-      fs.writeFileSync(path.join(exportDir, '.gitignore'), NOTES_GITIGNORE);
-    }
-  }
+  if (!fs.existsSync(exportDir)) fs.mkdirSync(exportDir, { recursive: true });
+  // Before the first note is there, because an agent can run `git add -A` at any moment
+  hideNotesFromGit(exportDir);
 
   const db = DatabaseManager.getInstance();
   // Before the memories are read: a note must not seem to know what another server does after that.
