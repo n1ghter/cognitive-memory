@@ -1349,6 +1349,57 @@ describe('Data safety regressions', () => {
       ).rejects.toThrow(/different databases/);
     });
 
+    it.each([
+      { first: 'deleted', order: ['delete', 'replace'] },
+      { first: 'replaced', order: ['replace', 'delete'] },
+    ])('never shows a deleted memory again, also if it was $first first', async ({ order }) => {
+      const old = await store('The user lives in Oslo and works at home');
+      const replace = () => executeMemoryStore({ text: 'The user works at home', supersedes: old });
+      for (const step of order) {
+        if (step === 'delete') await executeMemoryDelete({ id: old });
+        else await replace();
+      }
+
+      const answers = [
+        await replace(),
+        await executeMemorySearch({ query: 'works at home', includeSuperseded: true }),
+        await executeMemorySearch({ query: 'works at home', includeGraph: true }),
+      ];
+      expect(JSON.stringify(answers)).toContain('The user works at home');
+      expect(JSON.stringify(answers)).not.toContain('Oslo');
+      await executeMemoryExport({ vaultPath: vault, includeSuperseded: true });
+      expect(notes()).toHaveLength(1);
+    });
+
+    it('does not bring a deleted memory back through a note that an export refreshed', async () => {
+      const old = await store('The user lives in Oslo and works at home');
+      await executeMemoryExport({ vaultPath: vault });
+      age(old, 2);
+      await store('The user works at home', { supersedes: old });
+      await executeMemoryDelete({ id: old });
+      const db = DatabaseManager.getInstance();
+      db.exec(`UPDATE memory SET updated_at = datetime('now', '-1 hour') WHERE id = '${old}'`);
+      db.exec(`UPDATE deleted_memory SET deleted_at = datetime('now', '-1 hour')`);
+
+      await executeMemoryExport({ vaultPath: vault }); // As the Stop hook does, without a sync
+      await executeMemorySync({ vaultPath: vault });
+
+      const history = { query: 'works at home', includeSuperseded: true };
+      expect(JSON.stringify(await executeMemorySearch(history))).not.toContain('Oslo');
+      expect(notes()).toHaveLength(1);
+    });
+
+    it('shows a link to another note again if it is set again after it was deleted', async () => {
+      const sourceId = await store('The port table is in the vault');
+      const targetId = 'obsidian://vault/ports.md';
+      const relate = () => executeMemoryRelate({ sourceId, targetId, relationType: 'grounded_in' });
+      await relate();
+      await executeMemoryDelete({ id: targetId, hard: true });
+      await relate();
+      const { graph } = await executeMemorySearch({ query: 'port table', includeGraph: true });
+      expect(graph?.neighbors.map(({ id }) => id)).toEqual([targetId]);
+    });
+
     it('shows no deleted memories among the neighbours, nor what only they lead to', async () => {
       const seed = await store('The harbour lamp is green');
       const deleted = await store('The spare key hangs in the shed');

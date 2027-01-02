@@ -2,6 +2,7 @@ import { EmbeddingCache } from '../cache.js';
 import {
   DatabaseManager,
   IS_HIDDEN,
+  isDeleted,
   isHiddenByItself,
   type MemoryScope,
   scopeToSchemas,
@@ -162,9 +163,11 @@ export async function executeMemorySearch(args: SearchArgs) {
   const db = DatabaseManager.getInstance();
   const candidatePoolSize = Math.max(limit * 4, 25);
 
-  const activeCondition = includeSuperseded
-    ? "(m.is_active = 1 OR m.superseded_by IS NOT NULL) AND COALESCE(json_extract(m.metadata, '$.is_external'), 0) != 1"
-    : 'm.is_active = 1 AND m.valid_until IS NULL';
+  const activeIn = (schema: VectorSchema) =>
+    includeSuperseded
+      ? `m.rowid NOT IN (SELECT rowid FROM ${schema}.memory WHERE ${isDeleted(schema)})
+         AND (m.is_active = 1 OR m.superseded_by IS NOT NULL) AND COALESCE(json_extract(m.metadata, '$.is_external'), 0) != 1`
+      : 'm.is_active = 1 AND m.valid_until IS NULL';
 
   const provider = getEmbeddingProvider();
   const shouldRunBm25 = mode !== 'vector';
@@ -201,7 +204,7 @@ export async function executeMemorySearch(args: SearchArgs) {
     // Compute exact corpus document count N and per-term document frequency df(t) via indexed FTS5 lookups
     for (const schema of schemas) {
       const countRow = db
-        .prepare(`SELECT COUNT(*) AS n FROM ${schema}.memory m WHERE ${activeCondition}`)
+        .prepare(`SELECT COUNT(*) AS n FROM ${schema}.memory m WHERE ${activeIn(schema)}`)
         .get() as { n: number };
       totalDocs += countRow?.n ?? 0;
 
@@ -210,7 +213,7 @@ export async function executeMemorySearch(args: SearchArgs) {
         FROM ${schema}.fts_memory
         JOIN ${schema}.memory m ON ${schema}.fts_memory.rowid = m.rowid
         WHERE fts_memory MATCH ?
-          AND ${activeCondition}
+          AND ${activeIn(schema)}
       `);
       for (const term of terms) {
         const dfRow = dfStmt.get(formatFtsTermClause(term)) as { df: number } | undefined;
@@ -238,7 +241,7 @@ export async function executeMemorySearch(args: SearchArgs) {
         JOIN ${schema}.memory m ON ${schema}.fts_memory.rowid = m.rowid
         WHERE fts_memory MATCH ?
           AND rank MATCH 'bm25(1.0, 0.8, 0.5)'
-          AND ${activeCondition}
+          AND ${activeIn(schema)}
           AND (
             ? = 'all' OR
             (? = 'user' AND (json_extract(m.metadata, '$.profile') = 'user' OR json_extract(m.metadata, '$.profile') IS NULL)) OR
@@ -305,7 +308,7 @@ export async function executeMemorySearch(args: SearchArgs) {
           FROM ${schema}.memory m
           JOIN ${schema}.memory_vector v
             ON v.memory_id = m.id AND v.model = ? AND length(v.embedding) = ?
-          WHERE ${activeCondition}
+          WHERE ${activeIn(schema)}
             AND (
               ? = 'all' OR
               (? = 'user' AND (json_extract(m.metadata, '$.profile') = 'user' OR json_extract(m.metadata, '$.profile') IS NULL)) OR
@@ -482,7 +485,8 @@ export async function executeMemorySearch(args: SearchArgs) {
           WITH RECURSIVE
             links AS (
               SELECT * FROM ${schema}.edges WHERE NOT EXISTS (
-                SELECT 1 FROM ${schema}.memory WHERE id IN (source_id, target_id) AND ${IS_HIDDEN}
+                SELECT 1 FROM ${schema}.memory
+                WHERE id IN (source_id, target_id) AND (${IS_HIDDEN} OR ${isDeleted(schema)})
               )
             ),
             seeds(node_id, depth) AS (

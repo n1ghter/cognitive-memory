@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { DatabaseManager, generateId, normalizeRecordId } from '../db.js';
+import { DatabaseManager, generateId, isDeleted, normalizeRecordId } from '../db.js';
 import {
   findListed,
   formatRelation,
@@ -210,7 +210,8 @@ export async function executeMemoryExport(args: ExportArgs = {}): Promise<{
 
   // 1. Fetch memories (active only by default, or include temporally superseded history)
   const whereClause = args.includeSuperseded
-    ? "(is_active = 1 OR superseded_by IS NOT NULL) AND COALESCE(json_extract(metadata, '$.is_external'), 0) != 1"
+    ? `(is_active = 1 OR superseded_by IS NOT NULL) AND NOT (${isDeleted('main')})
+       AND COALESCE(json_extract(metadata, '$.is_external'), 0) != 1`
     : 'is_active = 1 AND valid_until IS NULL';
 
   const memories = db
@@ -227,7 +228,7 @@ export async function executeMemoryExport(args: ExportArgs = {}): Promise<{
         .prepare(
           `SELECT id, text, metadata, importance, is_active, created_at, updated_at, last_accessed_at, accessed_count, valid_from, valid_until, superseded_by
            FROM memory
-           WHERE is_active = 0 AND valid_until IS NOT NULL`
+           WHERE is_active = 0 AND valid_until IS NOT NULL AND NOT (${isDeleted('main')})`
         )
         .all() as (MemoryRecord & { updated_at: string | null })[]);
 
@@ -241,7 +242,8 @@ export async function executeMemoryExport(args: ExportArgs = {}): Promise<{
   );
 
   // Memories superseded since the last export: refresh notes that still present them as active,
-  // otherwise a reindex would bring the outdated facts back.
+  // otherwise a reindex would bring the outdated facts back. Not if they were deleted as well: a sync
+  // would take the refreshed note for one that the user wants to keep.
   const outdated = superseded.filter((mem) => {
     let note: ReturnType<typeof readNote>;
     try {
