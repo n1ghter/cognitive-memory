@@ -136,6 +136,37 @@ describe('Zero-Ollama FTS5 BM25 & Hybrid Retrieval', () => {
     });
   });
 
+  it('without a model, shows what shares a common word as a weak match', async () => {
+    process.env.EMBEDDING_PROVIDER = 'none';
+    const answer = 'The release checklist lives in the wiki';
+    const lookalike = 'The press release about the new office is a draft';
+    const search = (query: string) => executeMemorySearch({ query });
+    expect(await search('Where is the checklist?')).not.toHaveProperty('note');
+
+    await executeMemoryStore({ text: answer });
+    await executeMemoryStore({ text: lookalike });
+    const { results, weak_matches, note } = await search(
+      'Where is the release checklist of the mobile app?'
+    );
+    expect(results.map((r) => r.text)).toEqual([answer]);
+    expect(weak_matches?.map((r) => r.text)).toEqual([lookalike]);
+    // They can hide that the answer is there in another language
+    expect(note).toMatch(/weak matches.*search again in another language/is);
+
+    const nothing = await search('Где лежит список проверок?');
+    expect(nothing.results).toEqual([]);
+    expect(nothing).not.toHaveProperty('weak_matches');
+    expect(nothing.note).toMatch(/search again.*in another language/is);
+  });
+
+  it('refuses a search by meaning without a model, because an empty answer would mislead', async () => {
+    process.env.EMBEDDING_PROVIDER = 'none';
+    await executeMemoryStore({ text: 'The release checklist lives in the wiki' });
+    await expect(executeMemorySearch({ query: 'checklist', mode: 'vector' })).rejects.toThrow(
+      /needs an embedding model.*hybrid/
+    );
+  });
+
   it('judges how rare a word is in all searched databases together', async () => {
     process.env.EMBEDDING_PROVIDER = 'none';
     for (let i = 0; i < 27; i++) await executeMemoryStore({ text: `Unrelated note ${i}` });
@@ -205,6 +236,18 @@ describe('Zero-Ollama FTS5 BM25 & Hybrid Retrieval', () => {
       expect(metaText).not.toContain('e3b0c44298fc1c14');
       expect(metaText).not.toContain('agent_core');
     });
+
+    it.each([
+      ['small letters and digits', '7f'.repeat(100_000)],
+      ['capital letters', 'GATTACA'.repeat(30_000)],
+    ])(
+      'splits a huge word of %s at once, because the server cannot answer in the meantime',
+      { timeout: 5000 },
+      (_, word) => {
+        expect(extractCodeTokens(word)).toBe('');
+        expect(extractCodeTokens(`seq-${word}`)).toBe(`seq ${word} seq${word}`.toLowerCase());
+      }
+    );
 
     it('matches camelCase/snake_case code identifiers, morphological variants, and weighted metadata in zero-Ollama mode', async () => {
       process.env.EMBEDDING_PROVIDER = 'none';

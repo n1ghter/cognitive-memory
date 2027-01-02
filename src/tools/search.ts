@@ -2,6 +2,7 @@ import { EmbeddingCache } from '../cache.js';
 import {
   DatabaseManager,
   IS_HIDDEN,
+  isDeleted,
   isHiddenByItself,
   type MemoryScope,
   scopeToSchemas,
@@ -22,6 +23,7 @@ import {
   type SimilarityTotals,
   selectConfidentMatches,
   selectRelevant,
+  shorten,
   type WordMatch,
 } from '../retrieval.js';
 import { countMissingVectors, fillMissingVectorsInBackground, toVector } from '../vectors.js';
@@ -45,7 +47,7 @@ export interface SearchArgs {
    */
   threshold?: number;
   /**
-   * Optional database scope to search: `local` (default), `global`, or `all`.
+   * Optional database scope to search: `local`, `global`, or `all` (default).
    */
   scope?: MemoryScope;
   /**
@@ -105,6 +107,29 @@ const MAX_CHARS_READ = 400_000;
  */
 const MIN_DOCS_FOR_IDF = 10;
 
+/**
+ * The embedding of a memory is a mix of all that it says, so a fact among others looks less similar
+ * than it would alone, and the right memory can stay below the limit. If fewer memories than this
+ * reach it, the closest others come along as weak matches. An agent loses more by a missed memory
+ * than by an extra line.
+ */
+const MIN_SHOWN = 3;
+
+/**
+ * How much of a weak match to show. A huge memory can come along with almost any question, and clients
+ * limit the size of an answer: Claude Code puts it into a file above 50,000 characters.
+ */
+const MAX_WEAK_MATCH_LENGTH = 4000;
+
+const WEAK_MATCHES_NOTE =
+  'Weak matches fit the query less well, but one of them may still answer it. Read them before you conclude that nothing is stored, and ignore them if they are about something else. If none of them answers, search again in another language that memories may be written in, for example English.';
+
+const CUT_NOTE =
+  ' A text that ends with "…" is cut: search again with threshold 0 to read all of it.';
+
+const NOTHING_FOUND_NOTE =
+  'Nothing was found by the words of the query. Search again in another language that memories may be written in, for example English.';
+
 export interface SubgraphEdge {
   source_id: string;
   target_id: string;
@@ -148,11 +173,18 @@ export async function executeMemorySearch(args: SearchArgs) {
   const db = DatabaseManager.getInstance();
   const candidatePoolSize = Math.max(limit * 4, 25);
 
-  const activeCondition = includeSuperseded
-    ? "(m.is_active = 1 OR m.superseded_by IS NOT NULL) AND COALESCE(json_extract(m.metadata, '$.is_external'), 0) != 1"
-    : 'm.is_active = 1 AND m.valid_until IS NULL';
+  const activeIn = (schema: VectorSchema) =>
+    includeSuperseded
+      ? `m.rowid NOT IN (SELECT rowid FROM ${schema}.memory WHERE ${isDeleted(schema)})
+         AND (m.is_active = 1 OR m.superseded_by IS NOT NULL) AND COALESCE(json_extract(m.metadata, '$.is_external'), 0) != 1`
+      : 'm.is_active = 1 AND m.valid_until IS NULL';
 
   const provider = getEmbeddingProvider();
+  if (mode === 'vector' && provider === 'none') {
+    throw new Error(
+      `Mode 'vector' needs an embedding model, and EMBEDDING_PROVIDER is 'none'. Use mode 'hybrid'.`
+    );
+  }
   const shouldRunBm25 = mode !== 'vector';
   const shouldAttemptVector = mode !== 'bm25' && provider !== 'none';
 
@@ -180,13 +212,14 @@ export async function executeMemorySearch(args: SearchArgs) {
   const { ftsQuery, terms } = shouldRunBm25 ? buildFtsQuery(query) : { ftsQuery: '', terms: [] };
   const bm25Candidates: WordCandidate[] = [];
   let totalDocs = 0;
+  let hasMemories = false;
   const termDocFreqs = new Map<string, number>();
 
   if (shouldRunBm25 && ftsQuery) {
     // Compute exact corpus document count N and per-term document frequency df(t) via indexed FTS5 lookups
     for (const schema of schemas) {
       const countRow = db
-        .prepare(`SELECT COUNT(*) AS n FROM ${schema}.memory m WHERE ${activeCondition}`)
+        .prepare(`SELECT COUNT(*) AS n FROM ${schema}.memory m WHERE ${activeIn(schema)}`)
         .get() as { n: number };
       totalDocs += countRow?.n ?? 0;
 
@@ -195,13 +228,14 @@ export async function executeMemorySearch(args: SearchArgs) {
         FROM ${schema}.fts_memory
         JOIN ${schema}.memory m ON ${schema}.fts_memory.rowid = m.rowid
         WHERE fts_memory MATCH ?
-          AND ${activeCondition}
+          AND ${activeIn(schema)}
       `);
       for (const term of terms) {
         const dfRow = dfStmt.get(formatFtsTermClause(term)) as { df: number } | undefined;
         termDocFreqs.set(term, (termDocFreqs.get(term) ?? 0) + (dfRow?.df ?? 0));
       }
     }
+    hasMemories = totalDocs > 0;
     totalDocs = Math.max(MIN_DOCS_FOR_IDF, totalDocs);
 
     for (const schema of schemas) {
@@ -222,7 +256,7 @@ export async function executeMemorySearch(args: SearchArgs) {
         JOIN ${schema}.memory m ON ${schema}.fts_memory.rowid = m.rowid
         WHERE fts_memory MATCH ?
           AND rank MATCH 'bm25(1.0, 0.8, 0.5)'
-          AND ${activeCondition}
+          AND ${activeIn(schema)}
           AND (
             ? = 'all' OR
             (? = 'user' AND (json_extract(m.metadata, '$.profile') = 'user' OR json_extract(m.metadata, '$.profile') IS NULL)) OR
@@ -290,7 +324,7 @@ export async function executeMemorySearch(args: SearchArgs) {
           FROM ${schema}.memory m
           JOIN ${schema}.memory_vector v
             ON v.memory_id = m.id AND v.model = ? AND length(v.embedding) = ?
-          WHERE ${activeCondition}
+          WHERE ${activeIn(schema)}
             AND (
               ? = 'all' OR
               (? = 'user' AND (json_extract(m.metadata, '$.profile') = 'user' OR json_extract(m.metadata, '$.profile') IS NULL)) OR
@@ -406,22 +440,37 @@ export async function executeMemorySearch(args: SearchArgs) {
     totalDocs,
   });
 
-  let ranked: CandidateRow[];
+  let relevant: CandidateRow[] = confidentMatches;
+  let closest: CandidateRow[] = bm25Candidates;
 
   if (effectiveMode === 'hybrid' || effectiveMode === 'vector') {
     const confidentKeys = new Set(confidentMatches.map((row) => row.key));
-    ranked = selectRelevant(
-      [...mergedMap.values()],
-      {
-        background,
-        overrulesWords: canOverruleWords(query, getEmbeddingModel()),
-        isMeasured: modelProfile !== undefined,
-        threshold,
-      },
-      (row) => confidentKeys.has(row.key)
-    ).slice(0, limit);
-  } else {
-    ranked = confidentMatches.slice(0, limit);
+    const select = (lowest: number) =>
+      selectRelevant(
+        [...mergedMap.values()],
+        {
+          background,
+          overrulesWords: canOverruleWords(query, getEmbeddingModel()),
+          isMeasured: modelProfile !== undefined,
+          threshold: lowest,
+        },
+        (row) => confidentKeys.has(row.key)
+      );
+    relevant = select(threshold);
+    closest = select(0);
+  }
+
+  const ranked = relevant.slice(0, limit);
+  const shown = new Set(ranked.map((row) => row.key));
+  const weakMatches = closest
+    .filter((row) => !shown.has(row.key))
+    .slice(0, Math.max(0, Math.min(MIN_SHOWN, limit) - ranked.length));
+  let note: string | undefined;
+  if (weakMatches.length > 0) {
+    note = WEAK_MATCHES_NOTE;
+    if (weakMatches.some(({ text }) => text.length > MAX_WEAK_MATCH_LENGTH)) note += CUT_NOTE;
+  } else if (ranked.length === 0 && hasMemories) {
+    note = NOTHING_FOUND_NOTE;
   }
 
   // 5. Update last_accessed_at and increment accessed_count per schema
@@ -458,7 +507,8 @@ export async function executeMemorySearch(args: SearchArgs) {
           WITH RECURSIVE
             links AS (
               SELECT * FROM ${schema}.edges WHERE NOT EXISTS (
-                SELECT 1 FROM ${schema}.memory WHERE id IN (source_id, target_id) AND ${IS_HIDDEN}
+                SELECT 1 FROM ${schema}.memory
+                WHERE id IN (source_id, target_id) AND (${IS_HIDDEN} OR ${isDeleted(schema)})
               )
             ),
             seeds(node_id, depth) AS (
@@ -592,6 +642,19 @@ export async function executeMemorySearch(args: SearchArgs) {
         scope: r.schema === 'global' ? 'global' : 'local',
       };
     }),
+    ...(weakMatches.length > 0
+      ? {
+          weak_matches: weakMatches.map((r) => ({
+            id: r.id,
+            text: shorten(r.text, MAX_WEAK_MATCH_LENGTH),
+            relevance: r.relevance === undefined ? null : Math.round(r.relevance * 100) / 100,
+            created_at: r.created_at,
+            ...(r.superseded_by ? { superseded_by: r.superseded_by } : {}),
+            scope: r.schema === 'global' ? 'global' : 'local',
+          })),
+        }
+      : {}),
+    ...(note ? { note } : {}),
     ...(graph ? { graph } : {}),
   };
 }

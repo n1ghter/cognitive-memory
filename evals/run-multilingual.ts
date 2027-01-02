@@ -81,12 +81,13 @@ for (const model of [null, ...recordedModels()]) {
   };
 
   console.log(`${split} questions, ${model ?? 'words only'}`);
-  console.log(`  ${''.padEnd(44)} found  relevant  right first  silent`);
+  console.log(`  ${''.padEnd(44)} found  with weak  relevant  right first  silent`);
   for (const [group, { scores, queries }] of Object.entries(rows)) {
     const hasUnanswerable = queries.some(({ relevant }) => relevant.length === 0);
     const columns = [
       percent(scores.recallAtK),
-      percent(scores.precision).padStart(9),
+      percent(scores.recallWithWeakMatches).padStart(11),
+      percent(scores.precision).padStart(10),
       percent(scores.hitAt1).padStart(12),
       (hasUnanswerable ? percent(scores.negativeAbstention) : '-').padStart(7),
     ];

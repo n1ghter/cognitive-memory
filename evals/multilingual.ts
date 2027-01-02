@@ -26,6 +26,11 @@ interface Questions extends QuestionSet {
    * repeat the old fact, state yet another value, or ask, and must find both memories.
    */
   updates: QuestionSet;
+  /**
+   * Notes as agents write them, each with several facts, in English only. They were written to
+   * check the finished rules, so there are none to tune on.
+   */
+  long?: QuestionSet;
 }
 
 /** Rules and thresholds are chosen on `tuning`. `heldout` only checks the final choice. */
@@ -42,6 +47,8 @@ interface View {
   tagged?: boolean;
   /** Uses the facts that changed instead of the others. */
   updates?: boolean;
+  /** Uses the long notes instead of the others. */
+  long?: boolean;
 }
 
 /** Runs that are graded together. */
@@ -68,6 +75,8 @@ export const VIEW_GROUPS: Record<string, View[]> = {
   'russian with english tags, english queries': [{ memories: 'ru', queries: ['en'], tagged: true }],
   'changed facts, russian': [{ memories: 'ru', queries: ['ru'], updates: true }],
   'changed facts, english': [{ memories: 'en', queries: ['en'], updates: true }],
+  'long memories, english questions': [{ memories: 'en', queries: ['en'], long: true }],
+  'long memories, russian questions': [{ memories: 'en', queries: ['ru'], long: true }],
 };
 
 /** Name of the floors for one group of views in evals/baseline.json. */
@@ -77,24 +86,31 @@ export const floorProfile = (split: Split, model: string | null, group: string) 
 /** Languages whose memories and queries meet in some view, by the name of their vector group. */
 const LANGUAGE_GROUPS: Language[][] = [['ru', 'en'], ['lv'], ['de'], ['zh'], ['ja']];
 
-const vectorGroupOf = (split: Split, { memories, updates }: Pick<View, 'memories' | 'updates'>) => {
+const vectorGroupOf = (split: Split, { memories, updates, long }: View) => {
   const languages = LANGUAGE_GROUPS.find((group) => group.includes(memories)) ?? [];
-  return `${split} ${updates ? 'updates ' : ''}${languages.join('+')}`;
+  return `${split} ${updates ? 'updates ' : ''}${long ? 'long ' : ''}${languages.join('+')}`;
 };
 
 export interface GradedQuery {
   category: string;
   relevant: string[];
   got: string[];
+  /** What came along as a weak match. */
+  weak: string[];
 }
 
 function loadQuestions(split: Split): Questions {
-  const file = path.join(import.meta.dirname, 'multilingual', `${split}.json`);
-  return JSON.parse(fs.readFileSync(file, 'utf8')) as Questions;
+  const read = (name: string) =>
+    JSON.parse(
+      fs.readFileSync(path.join(import.meta.dirname, 'multilingual', `${name}.json`), 'utf8')
+    );
+  return split === 'heldout' ? { ...read(split), long: read('long') } : read(split);
 }
 
-const setOf = ({ updates, ...others }: Questions, view: Pick<View, 'updates'>): QuestionSet =>
-  view.updates ? updates : others;
+function setOf({ updates, long, ...others }: Questions, view: View): QuestionSet | undefined {
+  if (view.long) return long;
+  return view.updates ? updates : others;
+}
 
 /** The searches to try for one question, in this order. */
 function wordingsOf(texts: Translations, { queries, joined }: View): string[] {
@@ -108,7 +124,9 @@ export function textGroups(): Record<string, TextGroup> {
   for (const split of SPLITS) {
     const questions = loadQuestions(split);
     for (const view of Object.values(VIEW_GROUPS).flat()) {
-      const { memories, queries } = setOf(questions, view);
+      const set = setOf(questions, view);
+      if (!set) continue;
+      const { memories, queries } = set;
       const name = vectorGroupOf(split, view);
       const group = groups[name] ?? { memories: [], queries: [] };
       const add = (texts: string[], more: string[]) => [...new Set([...texts, ...more])];
@@ -146,12 +164,15 @@ async function askAll(questions: QuestionSet, view: View, k: number): Promise<Gr
     const wordings = wordingsOf(texts, view);
     if (wordings.length === 0) continue;
     let got: string[] = [];
+    let weak: string[] = [];
     for (const query of wordings) {
-      const { results } = await executeMemorySearch({ query, limit: k });
-      got = results.map((r) => keyById.get(r.id) ?? r.id);
+      const { results, weak_matches = [] } = await executeMemorySearch({ query, limit: k });
+      [got, weak] = [results, weak_matches].map((rows) =>
+        rows.map(({ id }) => keyById.get(id) ?? id)
+      );
       if (got.length > 0) break;
     }
-    graded.push({ category, relevant, got });
+    graded.push({ category, relevant, got, weak });
   }
   return graded;
 }
@@ -177,9 +198,12 @@ export async function runMultilingualEvals(
     for (const [group, views] of Object.entries(VIEW_GROUPS)) {
       const queries: GradedQuery[] = [];
       for (const view of views) {
+        const set = setOf(questions, view);
+        if (!set) continue;
         if (vectors) useRecordedEmbedder(vectors, vectorGroupOf(split, view));
-        queries.push(...(await askAll(setOf(questions, view), view, k)));
+        queries.push(...(await askAll(set, view, k)));
       }
+      if (queries.length === 0) continue;
       report[group] = { scores: scoreThresholded(queries, k), queries };
     }
     return report;

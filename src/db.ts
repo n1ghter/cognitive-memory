@@ -12,14 +12,6 @@ import { HAS_INDEX_VARIANTS_GLOB, NEEDS_INDEX_VARIANTS_GLOB } from './wordforms.
 const GLOBAL_DB_PATH =
   process.env.MEMORY_GLOBAL_DB_PATH || path.join(HOME_DIR, 'global-memory.sqlite');
 
-/** The folder for Markdown notes when a tool is called without `vaultPath`. */
-export function getDefaultVaultPath(): string {
-  // The notes lie beside the database, unless the user named a file for that
-  const { name } = DatabaseManager.getInstance();
-  const dir = process.env.MEMORY_DB_PATH ? projectDir() : path.dirname(name);
-  return path.join(dir, 'memories_export');
-}
-
 /**
  * Which memory database a tool reads from or writes to:
  * `local` is the project DB, `global` the attached user-wide DB, `all` both.
@@ -40,12 +32,19 @@ export function metadataField(name: string): string {
   return `CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.${name}') END`;
 }
 
+/** SQL condition for a row that is switched off and no link to an external note, which always is. */
+const IS_OFF = `is_active = 0 AND COALESCE(${metadataField('is_external')}, 0) != 1`;
+
 /**
  * SQL condition for a memory that is switched off: deleted without `hard`, faded in version 2.0.0 or
- * left without its note. Replaced memories are history, and links to external notes no memories.
+ * left without its note. Replaced memories are history.
  */
-export const IS_HIDDEN = `is_active = 0 AND valid_until IS NULL AND superseded_by IS NULL
-  AND COALESCE(${metadataField('is_external')}, 0) != 1`;
+export const IS_HIDDEN = `${IS_OFF} AND valid_until IS NULL AND superseded_by IS NULL`;
+
+/** SQL condition for a memory that somebody deleted, whether another one replaced it or not. */
+export function isDeleted(schema: VectorSchema): string {
+  return `${IS_OFF} AND id IN (SELECT id FROM ${schema}.deleted_memory)`;
+}
 
 /** SQL condition for a hidden memory without a recorded deletion. Version 2.0.0 recorded none. */
 export function isHiddenByItself(schema: VectorSchema): string {
@@ -204,7 +203,7 @@ export class DatabaseManager {
    * such as `/`; the database then lives in the home folder, unless `MEMORY_DB_PATH` names a file.
    */
   private static openProjectDb(): Database.Database {
-    const file = process.env.MEMORY_DB_PATH || path.join(projectDir(), 'memory.sqlite');
+    const file = process.env.MEMORY_DB_PATH?.trim() || path.join(projectDir(), 'memory.sqlite');
     const dir = path.dirname(file);
     if (file !== ':memory:' && !fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
     try {

@@ -266,8 +266,9 @@ export function porterStem(input: string): string {
 // Code-Aware Tokenization & Metadata Text Extraction
 // ============================================================================
 
+/** Looks for names only where a word begins. From every letter of a huge word, it would take minutes. */
 const COMPOUND_IDENT_RE =
-  /[\p{L}\p{N}]+(?:[._-][\p{L}\p{N}]+)+|[\p{L}\p{N}]*[a-z\d][A-Z][\p{L}\p{N}]*|[A-Z]{3,}[A-Z][a-z][\p{L}\p{N}]*/gu;
+  /(?<![\p{L}\p{N}])(?:[\p{L}\p{N}]+(?:[._-][\p{L}\p{N}]+)+|[\p{L}\p{N}]*[a-z\d][A-Z][\p{L}\p{N}]*)|(?<![A-Z])[A-Z]{3,}[A-Z][a-z][\p{L}\p{N}]*/gu;
 
 const PROTECTED_BRAND_WORDS = new Set([
   'postgresql',
@@ -302,7 +303,7 @@ export function splitCodeIdentifier(rawToken: string): string[] {
     // 2. Split ACRONYMWord (prefix >= 3 caps before Capital+lowercase, so "SQLite" is never split into "SQ Lite")
     //    and camelCase ([a-z\d][A-Z])
     const expanded = part
-      .replace(/([A-Z]{3,})([A-Z][a-z]{2,})/g, '$1 $2')
+      .replace(/(?<![A-Z])([A-Z]{3,})([A-Z][a-z]{2,})/g, '$1 $2')
       .replace(/([a-z\d])([A-Z])/g, '$1 $2');
     for (const seg of expanded.split(/\s+/)) {
       const clean = seg.toLowerCase();
@@ -607,12 +608,18 @@ function splitByAlphabet(terms: string[]): string[][] {
 }
 
 /**
- * A memory is a sentence or two, so it cannot contain every word of a long question. Coverage is
- * measured against this many words of the query, the rarest ones.
+ * Hardly any memory contains every word of a long question. Coverage is measured against this many
+ * words of the query, the rarest ones.
  */
 const MAX_COUNTED_WORDS = 10;
 
 const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
+
+/** Cuts a text that is too long and marks the cut, but never in the middle of an emoji. */
+export function shorten(text: string, maxLength: number): string {
+  if (text.length <= maxLength) return text;
+  return `${text.slice(0, maxLength).replace(/[\uD800-\uDBFF]$/, '')}…`;
+}
 
 /**
  * Computes IDF-weighted term coverage so rare technical discriminators (e.g. `WAL`, `sqlite-vec`,

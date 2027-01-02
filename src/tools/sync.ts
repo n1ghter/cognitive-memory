@@ -1,3 +1,4 @@
+import { describeOtherNotes } from '../notes_folder.js';
 import { executeMemoryExport } from './export.js';
 import { executeMemoryImport } from './import.js';
 import { type CheckRefDriftResult, executeCheckRefDrift } from './obsidian_bridge.js';
@@ -12,11 +13,13 @@ interface SyncArgs {
 
 export async function executeMemorySync(args: SyncArgs = {}): Promise<{
   success: true;
+  vault_path: string;
   imported: number;
   exported: number;
   /** The memories that were switched off because the user had deleted their notes, if there are any. */
   removed?: string[];
   errors: string[];
+  warning?: string;
   ref_drift?: CheckRefDriftResult['summary'];
 }> {
   // 1. Pull changes from Obsidian into SQLite
@@ -30,12 +33,16 @@ export async function executeMemorySync(args: SyncArgs = {}): Promise<{
     ? executeCheckRefDrift({ vaultRoot: args.vaultRoot ?? args.vaultPath }).summary
     : undefined;
 
+  const warning = args.vaultPath ? undefined : describeOtherNotes();
+
   return {
     success: true,
+    vault_path: exportResult.vault_path,
     imported: importResult.total_imported,
     exported: exportResult.total_exported,
     ...(importResult.removed.length > 0 ? { removed: importResult.removed } : {}),
     errors: [...importResult.errors, ...exportResult.errors],
+    ...(warning ? { warning } : {}),
     ...(refDrift ? { ref_drift: refDrift } : {}),
   };
 }

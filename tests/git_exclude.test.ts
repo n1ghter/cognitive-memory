@@ -102,7 +102,9 @@ describe('Keeping memories out of git', () => {
   it('starts although the git folder is broken', async () => {
     fs.writeFileSync(path.join(project, '.git'), 'gitdir: \0');
     await useMemory(project);
-    expect(console.error).toHaveBeenCalledWith(expect.stringContaining('out of git'));
+    expect(console.error).toHaveBeenCalledWith(
+      expect.stringMatching(/Could not keep .*memory\.sqlite out of git/)
+    );
   });
 
   it('hides the notes also when the agent names their usual folder', async () => {
@@ -130,7 +132,7 @@ describe('Keeping memories out of git', () => {
   it('lets the user share the notes', async () => {
     git(project, 'init');
     await useMemory(project);
-    fs.rmSync(path.join(project, 'memories_export', '.gitignore'));
+    fs.writeFileSync(path.join(project, 'memories_export', '.gitignore'), '');
     await useMemory(project);
     expect(untracked(project)).toMatch(/^\?\? memories_export\//);
   });

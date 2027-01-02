@@ -50,8 +50,11 @@ Whenever a real session uncovers a retrieval miss, false positive on an unrelate
 | --- | --- | --- | --- |
 | `tuning.json` | 80 facts, 195 questions (52 without an answer) | 30 facts, 45 questions (15 without an answer) | Choose rules and thresholds here |
 | `heldout.json` | 48 facts, 140 questions (48 without an answer) | 18 facts, 28 questions (11 without an answer) | Check a finished change, once |
+| `long.json` | 37 notes in English, 109 questions in both languages (30 without an answer) | none | Part of the held-out questions |
 
-Both files also hold `updates`: facts that changed, each as an old memory and a newer one in other words (12 and 10 pairs, in English and Russian). The queries repeat the old fact, state yet another value, or ask, and have to find both memories. A rule that compares results with the best one hides the newer fact here.
+The first two files also hold `updates`: facts that changed, each as an old memory and a newer one in other words (12 and 10 pairs, in English and Russian). The queries repeat the old fact, state yet another value, or ask, and have to find both memories. A rule that compares results with the best one hides the newer fact here.
+
+The facts are single sentences. `long.json` holds notes as agents write them: several facts each, in 230 to 1,490 characters. A fact among others looks less similar to a question about it, so a limit that suits the single facts hides many of the notes. The column `with weak` also counts what comes along as `weak_matches`.
 
 Don't tune on the held-out questions. If you change a rule after you have seen their results, say so in the PR.
 
@@ -61,7 +64,7 @@ Don't tune on the held-out questions. If you change a rule after you have seen t
 pnpm eval:languages                   # tuning questions
 pnpm eval:languages --split heldout   # last check of a finished change
 
-# Add a model: embeds all texts with local Ollama and writes a file of about 300 KB
+# Add a model: embeds all texts with local Ollama and writes a file of about 340 KB
 EMBEDDING_MODEL=bge-m3 pnpm eval:languages --record
 ```
 

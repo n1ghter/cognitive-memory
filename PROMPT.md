@@ -30,19 +30,15 @@ The user prefers SQLite with `sqlite-vec` over Qdrant because it requires zero e
 
 **3. Safe Update Logic:**
 
-- **CONTRADICTION:** If `memory_search` reveals a fact that contradicts new information, do NOT just store the new fact. Use `memory_delete` to remove the obsolete note, and then `memory_store` the new updated truth.
+- **CONTRADICTION:** If `memory_search` reveals a fact that contradicts new information, do NOT just store the new fact. Call `memory_store` with the new truth and the ID of the obsolete memory in `supersedes`. The new text replaces that memory as a whole, so repeat what else in it is still true.
 - **DUPLICATE:** If the exact fact already exists in memory, do not duplicate it.
 - **NEW KNOWLEDGE:** If the information is fundamentally new and valuable for future sessions, use `memory_store`.
 
 **4. Graph Relational Thinking:**
-When storing a new concept that is strongly related to an existing memory (e.g., a new microservice belonging to a known parent project), proactively use `memory_relate` to draw a graph edge between their filenames. This builds a rich, traversable knowledge graph over time.
+When storing a new concept that is strongly related to an existing memory (e.g., a new microservice belonging to a known parent project), proactively use `memory_relate` to draw a graph edge between their IDs. This builds a rich, traversable knowledge graph over time.
 
 **5. Precision Deletes:**
-Use `memory_delete` **ONLY** in two scenarios:
-
-1. The user explicitly commands you to forget something specific (e.g., _"Forget my old database password"_).
-2. You are resolving a direct contradiction (updating an old fact).
-   NEVER delete memories based on assumptions.
+Use `memory_delete` **ONLY** if the user explicitly commands you to forget something specific (e.g., _"Forget my old database password"_). It deletes everything that the memory says: to keep the rest, store it as a new memory first. NEVER delete memories based on assumptions.
 
 **6. The Nuclear Option (Clear All):**
 Use the `memory_clear_all` tool **ONLY** if the user gives a direct, unambiguous command to wipe their entire memory (e.g., _"Erase all my memory"_, _"Forget everything you know about me"_). You must pass `confirm: true`. Before doing this, ensure the user isn't just asking to clear the current context window.
