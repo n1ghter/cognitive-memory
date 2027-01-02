@@ -618,6 +618,12 @@ const MAX_COUNTED_WORDS = 10;
 
 const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
 
+/** Cuts a text that is too long and marks the cut, but never in the middle of an emoji. */
+export function shorten(text: string, maxLength: number): string {
+  if (text.length <= maxLength) return text;
+  return `${text.slice(0, maxLength).replace(/[\uD800-\uDBFF]$/, '')}…`;
+}
+
 /**
  * Computes IDF-weighted term coverage so rare technical discriminators (e.g. `WAL`, `sqlite-vec`,
  * `pnpm`, `tsconfig`) outweigh ubiquitous corpus boilerplate (e.g. `memory`, `project`, `user`).

@@ -9,6 +9,7 @@ import { DatabaseManager } from '../src/db.js';
 import { runLifecycleHook } from '../src/hooks/lifecycle.js';
 import { createMcpServer } from '../src/index.js';
 import { executeMemoryDelete } from '../src/tools/delete.js';
+import { executeMemorySearch } from '../src/tools/search.js';
 import { executeMemoryStore } from '../src/tools/store.js';
 
 describe('What an agent learns about the memory without asking', () => {
@@ -87,28 +88,59 @@ describe('What an agent learns about the memory without asking', () => {
       );
     });
 
-    it.each([
-      { memories: 'short', text: (i: number) => `Wish ${i}.`, listed: 20 },
-      { memories: 'long', text: (i: number) => `Wish ${i}: ${`w${i} `.repeat(200)}`, listed: 6 },
-    ])('lists $listed of 30 $memories memories and says that there are more', async (example) => {
-      for (let i = 0; i < 30; i++) await storeGlobal(example.text(i));
+    /** The lines of the list, without its title. */
+    const listMemories = async () => (await startSession())?.trimEnd().split('\n').slice(1) ?? [];
+    const longText = (name: string, length: number) =>
+      `${`${name}: ${`unless ${name} agrees, `.repeat(length)}`.slice(0, length - 1)}.`;
 
-      const lines = (await startSession())?.trimEnd().split('\n').slice(1) ?? [];
+    it('shows long memories as a whole while there is room for them', async () => {
+      const texts = [1600, 1100, 900, 700, 500].map((length, i) => longText(`rule${i}`, length));
+      for (const text of texts) await storeGlobal(text);
 
-      expect(lines).toHaveLength(example.listed + 1);
-      expect(lines.at(-1)).toBe(
-        `${30 - example.listed} more: call memory_search with scope "global".`
-      );
-      expect(lines.join('\n').length).toBeLessThan(2100);
+      expect((await listMemories()).sort()).toEqual(texts.map((text) => `- ${text}`));
     });
 
-    it('marks a memory that it cuts, so that half a rule does not look like the whole one', async () => {
-      await storeGlobal(`Never deploy on Friday, ${'unless Anna agrees, '.repeat(30)}`);
+    it('cuts the last ones if there is no room, and says how to read the rest', async () => {
+      for (let i = 0; i < 9; i++) {
+        await storeGlobal(longText(`rule${i}`, 1500), { importance: 0.9 - i / 10 });
+      }
 
-      const line = (await startSession())?.split('\n')[1];
+      const lines = await listMemories();
 
-      expect(line).toHaveLength('- '.length + 300 + '…'.length);
-      expect(line).toMatch(/^- Never deploy on Friday, unless .*…$/);
+      const isWhole = lines.map((line, i) => line === `- ${longText(`rule${i}`, 1500)}`);
+      expect(isWhole).toEqual([...Array(4).fill(true), ...Array(6).fill(false)]);
+      expect(lines.pop()).toBe(
+        'A line that ends with "…" is cut: call memory_search with its words to read the rest.'
+      );
+      for (const line of lines.slice(4)) {
+        expect(line).toHaveLength('- '.length + 300 + '…'.length);
+        const { results } = await executeMemorySearch({ query: line.slice(2, -1), scope: 'all' });
+        expect(results[0].text).toMatch(new RegExp(`^${line.slice(2, 8)}.{1400}`));
+      }
+    });
+
+    it('cuts a memory that is too long by itself, and shows the others as a whole', async () => {
+      await storeGlobal(longText('huge', 9000), { importance: 0.9 });
+      await storeGlobal(longText('other', 1000));
+
+      const [huge, other] = await listMemories();
+
+      expect(huge).toMatch(/^- huge: .*…$/);
+      expect(other).toBe(`- ${longText('other', 1000)}`);
+    });
+
+    it.each([
+      { memories: 'short', length: 10 },
+      { memories: 'long', length: 3000 },
+    ])('lists 20 of 30 $memories memories and says that there are more', async ({ length }) => {
+      for (let i = 0; i < 30; i++) await storeGlobal(longText(`rule${i}`, length));
+
+      const lines = await listMemories();
+
+      expect(lines.filter((line) => line.startsWith('- '))).toHaveLength(20);
+      expect(lines.at(-1)).toBe('10 more: call memory_search with scope "global".');
+      // Claude Code shows only the beginning if a hook prints more than 10,000 characters
+      expect((await startSession())?.length).toBeLessThan(9000);
     });
 
     it('still exports the notes if the list cannot be read', async () => {
