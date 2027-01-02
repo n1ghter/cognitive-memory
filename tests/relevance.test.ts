@@ -12,8 +12,8 @@ import {
   type WordMatch,
 } from '../src/retrieval.js';
 import { executeMemoryClearAll } from '../src/tools/clear.js';
-import { executeMemorySearch } from '../src/tools/search.js';
-import { executeMemoryStore } from '../src/tools/store.js';
+import { executeMemorySearch, type SearchArgs } from '../src/tools/search.js';
+import { executeMemoryStore, type StoreArgs } from '../src/tools/store.js';
 
 const DEFAULT_THRESHOLD = 0.6;
 
@@ -230,10 +230,12 @@ describe('relevance above the background of a query', () => {
       EmbeddingCache.clear();
     });
 
+    type Memory = [text: string, similarity: number | null, extra?: Omit<StoreArgs, 'text'>];
+
     /** Stores memories whose vectors have the given similarity to any query. */
-    async function storeWithSimilarities(memories: [text: string, similarity: number | null][]) {
+    async function storeWithSimilarities(memories: Memory[]) {
       const embed = vi.spyOn(OllamaClient, 'getEmbedding');
-      for (const [i, [text, similarity]] of memories.entries()) {
+      for (const [i, [text, similarity, extra]] of memories.entries()) {
         if (similarity === null) {
           embed.mockRejectedValue(new Error('fetch failed'));
         } else {
@@ -242,7 +244,7 @@ describe('relevance above the background of a query', () => {
           vector[i + 1] = Math.sqrt(1 - similarity ** 2);
           embed.mockResolvedValue(vector);
         }
-        await executeMemoryStore({ text });
+        await executeMemoryStore({ text, ...extra });
       }
       embed.mockResolvedValue(QUERY_VECTOR);
     }
@@ -269,7 +271,7 @@ describe('relevance above the background of a query', () => {
       }
     );
 
-    it('returns nothing when no memory stands out', async () => {
+    it('has no results when no memory stands out', async () => {
       await storeWithSimilarities(unrelated(12, 0.7));
       expect(await search('Who makes the rota?')).toEqual([]);
     });
@@ -283,7 +285,7 @@ describe('relevance above the background of a query', () => {
       expect(await search(facts[0])).toEqual(facts);
     });
 
-    it('drops memories that only share a word with the query', async () => {
+    it('has no result that only shares a word with the query', async () => {
       await storeWithSimilarities([
         ...unrelated(8, 0.3),
         ['The release checklist lives in the wiki', 0.75],
@@ -380,6 +382,34 @@ describe('relevance above the background of a query', () => {
         await storeWithSimilarities([...unrelated(8, 0.3), ...closest(4)]);
         const { weak_matches } = await executeMemorySearch({ query: QUERY, limit: 1 });
         expect(texts(weak_matches)).toEqual(['Long note 0']);
+      });
+
+      it('name their database and obey the filters', async () => {
+        await storeWithSimilarities([
+          ...unrelated(8, 0.3),
+          ['Shared note', 0.45, { scope: 'global' }],
+          ['Temporary note', 0.44, { profile: 'working' }],
+        ]);
+        const search = async (filters: Partial<SearchArgs>) => {
+          const answer = await executeMemorySearch({ query: QUERY, limit: 2, ...filters });
+          return answer.weak_matches?.map(({ text, scope }) => `${scope}: ${text}`);
+        };
+
+        const both = ['global: Shared note', 'local: Temporary note'];
+        expect(await search({})).toEqual(both);
+        expect(await search({ mode: 'vector' })).toEqual(both);
+        expect(await search({ scope: 'global' })).toEqual(both.slice(0, 1));
+        expect(await search({ profile: 'working' })).toEqual(both.slice(1));
+      });
+
+      it('are cut if they are huge', async () => {
+        const text = `${'x'.repeat(3999)}😀${'x'.repeat(100_000)}`;
+        await storeWithSimilarities([...unrelated(8, 0.3), [text, 0.45]]);
+        const { weak_matches, note } = await executeMemorySearch({ query: QUERY });
+        expect(weak_matches?.[0].text).toBe(`${'x'.repeat(3999)}…`);
+        expect(note).toMatch(/is cut.*threshold 0/);
+        const whole = await executeMemorySearch({ query: QUERY, threshold: 0 });
+        expect(whole.results[0].text).toBe(text);
       });
 
       it('do not exist if the caller switches the threshold off', async () => {

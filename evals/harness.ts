@@ -57,7 +57,7 @@ export interface RankingScores {
   ndcgAtK: number;
 }
 
-/** Behaviour of memory_search with its default similarity threshold, as agents see it. */
+/** What memory_search returns as `results` with its default threshold. */
 export interface ThresholdedScores {
   /** Share of the relevant memories that were returned. */
   recallAtK: number;
@@ -65,7 +65,7 @@ export interface ThresholdedScores {
   precision: number;
   /** Share of queries with an answer whose first result is relevant. */
   hitAt1: number;
-  /** Share of queries without an answer that returned nothing. */
+  /** Share of queries without an answer that have no `results`. */
   negativeAbstention: number;
   /** Share of the relevant memories that were returned or came along as weak matches. */
   recallWithWeakMatches: number;

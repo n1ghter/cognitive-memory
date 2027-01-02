@@ -23,6 +23,7 @@ import {
   type SimilarityTotals,
   selectConfidentMatches,
   selectRelevant,
+  shorten,
   type WordMatch,
 } from '../retrieval.js';
 import { countMissingVectors, fillMissingVectorsInBackground, toVector } from '../vectors.js';
@@ -46,7 +47,7 @@ export interface SearchArgs {
    */
   threshold?: number;
   /**
-   * Optional database scope to search: `local` (default), `global`, or `all`.
+   * Optional database scope to search: `local`, `global`, or `all` (default).
    */
   scope?: MemoryScope;
   /**
@@ -114,8 +115,17 @@ const MIN_DOCS_FOR_IDF = 10;
  */
 const MIN_SHOWN = 3;
 
+/**
+ * How much of a weak match to show. A huge memory can come along with almost any question, and clients
+ * limit the size of an answer: Claude Code puts it into a file above 50,000 characters.
+ */
+const MAX_WEAK_MATCH_LENGTH = 4000;
+
 const WEAK_MATCHES_NOTE =
-  'Weak matches fit the query less well, but one of them may still answer it. Read them before you conclude that nothing is stored, and ignore them if they are about something else. If none of them answers and they are in another language than the query, search again in theirs.';
+  'Weak matches fit the query less well, but one of them may still answer it. Read them before you conclude that nothing is stored, and ignore them if they are about something else. If none of them answers, search again in another language that memories may be written in, for example English.';
+
+const CUT_NOTE =
+  ' A text that ends with "…" is cut: search again with threshold 0 to read all of it.';
 
 const NOTHING_FOUND_NOTE =
   'Nothing was found by the words of the query. Search again in another language that memories may be written in, for example English.';
@@ -170,6 +180,11 @@ export async function executeMemorySearch(args: SearchArgs) {
       : 'm.is_active = 1 AND m.valid_until IS NULL';
 
   const provider = getEmbeddingProvider();
+  if (mode === 'vector' && provider === 'none') {
+    throw new Error(
+      `Mode 'vector' needs an embedding model, and EMBEDDING_PROVIDER is 'none'. Use mode 'hybrid'.`
+    );
+  }
   const shouldRunBm25 = mode !== 'vector';
   const shouldAttemptVector = mode !== 'bm25' && provider !== 'none';
 
@@ -448,8 +463,12 @@ export async function executeMemorySearch(args: SearchArgs) {
     .filter((row) => !shown.has(row.key))
     .slice(0, Math.max(0, Math.min(MIN_SHOWN, limit) - ranked.length));
   let note: string | undefined;
-  if (weakMatches.length > 0) note = WEAK_MATCHES_NOTE;
-  else if (ranked.length === 0 && hasMemories) note = NOTHING_FOUND_NOTE;
+  if (weakMatches.length > 0) {
+    note = WEAK_MATCHES_NOTE;
+    if (weakMatches.some(({ text }) => text.length > MAX_WEAK_MATCH_LENGTH)) note += CUT_NOTE;
+  } else if (ranked.length === 0 && hasMemories) {
+    note = NOTHING_FOUND_NOTE;
+  }
 
   // 5. Update last_accessed_at and increment accessed_count per schema
   for (const schema of schemas) {
@@ -624,7 +643,7 @@ export async function executeMemorySearch(args: SearchArgs) {
       ? {
           weak_matches: weakMatches.map((r) => ({
             id: r.id,
-            text: r.text,
+            text: shorten(r.text, MAX_WEAK_MATCH_LENGTH),
             relevance: r.relevance === undefined ? null : Math.round(r.relevance * 100) / 100,
             created_at: r.created_at,
             ...(r.superseded_by ? { superseded_by: r.superseded_by } : {}),

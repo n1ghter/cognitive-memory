@@ -612,8 +612,8 @@ function splitByAlphabet(terms: string[]): string[][] {
 }
 
 /**
- * A memory is a sentence or two, so it cannot contain every word of a long question. Coverage is
- * measured against this many words of the query, the rarest ones.
+ * Hardly any memory contains every word of a long question. Coverage is measured against this many
+ * words of the query, the rarest ones.
  */
 const MAX_COUNTED_WORDS = 10;
 

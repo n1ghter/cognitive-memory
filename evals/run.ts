@@ -86,7 +86,8 @@ try {
   const reports = [];
 
   if (values.mode === 'compare') {
-    const modes: SearchMode[] = ['bm25', 'vector', 'hybrid'];
+    const modes: SearchMode[] =
+      values.embedder === 'none' ? ['bm25', 'hybrid'] : ['bm25', 'vector', 'hybrid'];
     for (const mode of modes) {
       DatabaseManager.close();
       EmbeddingCache.clear();

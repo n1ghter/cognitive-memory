@@ -58,7 +58,10 @@ describe('What an agent learns about the memory without asking', () => {
         arguments: { query: 'pnpm or npm' },
       });
 
-      expect(JSON.stringify(answer.content)).toContain('The user prefers pnpm over npm.');
+      const [{ text }] = answer.content as { text: string }[];
+      expect(JSON.parse(text).results).toMatchObject([
+        { text: 'The user prefers pnpm over npm.', scope: 'global' },
+      ]);
     });
   });
 

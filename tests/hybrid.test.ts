@@ -150,12 +150,21 @@ describe('Zero-Ollama FTS5 BM25 & Hybrid Retrieval', () => {
     );
     expect(results.map((r) => r.text)).toEqual([answer]);
     expect(weak_matches?.map((r) => r.text)).toEqual([lookalike]);
-    expect(note).toMatch(/weak matches/i);
+    // They can hide that the answer is there in another language
+    expect(note).toMatch(/weak matches.*search again in another language/is);
 
     const nothing = await search('Где лежит список проверок?');
     expect(nothing.results).toEqual([]);
     expect(nothing).not.toHaveProperty('weak_matches');
-    expect(nothing.note).toMatch(/search again in another language/i);
+    expect(nothing.note).toMatch(/search again.*in another language/is);
+  });
+
+  it('refuses a search by meaning without a model, because an empty answer would mislead', async () => {
+    process.env.EMBEDDING_PROVIDER = 'none';
+    await executeMemoryStore({ text: 'The release checklist lives in the wiki' });
+    await expect(executeMemorySearch({ query: 'checklist', mode: 'vector' })).rejects.toThrow(
+      /needs an embedding model.*hybrid/
+    );
   });
 
   it('judges how rare a word is in all searched databases together', async () => {
