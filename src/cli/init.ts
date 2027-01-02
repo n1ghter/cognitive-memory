@@ -44,7 +44,7 @@ Use \`cognitive-memory\` MCP tools on demand without inflating static prompts:
 
 - **Retrieve:** Call \`memory_search\` (\`mode: "hybrid"\`, \`scope: "all"\`, \`limit: 5\`; add \`includeGraph: true\` for linked context) when past decisions, conventions, or prior fixes matter.
 - **Capture:** Call \`memory_store\` with atomic facts and rationale (\`scope: "local"\`, \`profile: "agent_core"\` for repo invariants; \`scope: "global"\`, \`profile: "user"\` for cross-project preferences).
-- **Supersede:** Pass \`supersedes: "<old_id>"\` on \`memory_store\` whenever a decision changes so stale facts never linger.
+- **Supersede:** Pass \`supersedes: "<old_id>"\` on \`memory_store\` whenever a decision changes so stale facts never linger. The new text replaces that memory as a whole, so repeat what else in it is still true.
 - **Maintain:** Run \`memory_consolidate\` (zero-LLM Auto-Dream safe), \`memory_check_refs\` (SHA-256 zero-copy drift check), and \`memory_sync\` / \`memory_reindex\` to keep Markdown notes and SQLite aligned.
 `;
 
@@ -56,7 +56,7 @@ export const AGENTS_MD_MANAGED_BLOCK = `${MANAGED_BLOCK_START}
 ## Cognitive Memory
 Use the \`cognitive-memory\` MCP server (offline-safe FTS5 + optional embeddings) on demand:
 - Query \`memory_search\` (\`scope: "all"\`) before architectural choices or repeating investigations.
-- Store confirmed decisions and non-obvious fixes atomically via \`memory_store\`; replace changed facts using \`supersedes\`.
+- Store confirmed decisions and non-obvious fixes atomically via \`memory_store\`; replace an outdated memory as a whole using \`supersedes\`.
 ${MANAGED_BLOCK_END}`;
 
 /**
@@ -70,7 +70,7 @@ alwaysApply: false
 # Cognitive Memory Rule
 
 - Call \`memory_search\` (\`mode: "hybrid"\`, \`scope: "all"\`) when recalling architecture decisions, user preferences, or previous fixes.
-- Call \`memory_store\` for durable decisions and verified root-cause fixes; pass \`supersedes\` when replacing outdated facts.
+- Call \`memory_store\` for durable decisions and verified root-cause fixes; pass \`supersedes\` to replace an outdated memory as a whole.
 - Run \`npx -y @cemised/cognitive-memory hook AutoDream\` for offline zero-LLM consolidation and Markdown export.
 `;
 

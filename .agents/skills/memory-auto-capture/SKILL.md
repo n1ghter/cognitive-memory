@@ -47,6 +47,8 @@ When a decision changes (e.g., migrating databases, changing ports or tooling), 
 }
 ```
 
+The new text replaces the old memory as a whole, so repeat what else in it is still true.
+
 ## 4. Maintenance
 
 - Run `memory_consolidate` periodically (works deterministically offline via zero-LLM Auto Dream).

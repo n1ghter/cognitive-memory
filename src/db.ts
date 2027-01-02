@@ -32,12 +32,19 @@ export function metadataField(name: string): string {
   return `CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.${name}') END`;
 }
 
+/** SQL condition for a row that is switched off and no link to an external note, which always is. */
+const IS_OFF = `is_active = 0 AND COALESCE(${metadataField('is_external')}, 0) != 1`;
+
 /**
  * SQL condition for a memory that is switched off: deleted without `hard`, faded in version 2.0.0 or
- * left without its note. Replaced memories are history, and links to external notes no memories.
+ * left without its note. Replaced memories are history.
  */
-export const IS_HIDDEN = `is_active = 0 AND valid_until IS NULL AND superseded_by IS NULL
-  AND COALESCE(${metadataField('is_external')}, 0) != 1`;
+export const IS_HIDDEN = `${IS_OFF} AND valid_until IS NULL AND superseded_by IS NULL`;
+
+/** SQL condition for a memory that somebody deleted, whether another one replaced it or not. */
+export function isDeleted(schema: VectorSchema): string {
+  return `${IS_OFF} AND id IN (SELECT id FROM ${schema}.deleted_memory)`;
+}
 
 /** SQL condition for a hidden memory without a recorded deletion. Version 2.0.0 recorded none. */
 export function isHiddenByItself(schema: VectorSchema): string {

@@ -1440,6 +1440,14 @@ describe('Data safety regressions', () => {
       expect(row(current).is_active).toBe(1);
     });
 
+    it('replaces nothing if the text stays as it was', async () => {
+      const id = await store('Port is 9000');
+      const answer = await executeMemoryStore({ text: 'Port is 9000', supersedes: id });
+      expect(answer).toMatchObject({ superseded_id: null, record: { id } });
+      expect(answer.note).toBeUndefined();
+      expect(row(id).is_active).toBe(1);
+    });
+
     it('stores nothing when the named fact was replaced before, and says by what', async () => {
       const deploys = await store("Deploys run on Fridays and need Ann's approval");
       const days = await store('Deploys run on Mondays', { supersedes: deploys });
@@ -1457,6 +1465,14 @@ describe('Data safety regressions', () => {
       expect(row(days)).toMatchObject({ is_active: 0, superseded_by: beside });
     });
 
+    it('names only the beginning of a huge memory in the error, because clients cut long ones', async () => {
+      const old = await store('Port is 9000');
+      const current = await store(`Ports: ${'9100, '.repeat(5000)}`, { supersedes: old });
+      const error = await store('Port is 9200', { supersedes: old }).catch((e) => e.message);
+      expect(error.length).toBeLessThan(5000);
+      expect(error).toContain(`…". Nothing was stored. Pass '${current}' in supersedes`);
+    });
+
     it('finds the current fact at the end of the chain, in either database', async () => {
       const first = await store('Port is 9000');
       const second = await store('Port is 9100', { supersedes: first, scope: 'global' });
@@ -1466,10 +1482,84 @@ describe('Data safety regressions', () => {
         `'${third}': "Port is 9200"`
       );
 
-      // A call that is repeated, for example after a timeout, finds its work done
       const again = await executeMemoryStore({ text: 'Port is 9200', supersedes: first });
-      expect(again).toMatchObject({ superseded_id: null, record: { id: third } });
+      expect(again.record.id).toBe(third);
       expect(row(third, 'global').is_active).toBe(1);
+    });
+
+    it('answers a repeated call like the first one, whose answer may have been lost', async () => {
+      const old = await store("Deploys run on Fridays and need Ann's approval");
+      const correct = () => executeMemoryStore({ text: 'Deploys run on Mondays', supersedes: old });
+      const { superseded_id, superseded_text, note, record } = await correct();
+      expect(superseded_id).toBe(old);
+      const replaced = row(old);
+
+      expect(await correct()).toMatchObject({
+        superseded_id,
+        superseded_text,
+        note,
+        record: { id: record.id },
+      });
+      expect(row(old)).toEqual(replaced);
+    });
+
+    it('shows the replaced text, because it may hold other facts that are still true', async () => {
+      const text = "Deploys run on Fridays and need Ann's approval";
+      const correct = async (newText: string) =>
+        executeMemoryStore({ text: newText, supersedes: await store(text) });
+
+      const answers = [
+        await correct('Deploys run on Mondays'),
+        await correct('Deploys run on Tuesdays, because on Fridays nobody is there to repair them'),
+        // The new text is stored already
+        await correct('Deploys run on Mondays'),
+      ];
+
+      for (const { superseded_text, note } of answers) {
+        expect(superseded_text).toBe(text);
+        expect(note).toMatch(/still true.*store that too\./);
+      }
+      const replacesNothing = await executeMemoryStore({ text: 'Deploys take ten minutes' });
+      expect(JSON.stringify(replacesNothing)).not.toMatch(/superseded_text|note/);
+    });
+
+    it('asks to keep the rest of a global memory global', async () => {
+      const correct = async (scope: 'local' | 'global') =>
+        executeMemoryStore({
+          text: 'Answer in detail',
+          supersedes: await store('Answer briefly and without lists', { scope }),
+        });
+      expect((await correct('global')).note).toMatch(/store that too, with scope global\./);
+      expect((await correct('local')).note).toMatch(/store that too\./);
+    });
+
+    it('shows what a memory said that version 2.0.0 switched off, because nobody deleted it', async () => {
+      const faded = await store('The backup runs at three and takes an hour');
+      fade(faded);
+      const answer = await executeMemoryStore({
+        text: 'The backup runs at four',
+        supersedes: faded,
+      });
+      expect(answer.superseded_text).toBe('The backup runs at three and takes an hour');
+    });
+
+    it('stores nothing if another server erases the old memory in the meantime', async () => {
+      const old = await store('Port is 9000');
+      embedder.online = true;
+      embedder.beforeNext = async () => void (await executeMemoryDelete({ id: old, hard: true }));
+      await expect(store('Port is 9100', { supersedes: old })).rejects.toThrow(
+        `'${old}': no memory with this ID exists. Nothing was stored.`
+      );
+      expect(
+        DatabaseManager.getInstance().prepare('SELECT COUNT(*) AS n FROM memory').get()
+      ).toEqual({ n: 0 });
+    });
+
+    it('does not show a deleted memory again', async () => {
+      const old = await store('The user lives in Oslo and works at home');
+      await executeMemoryDelete({ id: old });
+      const answer = await executeMemoryStore({ text: 'The user works at home', supersedes: old });
+      expect(JSON.stringify(answer)).not.toContain('Oslo');
     });
 
     it('accepts a chain without an active end', async () => {
