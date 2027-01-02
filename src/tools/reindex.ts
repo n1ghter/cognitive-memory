@@ -1,8 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { EmbeddingCache } from '../cache.js';
-import { DatabaseManager, getDefaultVaultPath, normalizeRecordId } from '../db.js';
+import { DatabaseManager, normalizeRecordId } from '../db.js';
 import { applyNoteRelations, readListedRelations } from '../note_relations.js';
+import { describeOtherNotes, getDefaultVaultPath } from '../notes_folder.js';
 import { getEmbeddingProvider } from '../retrieval.js';
 import { parseDbTimestampMs } from './export.js';
 import {
@@ -36,9 +37,13 @@ export async function executeMemoryReindex(args: ReindexArgs = {}): Promise<{
   warning?: string;
 }> {
   const vaultDir = args.vaultPath ? path.resolve(args.vaultPath) : getDefaultVaultPath();
+  const otherNotes = args.vaultPath ? undefined : describeOtherNotes();
 
   if (!fs.existsSync(vaultDir)) {
-    throw new Error(`Markdown vault directory does not exist: ${vaultDir}`);
+    throw new Error(
+      `Markdown vault directory does not exist: ${vaultDir}` +
+        (otherNotes ? `. ${otherNotes} To read them, name their folder.` : '')
+    );
   }
 
   const db = DatabaseManager.getInstance();
@@ -174,17 +179,19 @@ export async function executeMemoryReindex(args: ReindexArgs = {}): Promise<{
   EmbeddingCache.clear();
 
   const withoutVector = applied.imported - applied.vectorCount;
+  const warnings = [
+    otherNotes,
+    getEmbeddingProvider() !== 'none' && withoutVector > 0
+      ? `${withoutVector} of ${applied.imported} memories were indexed without a vector because the embedding model did not answer. Only lexical search finds them until the model answers again.`
+      : undefined,
+  ].filter(Boolean);
   return {
     success: true,
     vault_path: vaultDir,
     indexed_memories: applied.imported,
     indexed_vectors: applied.vectorCount,
     errors,
-    ...(getEmbeddingProvider() !== 'none' && withoutVector > 0
-      ? {
-          warning: `${withoutVector} of ${applied.imported} memories were indexed without a vector because the embedding model did not answer. Only lexical search finds them until the model answers again.`,
-        }
-      : {}),
+    ...(warnings.length > 0 ? { warning: warnings.join(' ') } : {}),
   };
 }
 

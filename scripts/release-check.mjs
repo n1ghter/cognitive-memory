@@ -210,8 +210,8 @@ export async function runCompiledServerSmoke(repoRoot = process.cwd(), timeoutMs
   try {
     await client.connect(transport, { timeout: timeoutMs });
     await call('memory_store', { text: probe });
-    const found = await call('memory_search', { query: 'brass lantern' });
-    if (!found.includes(probe)) {
+    const { results } = JSON.parse(await call('memory_search', { query: 'brass lantern' }));
+    if (!results.some(({ text }) => text === probe)) {
       throw new Error('memory_search did not return the memory that was just stored');
     }
     return { ok: true, output: 'stored and found a memory over MCP stdio' };

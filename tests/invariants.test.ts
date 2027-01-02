@@ -127,6 +127,7 @@ describe('Repository engineering invariants (AGENTS.md / ADR 0002 / ADR 0004)', 
     const cyrillicAllowlist = new Set([
       'evals/dataset.json',
       'evals/multilingual/heldout.json',
+      'evals/multilingual/long.json',
       'evals/multilingual/tuning.json',
       'src/retrieval.ts',
       'src/wordforms.ts',
@@ -255,16 +256,15 @@ describe('Repository engineering invariants (AGENTS.md / ADR 0002 / ADR 0004)', 
 
   it('keeps the databases and the notes of the Docker container in volumes', () => {
     const read = (name: string) => fs.readFileSync(path.join(REPO_ROOT, name), 'utf8');
-    const workdir = [...read('Dockerfile').matchAll(/^WORKDIR (\S+)/gm)].at(-1)?.[1];
     const server = read('docker-compose.yml').split(/^ {2}ollama:/m)[0];
     const databases = [...server.matchAll(/_DB_PATH=(\S+)/g)].map((m) => m[1]);
     const volumes = [...server.matchAll(/^ {6}- \w+:(\/\S+)$/gm)].map((m) => m[1]);
     expect(databases).toHaveLength(2);
 
-    const written = [...databases, path.posix.join(workdir ?? '', 'memories_export')];
-    expect(
-      written.filter((file) => !volumes.some((dir) => `${file}/`.startsWith(`${dir}/`)))
-    ).toEqual([]);
+    expect(databases.filter((file) => !volumes.some((dir) => file.startsWith(`${dir}/`)))).toEqual(
+      []
+    );
+    expect(volumes).toContain(path.posix.join(path.posix.dirname(databases[0]), 'memories_export'));
   });
 
   it('asks only for the model that the server uses', () => {

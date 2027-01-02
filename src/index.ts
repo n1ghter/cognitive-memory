@@ -52,7 +52,7 @@ export function createMcpServer(): McpServer {
 
   server.tool(
     'memory_search',
-    'Find facts stored in earlier sessions: decisions, conventions, preferences and past fixes. Returns only memories that fit the query, or nothing.',
+    'Find facts stored in earlier sessions: decisions, conventions, preferences and past fixes. `results` fit the query, `weak_matches` are the closest others.',
     {
       query: z
         .string()
@@ -74,7 +74,7 @@ export function createMcpServer(): McpServer {
         .optional()
         .default(0.6)
         .describe(
-          'How well a memory must fit the query (0.0 to 1.0); 0 returns the best matches unfiltered'
+          'How well a memory must fit the query to be in `results` (0.0 to 1.0); 0 returns the best matches unfiltered'
         ),
       scope: z
         .enum(['local', 'global', 'all'])
@@ -149,7 +149,7 @@ export function createMcpServer(): McpServer {
 
   server.tool(
     'memory_store',
-    'Save one fact that will matter in a later session: a decision and its reason, a wish or habit of the user, a correction of something stored, the cause of a bug. Do it without being asked, in the turn in which you learn it. One fact in each call, as a full sentence with the words that somebody will search for. Use scope global for wishes that hold in every project. To correct a stored fact, search for it first and pass its id in supersedes. Never save passwords, keys, plans for the current task or what the repository already says.',
+    'Save one fact that will matter in a later session: a decision and its reason, a wish or habit of the user, a correction of something stored, the cause of a bug. Do it without being asked, in the turn in which you learn it. One fact in each call, as a full sentence with the words that somebody will search for. Use scope global for wishes that hold in every project. To correct a stored fact, search for it first and pass the id of its memory in supersedes. The new text replaces that memory as a whole, so repeat what else in it is still true. Never save passwords, keys, plans for the current task or what the repository already says.',
     {
       text: z.string().describe('The core text content of the memory to store'),
       metadata: z
@@ -179,7 +179,7 @@ export function createMcpServer(): McpServer {
         .string()
         .optional()
         .describe(
-          'Optional ID of an older memory that this new fact replaces (marks old record valid_until + superseded_by)'
+          'ID of an older memory that the new text replaces as a whole. Searches show the old one only with includeSuperseded or includeGraph'
         ),
     },
     async ({ text, metadata, importance, scope, profile, supersedes }) => {
@@ -391,7 +391,7 @@ export function createMcpServer(): McpServer {
 
   server.tool(
     'memory_delete',
-    'Delete a specific memory record (local or global) by its identifier',
+    'Delete a memory with everything it says. To remove only a part of it, first store the rest as a new memory in the same scope.',
     {
       id: z.string().describe("Record identifier to erase (e.g. 'memory:uuid' or 'uuid')"),
       hard: z

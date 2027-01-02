@@ -60,7 +60,7 @@ flowchart TB
 - **Any Language:** Word forms are joined by their shared beginning, and text without spaces is split into pairs of characters, so search needs no stemmer or setting per language.
 - **Relevance Over Background:** When embeddings are available (Ollama or pluggable provider), `memory_search` scores each memory by how far its similarity rises above the background, i.e. the mean similarity of the query to the other memories, plus a bonus for matching words:
   $$\text{relevance}(d) = \frac{\text{sim}(d) - \text{background}}{1 - \text{background}} + 0.2 \cdot \text{coverage}(d)$$
-  One threshold therefore fits different embedding models and languages, and `memory_search` returns nothing when no memory stands out. See [ADR 0006](adr/0006-relevance-over-background-and-any-language.md).
+  One threshold therefore fits different embedding models and languages. A fact among others in a longer memory stands out less, so if fewer than three memories reach the threshold, the closest others come along as `weak_matches`. See [ADR 0006](adr/0006-relevance-over-background-and-any-language.md).
 
 ### Pillar 3: Temporal Supersession & Bounded Graph (1–2 Hops)
 

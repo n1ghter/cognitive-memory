@@ -3,12 +3,13 @@ import { EmbeddingCache } from '../cache.js';
 import {
   DatabaseManager,
   generateId,
+  isDeleted,
   type MemoryScope,
   NOW_IN_MS,
   scopeToSchemas,
   type VectorSchema,
 } from '../db.js';
-import { getEmbeddingProvider } from '../retrieval.js';
+import { getEmbeddingProvider, shorten } from '../retrieval.js';
 import { saveVector } from '../vectors.js';
 
 /**
@@ -87,12 +88,44 @@ export interface StoreArgs {
   supersedes?: string;
 }
 
-/** How much of a memory to show when it stands in the way of a new one. */
-const MAX_SHOWN_TEXT = 500;
+/** How much of a memory an error shows. Clients cut long ones, Claude Code above 11,000 characters. */
+const MAX_SHOWN_TEXT = 4000;
 
 interface StoredMemory {
   schema: VectorSchema;
   id: string;
+}
+
+/** What the answer says about the memory that the new one replaces. */
+interface Replacement {
+  superseded_id: string | null;
+  superseded_text?: string;
+  note?: string;
+}
+
+const NOTHING_REPLACED: Replacement = { superseded_id: null };
+
+function unknownMemory(id: string): Error {
+  return new Error(`Cannot supersede '${id}': no memory with this ID exists. Nothing was stored.`);
+}
+
+/**
+ * A memory can say more than the fact that is corrected, and replacing it hides all of that. So the
+ * answer shows its text again, even if the new one is longer: that may still leave something out. What
+ * somebody deleted is not shown again.
+ */
+function describeReplaced({ schema, id }: StoredMemory): Replacement {
+  const old = DatabaseManager.getInstance()
+    .prepare(`SELECT text, ${isDeleted(schema)} AS is_deleted FROM ${schema}.memory WHERE id = ?`)
+    .get(id) as { text: string; is_deleted: number } | undefined;
+  if (!old) throw unknownMemory(id); // Another server erased it in the meantime
+  if (old.is_deleted) return { superseded_id: id };
+  const sameScope = schema === 'global' ? ', with scope global' : '';
+  return {
+    superseded_id: id,
+    superseded_text: old.text,
+    note: `Searches no longer find the replaced memory. If it says anything that is still true and missing in the new one, store that too${sameScope}.`,
+  };
 }
 
 /**
@@ -113,8 +146,8 @@ function findCurrentVersion(named: StoredMemory): StoredMemory {
 }
 
 /**
- * Marks an older memory as replaced by a new one, in the transaction that stores the new one. Returns
- * its id, or null if the new one has its place already, because a call was repeated.
+ * Marks an older memory as replaced by a new one, in the transaction that stores the new one. A call that
+ * is repeated, for example after a timeout, finds this done and gets the same answer.
  *
  * If another memory has taken that place, only the agent can tell whether the new fact corrects that
  * memory or stands beside it: two parts of one memory can become two memories.
@@ -122,18 +155,20 @@ function findCurrentVersion(named: StoredMemory): StoredMemory {
  * The `supersedes` edge is only added when both memories share a database, because edges cannot
  * reference another one.
  */
-function supersede(old: StoredMemory, newId: string, newSchema: VectorSchema): string | null {
+function supersede(old: StoredMemory, newId: string, newSchema: VectorSchema): Replacement {
   const db = DatabaseManager.getInstance();
+  const replacement = describeReplaced(old);
   const current = findCurrentVersion(old);
-  if (current.schema === newSchema && current.id === newId) return null;
+  if (current.schema === newSchema && current.id === newId) {
+    return current === old ? NOTHING_REPLACED : replacement;
+  }
   if (current !== old) {
     const text = db
       .prepare(`SELECT text FROM ${current.schema}.memory WHERE id = ?`)
       .pluck()
       .get(current.id) as string;
-    const shown = text.length > MAX_SHOWN_TEXT ? `${text.slice(0, MAX_SHOWN_TEXT)}…` : text;
     throw new Error(
-      `'${old.id}' was already replaced by '${current.id}': "${shown}". Nothing was stored. ` +
+      `'${old.id}' was already replaced by '${current.id}': "${shorten(text, MAX_SHOWN_TEXT)}". Nothing was stored. ` +
         `Pass '${current.id}' in supersedes to replace that memory, or leave out supersedes to keep both.`
     );
   }
@@ -158,7 +193,7 @@ function supersede(old: StoredMemory, newId: string, newSchema: VectorSchema): s
       VALUES (?, ?, ?, 'supersedes', '{}', 0, CURRENT_TIMESTAMP)
     `).run(generateId(), newId, old.id);
   }
-  return old.id;
+  return replacement;
 }
 
 /**
@@ -191,15 +226,13 @@ export async function executeMemoryStore(args: StoreArgs) {
   const db = DatabaseManager.getInstance();
 
   const named = supersedes ? DatabaseManager.findMemory(supersedes) : null;
-  if (supersedes && !named) {
-    throw new Error(
-      `Cannot supersede '${supersedes}': no memory with this ID exists. Nothing was stored.`
-    );
-  }
+  if (supersedes && !named) throw unknownMemory(supersedes);
   // Everyone who knew the replaced fact has to learn the new one
   const scope =
     args.scope ?? (named && findCurrentVersion(named).schema === 'global' ? 'global' : 'local');
   const [schema] = scopeToSchemas(scope);
+  const replaceNamed = (newId: string): Replacement =>
+    named ? supersede(named, newId, schema) : NOTHING_REPLACED;
 
   // Deduplicate exact content match within the same schema + profile (bypassed during consolidation)
   const isConsolidation = Boolean(normalizedMetadata.consolidated_from);
@@ -246,8 +279,8 @@ export async function executeMemoryStore(args: StoreArgs) {
       `).run(updatedImportance, JSON.stringify(mergedMetadata), existing.rowid);
       DatabaseManager.syncFtsRow(schema, existing.rowid, cleanText, mergedMetadata, db);
 
-      const supersededId = named && supersede(named, existing.id, schema);
-      return { id: existing.id, mergedMetadata, updatedImportance, supersededId };
+      const replacement = replaceNamed(existing.id);
+      return { id: existing.id, mergedMetadata, updatedImportance, replacement };
     });
 
     // Looked up again under the lock: another server may delete the match in between
@@ -258,7 +291,9 @@ export async function executeMemoryStore(args: StoreArgs) {
       return {
         success: true,
         message: 'Memory updated (idempotent match found)',
-        superseded_id: updated.supersededId,
+        superseded_id: updated.replacement.superseded_id,
+        superseded_text: updated.replacement.superseded_text,
+        note: updated.replacement.note,
         record: {
           id: updated.id,
           text: cleanText,
@@ -307,10 +342,10 @@ export async function executeMemoryStore(args: StoreArgs) {
     DatabaseManager.deleteLegacyVector(schema, info.lastInsertRowid);
     if (embedding) saveVector(db, schema, { id, text: cleanText }, embedding);
 
-    return named && supersede(named, id, schema);
+    return replaceNamed(id);
   });
 
-  const supersededId = storeTx.immediate();
+  const replacement = storeTx.immediate();
 
   return {
     success: true,
@@ -318,7 +353,9 @@ export async function executeMemoryStore(args: StoreArgs) {
       ? 'Memory stored successfully'
       : 'Memory stored successfully (lexical FTS5 mode; embeddings offline)',
     indexed_vectors: Boolean(embedding),
-    superseded_id: supersededId,
+    superseded_id: replacement.superseded_id,
+    superseded_text: replacement.superseded_text,
+    note: replacement.note,
     record: {
       id: id,
       text: cleanText,

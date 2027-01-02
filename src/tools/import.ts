@@ -1,12 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { EmbeddingCache } from '../cache.js';
-import {
-  DatabaseManager,
-  getDefaultVaultPath,
-  isHiddenByItself,
-  normalizeRecordId,
-} from '../db.js';
+import { DatabaseManager, isHiddenByItself, normalizeRecordId } from '../db.js';
 import {
   applyNoteRelations,
   findListed,
@@ -19,6 +14,7 @@ import {
   readRelationLine,
   saveListedRelations,
 } from '../note_relations.js';
+import { getDefaultVaultPath } from '../notes_folder.js';
 import { OllamaClient } from '../ollama.js';
 import { pathKey } from '../paths.js';
 import { getEmbeddingProvider } from '../retrieval.js';

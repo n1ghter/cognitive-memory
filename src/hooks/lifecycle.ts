@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseManager, metadataField } from '../db.js';
 import { isInside } from '../paths.js';
+import { shorten } from '../retrieval.js';
 import { executeMemoryConsolidate } from '../tools/consolidate.js';
 import { executeMemoryExport } from '../tools/export.js';
 
@@ -35,10 +36,13 @@ export interface LifecycleHookResult {
   errors: string[];
 }
 
-/** Limits of the text that a new session starts with. */
+/**
+ * Limits of the text that a new session starts with. If a hook prints more than 10,000 characters,
+ * Claude Code shows the agent only the beginning. Short lines of all listed memories always fit.
+ */
 const CONTEXT_MAX_MEMORIES = 20;
-const CONTEXT_MAX_CHARS = 2000;
-const CONTEXT_MAX_LINE = 300;
+const CONTEXT_MAX_CHARS = 8000;
+const CONTEXT_SHORT_LINE = 300;
 
 export interface ParsedHookCliArgs {
   event: LifecycleEvent;
@@ -175,7 +179,8 @@ export async function readStdinJsonSafe(timeoutMs = 200): Promise<AntigravityHoo
  * It reads the global database only. Notes of a cloned repository end up in the project database, and the
  * text of a stranger must not reach the agent unasked.
  *
- * @returns One memory per line, most important first, or an empty string if there are none.
+ * @returns One memory per line, most important first, or an empty string if there are none. If not all
+ * of them fit as a whole, some are cut. The more important ones get their room first.
  */
 export function formatGlobalMemories(): string {
   const texts = DatabaseManager.getInstance()
@@ -187,19 +192,27 @@ export function formatGlobalMemories(): string {
     )
     .pluck()
     .all() as string[];
+  if (texts.length === 0) return '';
 
-  const lines: string[] = [];
-  let length = 0;
-  for (const text of texts) {
+  const memories = texts.slice(0, CONTEXT_MAX_MEMORIES).map((text) => {
     const whole = text.replace(/\s+/g, ' ').trim();
-    const line = `- ${whole.length > CONTEXT_MAX_LINE ? `${whole.slice(0, CONTEXT_MAX_LINE)}…` : whole}`;
-    if (lines.length >= CONTEXT_MAX_MEMORIES || length + line.length > CONTEXT_MAX_CHARS) break;
-    lines.push(line);
-    length += line.length;
+    return { whole, line: shorten(whole, CONTEXT_SHORT_LINE) };
+  });
+  let free = CONTEXT_MAX_CHARS - memories.reduce((total, { line }) => total + line.length, 0);
+  for (const memory of memories) {
+    const rest = memory.whole.length - memory.line.length;
+    if (rest > free) continue;
+    memory.line = memory.whole;
+    free -= rest;
   }
-  if (lines.length === 0) return '';
 
-  const more = texts.length - lines.length;
+  const lines = memories.map(({ line }) => `- ${line}`);
+  if (memories.some(({ whole, line }) => line !== whole)) {
+    lines.push(
+      'A line that ends with "…" is cut: call memory_search with its words to read the rest.'
+    );
+  }
+  const more = texts.length - memories.length;
   if (more > 0) lines.push(`${more} more: call memory_search with scope "global".`);
   return `Stored for every project (cognitive-memory):\n${lines.join('\n')}\n`;
 }

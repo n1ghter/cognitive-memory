@@ -1,9 +1,10 @@
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
 /** The `.gitignore` of a notes folder. The notes hold the same private memories as the database. */
 export const NOTES_GITIGNORE =
-  '# Written once by cognitive-memory. Delete this file if you want to commit the notes.\n*\n';
+  '# Written by cognitive-memory. Delete the next line if you want to commit the notes\n*\n';
 
 /** Returns the root of the git project that `dir` belongs to, or null. */
 export function findWorkTree(dir: string): string | null {
@@ -49,6 +50,25 @@ export function findMainCheckout(dir: string): string | null {
     fs.realpathSync.native(readPath(path.join(gitDir, 'gitdir'))) ===
       fs.realpathSync.native(path.join(workTree, '.git'));
   return isLinkedWorktree ? path.dirname(common) : workTree;
+}
+
+/** True if git tracks files in a folder of a checkout. False if git does not say. */
+export function hasTrackedFiles(workTree: string, dir: string): boolean {
+  // The settings of a downloaded project can name programs that git starts when it reads the index: one
+  // that watches the files, and one that loads missing parts of the repository from a server
+  const git = ['-C', workTree, '-c', 'core.fsmonitor=false'];
+  const noServer = { GIT_ALLOW_PROTOCOL: 'none' };
+  // A git hook names its own repository in them
+  const noHook = { GIT_DIR: undefined, GIT_INDEX_FILE: undefined };
+  const files = path.relative(workTree, dir).split(path.sep).join('/');
+  const { status } = spawnSync('git', [...git, 'ls-files', '--error-unmatch', '--', files], {
+    // Windows looks for a program in the current folder first, and the project can hold one
+    cwd: path.dirname(process.execPath),
+    env: { ...process.env, ...noHook, ...noServer },
+    stdio: 'ignore',
+    timeout: 5000,
+  });
+  return status === 0;
 }
 
 /** Returns the rules that hide a database and the files that SQLite creates beside it, and nothing else. */

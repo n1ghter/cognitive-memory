@@ -27,8 +27,8 @@ services:
       retries: 3
     volumes:
       - cognitive_memory_data:/app/data
-      # Name a folder of yours instead to open the notes in Obsidian
-      - cognitive_memory_notes:/app/memories_export
+      # Name a folder of yours instead to open the notes in Obsidian. It gets a .gitignore for them
+      - cognitive_memory_notes:/app/data/memories_export
     extra_hosts:
       - "host.docker.internal:host-gateway"
     restart: unless-stopped

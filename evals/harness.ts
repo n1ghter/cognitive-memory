@@ -57,7 +57,7 @@ export interface RankingScores {
   ndcgAtK: number;
 }
 
-/** Behaviour of memory_search with its default similarity threshold, as agents see it. */
+/** What memory_search returns as `results` with its default threshold. */
 export interface ThresholdedScores {
   /** Share of the relevant memories that were returned. */
   recallAtK: number;
@@ -65,8 +65,10 @@ export interface ThresholdedScores {
   precision: number;
   /** Share of queries with an answer whose first result is relevant. */
   hitAt1: number;
-  /** Share of queries without an answer that returned nothing. */
+  /** Share of queries without an answer that have no `results`. */
   negativeAbstention: number;
+  /** Share of the relevant memories that were returned or came along as weak matches. */
+  recallWithWeakMatches: number;
 }
 
 /** Track D: lossless Markdown <-> SQLite reindex & zero-copy grounding invariants. */
@@ -105,6 +107,7 @@ export interface BaselineProfileFloors {
   defaultThresholdRecall: number;
   defaultThresholdPrecision: number;
   defaultThresholdHitAt1: number;
+  recallWithWeakMatches: number;
   negativeAbstention: number;
   contradictionsResolvedRate: number;
   contradictionsMaxStaleLeakRate: number;
@@ -257,18 +260,20 @@ function scoreRanking(rows: { relevant: string[]; got: string[] }[], k: number):
 
 /** Grades the results of default searches: what was found and what should not have been returned. */
 export function scoreThresholded(
-  rows: { relevant: string[]; got: string[] }[],
+  rows: { relevant: string[]; got: string[]; weak: string[] }[],
   k: number
 ): ThresholdedScores {
   const positives = rows.filter((q) => q.relevant.length > 0);
   const negatives = rows.filter((q) => q.relevant.length === 0);
   const returned = positives.flatMap((q) => q.got.map((key) => q.relevant.includes(key)));
   const { recallAtK, hitAt1 } = scoreRanking(positives, k);
+  const withWeak = positives.map((q) => ({ ...q, got: [...q.got, ...q.weak] }));
   return {
     recallAtK,
     precision: returned.length ? returned.filter(Boolean).length / returned.length : 0,
     hitAt1,
     negativeAbstention: mean(negatives.map((q) => (q.got.length === 0 ? 1 : 0))),
+    recallWithWeakMatches: scoreRanking(withWeak, k).recallAtK,
   };
 }
 
@@ -659,6 +664,7 @@ export function thresholdedFloorMetrics(scores: ThresholdedScores) {
     defaultThresholdRecall: scores.recallAtK,
     defaultThresholdPrecision: scores.precision,
     defaultThresholdHitAt1: scores.hitAt1,
+    recallWithWeakMatches: scores.recallWithWeakMatches,
     negativeAbstention: scores.negativeAbstention,
   };
 }
@@ -727,7 +733,11 @@ export async function runEvals(
     const all = await executeMemorySearch({ query: q.query, limit: k, threshold: -1, mode });
     const filtered = await executeMemorySearch({ query: q.query, limit: k, mode });
     ranked.push({ ...q, got: toKeys(all.results) });
-    thresholded.push({ ...q, got: toKeys(filtered.results) });
+    thresholded.push({
+      ...q,
+      got: toKeys(filtered.results),
+      weak: toKeys(filtered.weak_matches ?? []),
+    });
   }
 
   const positives = ranked.filter((q) => q.relevant.length > 0);

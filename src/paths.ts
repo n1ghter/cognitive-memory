@@ -21,7 +21,7 @@ export const HOME_DIR = path.join(os.homedir(), '.cognitive-memory');
  */
 export function projectDir(start: string = sessionDir(), homedir: string = os.homedir()): string {
   if (path.parse(start).root === start) return path.join(homedir, '.cognitive-memory');
-  // Version 2.0.0 put these files wherever a session started. They stay in use there
+  // Version 2.0.0 put these files wherever a session started, so they can already be there
   const file = process.env.MEMORY_DB_PATH ? 'memories_export' : 'memory.sqlite';
   if (fs.existsSync(path.join(start, file))) return start;
 
